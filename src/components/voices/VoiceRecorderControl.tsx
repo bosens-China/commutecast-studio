@@ -3,7 +3,7 @@ import { Mic, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface VoiceRecorderControlProps {
-  onRecorded: (file: File, previewUrl: string) => void;
+  onRecorded: (file: File, previewUrl: string, durationSec?: number) => void;
   onError: (msg: string) => void;
 }
 
@@ -13,13 +13,25 @@ export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderContr
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
+  const startedAtRef = useRef<number>(0);
   const chunksRef = useRef<Blob[]>([]);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
+      const rec = recorderRef.current;
+      if (rec) {
+        rec.ondataavailable = null;
+        rec.onstop = null;
+        if (rec.state !== 'inactive') rec.stop();
+        recorderRef.current = null;
+      }
       if (streamRef.current) {
         for (const track of streamRef.current.getTracks()) track.stop();
+        streamRef.current = null;
       }
     };
   }, []);
@@ -43,6 +55,10 @@ export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderContr
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       streamRef.current = stream;
       chunksRef.current = [];
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
@@ -60,9 +76,10 @@ export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderContr
       };
 
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         for (const track of stream.getTracks()) track.stop();
         streamRef.current = null;
+        if (!mountedRef.current) return;
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         if (blob.size === 0) {
           onError('未录制到有效音频，请重试。');
           return;
@@ -70,17 +87,23 @@ export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderContr
         const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
         const file = new File([blob], `recorded-voice-${Date.now()}.${ext}`, { type: blob.type });
         const previewUrl = URL.createObjectURL(blob);
-        onRecorded(file, previewUrl);
+        const durationSec =
+          startedAtRef.current > 0
+            ? Math.max(0.5, Number(((Date.now() - startedAtRef.current) / 1000).toFixed(2)))
+            : undefined;
+        startedAtRef.current = 0;
+        onRecorded(file, previewUrl, durationSec);
       };
 
       setElapsedSec(0);
       setRecording(true);
+      startedAtRef.current = Date.now();
       recorder.start();
 
       timerRef.current = window.setInterval(() => {
         setElapsedSec((prev) => {
           const next = prev + 1;
-          if (next >= 10) stopRecording();
+          if (next >= 15) stopRecording();
           return next;
         });
       }, 1000);
@@ -92,14 +115,20 @@ export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderContr
   return (
     <div className="flex items-center gap-2">
       {recording ? (
-        <Button type="button" variant="destructive" size="sm" onClick={stopRecording}>
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          onClick={stopRecording}
+          className="tabular-nums"
+        >
           <Square className="h-3.5 w-3.5" aria-hidden="true" />
-          停止录制（{elapsedSec}s / 10s）
+          停止录制（{elapsedSec}s / 15s）
         </Button>
       ) : (
         <Button type="button" variant="outline" size="sm" onClick={() => void startRecording()}>
           <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-          现场录制 3 到 10 秒干声
+          现场录制 3 到 15 秒干声
         </Button>
       )}
     </div>

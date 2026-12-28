@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Upload } from 'lucide-react';
+import { Loader2, Sparkles, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { CompactAudioPlayer } from '@/components/ui/CompactAudioPlayer';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -32,9 +33,18 @@ export function VoiceUploadFormCard({
   const [referenceText, setReferenceText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedSource, setSelectedSource] = useState<'upload' | 'record'>('upload');
+  const [recordedDurationSec, setRecordedDurationSec] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const transcribeAbortRef = useRef<AbortController | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
   const [uploading, setUploading] = useState(false);
+
+  const abortTranscription = useCallback(() => {
+    transcribeAbortRef.current?.abort();
+    transcribeAbortRef.current = null;
+    setTranscribing(false);
+  }, []);
 
   const replacePreviewUrl = useCallback((nextUrl: string | null) => {
     if (previewUrlRef.current && previewUrlRef.current !== nextUrl) {
@@ -46,6 +56,8 @@ export function VoiceUploadFormCard({
 
   useEffect(() => {
     return () => {
+      transcribeAbortRef.current?.abort();
+      transcribeAbortRef.current = null;
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = null;
@@ -55,20 +67,68 @@ export function VoiceUploadFormCard({
 
   const handleFilePicked = (file: File | null) => {
     if (!file) return;
+    abortTranscription();
     setSelectedFile(file);
     setSelectedSource('upload');
+    setRecordedDurationSec(null);
     replacePreviewUrl(URL.createObjectURL(file));
     if (!name.trim()) setName(file.name.replace(/\.[^.]+$/, ''));
     onError(null);
   };
 
-  const handleRecorded = (file: File, url: string) => {
+  const handleRecorded = (file: File, url: string, durationSec?: number) => {
+    abortTranscription();
     setSelectedFile(file);
     setSelectedSource('record');
+    setRecordedDurationSec(durationSec ?? null);
     replacePreviewUrl(url);
     if (!name.trim()) setName('我的声音');
     onError(null);
-    onNotice('已录制完成，请填写对应的参考文本后点击「保存至音色库」。');
+    onNotice('已录制完成，可点击「AI 自动识别」填充参考文本，确认后保存至音色库。');
+  };
+
+  const handleAutoTranscribe = async () => {
+    if (!selectedFile) return;
+    abortTranscription();
+    onError(null);
+    onNotice(null);
+
+    const controller = new AbortController();
+    transcribeAbortRef.current = controller;
+    setTranscribing(true);
+
+    try {
+      const form = new FormData();
+      form.append('file', selectedFile);
+      const res = await fetch('/api/voices/transcribe-ref', {
+        method: 'POST',
+        body: form,
+        signal: controller.signal,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        text?: string;
+        engine?: string;
+        error?: string;
+      };
+      if (controller.signal.aborted) return;
+      if (!res.ok || !data.text?.trim()) {
+        onError(data.error || `自动识别失败（HTTP ${res.status}），请手动填写参考文本。`);
+        return;
+      }
+      setReferenceText(data.text.trim());
+      const engineLabel = data.engine?.startsWith('local:')
+        ? `本地 ASR（${data.engine.slice('local:'.length)}）`
+        : 'Gemini 云端识别';
+      onNotice(`已通过 ${engineLabel} 自动填充参考文本，核对无误后即可保存。`);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      onError(err instanceof Error ? err.message : '自动识别请求失败，请手动输入参考文本。');
+    } finally {
+      if (transcribeAbortRef.current === controller) {
+        transcribeAbortRef.current = null;
+        setTranscribing(false);
+      }
+    }
   };
 
   const handleSaveVoice = async () => {
@@ -93,10 +153,12 @@ export function VoiceUploadFormCard({
         return;
       }
 
+      abortTranscription();
       setName('');
       setPersona('');
       setReferenceText('');
       setSelectedFile(null);
+      setRecordedDurationSec(null);
       replacePreviewUrl(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       await onRefreshVoices();
@@ -146,7 +208,14 @@ export function VoiceUploadFormCard({
                 {formatFileSize(selectedFile.size)}
               </span>
             </div>
-            {previewUrl && <audio src={previewUrl} controls className="w-full h-8" />}
+            {previewUrl && (
+              <CompactAudioPlayer
+                src={previewUrl}
+                preload="metadata"
+                fallbackDurationSec={recordedDurationSec ?? undefined}
+                ariaLabel={`试听待上传干声「${selectedFile.name}」`}
+              />
+            )}
           </div>
         )}
 
@@ -175,9 +244,33 @@ export function VoiceUploadFormCard({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="voice-reftext-input" className="text-xs">
-            干声对应参考文本（提高本地克隆准确度）
-          </Label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label htmlFor="voice-reftext-input" className="text-xs">
+              干声对应参考文本（提高本地克隆准确度）
+            </Label>
+            {selectedFile && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={transcribing || uploading}
+                onClick={() => void handleAutoTranscribe()}
+                className="shrink-0"
+              >
+                {transcribing ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    识别中...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    AI 自动识别
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
           <Textarea
             id="voice-reftext-input"
             value={referenceText}

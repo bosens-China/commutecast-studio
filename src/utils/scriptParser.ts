@@ -30,10 +30,15 @@ export function parseChapterPodcastScript(rawText: string): ParsedPodcastDocumen
 
   const allLines = fm.body.split('\n');
   const chapterHeadingRegex = /^##\s*(?:章节\s*)?(.+)$/;
-  const explicitTitleRegex = /^#\s*(?:播客标题|标题)\s*[:：]\s*(.+)$/;
+  const explicitTitleRegex = /^#(?!#)\s*(?:播客标题|标题)\s*[:：]\s*(.+)$/;
+  const markdownH1Regex = /^#\s+(?!#)(.+)$/;
   const firstCanonicalIdx = allLines.findIndex((l) => {
     const t = l.trim();
-    return explicitTitleRegex.test(t) || chapterHeadingRegex.test(t);
+    return (
+      explicitTitleRegex.test(t) ||
+      (!t.startsWith('##') && markdownH1Regex.test(t)) ||
+      chapterHeadingRegex.test(t)
+    );
   });
   const rawLines =
     firstCanonicalIdx > 0 && fm.cast.length === 0 ? allLines.slice(firstCanonicalIdx) : allLines;
@@ -70,9 +75,12 @@ export function parseChapterPodcastScript(rawText: string): ParsedPodcastDocumen
       continue;
     }
 
-    const titleMatch = /^#\s*(?:播客标题\s*[:：]\s*)?(.+)$/.exec(trimmed);
-    if (titleMatch && !trimmed.startsWith('##')) {
-      if (!podcastTitle) podcastTitle = titleMatch[1].trim();
+    const titleMatch =
+      explicitTitleRegex.exec(trimmed) ??
+      (!trimmed.startsWith('##') ? markdownH1Regex.exec(trimmed) : null);
+    if (titleMatch) {
+      const cleanedTitle = titleMatch[1].replace(/\s+#+\s*$/, '').trim();
+      if (!podcastTitle && cleanedTitle) podcastTitle = cleanedTitle;
       quoteSection = 'none';
       continue;
     }
@@ -176,4 +184,20 @@ export function parseChapterPodcastScript(rawText: string): ParsedPodcastDocumen
     chapters: nonEmptyChapters,
     hasChapters,
   };
+}
+
+/**
+ * Resolves the title for direct pasted text/Markdown/Skill v2 scripts:
+ * manual title input > YAML frontmatter `title` > first Markdown `# ` H1 heading > fallback.
+ */
+export function resolveDirectScriptTitle(
+  rawText: string,
+  explicitTitle?: string,
+  fallbackTitle = '直接文本播客'
+): string {
+  const manual = explicitTitle?.trim();
+  if (manual) return manual;
+  const extracted = parseChapterPodcastScript(rawText).podcastTitle.trim();
+  if (extracted) return extracted;
+  return fallbackTitle.trim() || '直接文本播客';
 }

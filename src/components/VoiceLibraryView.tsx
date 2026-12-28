@@ -204,6 +204,9 @@ export function VoiceLibraryView({
         <SavedVoicesListCard
           voices={voices}
           onDelete={(id, voiceName) => void handleDelete(id, voiceName)}
+          onRefreshVoices={onRefreshVoices}
+          onError={setError}
+          onNotice={setNotice}
         />
       </div>
     </div>

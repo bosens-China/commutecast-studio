@@ -18,6 +18,7 @@ import {
   parsePodcastScript,
   syncSpeakerVoiceConfigs,
 } from '../utils/podcastPipeline';
+import { resolveDirectScriptTitle } from '../utils/scriptParser';
 import { clearSessionDraft, saveEngineSettings } from '../utils/storage';
 import { SAMPLE_EXPERIMENT_A, SAMPLE_EXPERIMENT_B, SAMPLE_VIDEO_META } from '../utils/sampleData';
 import {
@@ -163,9 +164,10 @@ export function useWorkspaceActions({
     (rawText: string, title?: string) => {
       const parsed = parsePodcastScript(rawText);
       if (parsed.length === 0) return;
+      const extractedTitle = resolveDirectScriptTitle(rawText, title, '');
       setSession((p) => ({
         ...p,
-        podcastTitle: title || p.podcastTitle || p.videoMeta?.title || '直接文本播客',
+        podcastTitle: extractedTitle || p.podcastTitle || p.videoMeta?.title || '直接文本播客',
         segments: parsed,
         speakerVoices: syncSpeakerVoiceConfigs(extractUniqueSpeakers(parsed), p.speakerVoices),
       }));

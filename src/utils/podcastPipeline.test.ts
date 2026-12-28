@@ -23,6 +23,7 @@ import {
   splitTranscriptIntoWindows,
   syncSpeakerVoiceConfigs,
 } from './podcastPipeline';
+import { resolveDirectScriptTitle } from './scriptParser';
 
 test('extractYouTubeVideoId validates official YouTube hosts and rejects non-YouTube URLs', () => {
   assert.equal(extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
@@ -100,7 +101,7 @@ test('buildSkillPromptPackage injects dynamic context and switches to 2-step flo
   assert.ok(shortPkg.includes('保留内存对比数据'));
   assert.ok(shortPkg.includes('可用音色数量：2'));
   assert.ok(shortPkg.includes('主播（沉稳清晰）'));
-  assert.ok(shortPkg.includes('直接按 Skill v2 协议生成约 20 分钟'));
+  assert.ok(shortPkg.includes('直接按 Skill v2 协议生成约 30–60 分钟'));
   assert.ok(!shortPkg.includes('先输出章节规划菜单'));
 
   const longPkg = buildSkillPromptPackage({
@@ -322,21 +323,21 @@ I should keep the tone conversational and remove visual references.
   );
 });
 
-test('buildSkillPromptPackage injects chapter target duration budget and 30-min continuation guidance', () => {
+test('buildSkillPromptPackage injects chapter target duration budget and 30-60 min continuation guidance', () => {
   const pkg10 = buildSkillPromptPackage({
     transcript: '测试素材内容',
     targetChapterMinutes: 10,
   });
-  assert.ok(pkg10.includes('2,600 字'));
+  assert.ok(pkg10.includes('2,800 字'));
   assert.ok(pkg10.includes('切勿硬拆'));
-  assert.ok(!pkg10.includes('30 分钟长章防截断策略'));
+  assert.ok(!pkg10.includes('30–60 分钟长章防截断策略'));
 
   const pkg30 = buildSkillPromptPackage({
     transcript: '测试素材内容',
     targetChapterMinutes: 30,
   });
-  assert.ok(pkg30.includes('8,000 字'));
-  assert.ok(pkg30.includes('30 分钟长章防截断策略'));
+  assert.ok(pkg30.includes('8,400 字'));
+  assert.ok(pkg30.includes('30–60 分钟长章防截断策略'));
   assert.ok(pkg30.includes('上半'));
   assert.ok(pkg30.includes('下半'));
 });
@@ -437,4 +438,42 @@ test('buildSkillPromptPackage v2 injects voice catalog and allowCustomVoicePropo
     voicePersonas: [{ name: 'Kore', voiceId: 'Kore', description: '知性主播' }],
   });
   assert.ok(geminiPkg.includes('自定义声线提案：禁止'));
+});
+
+test('resolveDirectScriptTitle extracts YAML frontmatter title, Markdown H1 title, or falls back cleanly', () => {
+  // 1. YAML frontmatter title takes priority over H1
+  const yamlScript = `---
+protocol: commutecast-v2
+title: ViteConf 2026 开场精选
+mode: solo
+---
+
+# 备用一级标题
+
+〔主播〕早上好，今天聊聊 ViteConf。`;
+  assert.equal(resolveDirectScriptTitle(yamlScript), 'ViteConf 2026 开场精选');
+  assert.equal(resolveDirectScriptTitle(yamlScript, '手动覆盖标题'), '手动覆盖标题');
+
+  // 2. Markdown # H1 extraction (both plain H1 and with ## chapters underneath)
+  const h1WithChapters = `# 我的声音克隆试听 · ViteConf 2026 开场
+
+## 章节 01｜开场试听
+〔我的声音〕早上好，这是一段声音克隆试听。`;
+  const h1Doc = parseChapterPodcastScript(h1WithChapters);
+  assert.equal(h1Doc.podcastTitle, '我的声音克隆试听 · ViteConf 2026 开场');
+  assert.equal(h1Doc.chapters.length, 1);
+  assert.equal(h1Doc.chapters[0].segments.length, 1);
+  assert.equal(resolveDirectScriptTitle(h1WithChapters), '我的声音克隆试听 · ViteConf 2026 开场');
+
+  // 3. Explicit # 标题： prefix extraction without chapters
+  const explicitPrefix = `# 标题：端侧语音合成实测
+〔主播〕今天直接听效果。`;
+  assert.equal(resolveDirectScriptTitle(explicitPrefix), '端侧语音合成实测');
+
+  // 4. Plain text without frontmatter or H1 falls back to default
+  const plainScript = `〔主播〕这是一段没有任何标题的纯台词稿。
+〔搭档〕那应该使用默认回退标题。`;
+  assert.equal(resolveDirectScriptTitle(plainScript), '直接文本播客');
+  assert.equal(resolveDirectScriptTitle(plainScript, '   '), '直接文本播客');
+  assert.equal(resolveDirectScriptTitle(plainScript, '', '自定义兜底'), '自定义兜底');
 });
