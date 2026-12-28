@@ -1,0 +1,177 @@
+import { withRateLimitRetry } from './ai.ts';
+import { getEffectiveMimoKey, loadConfig } from './config.ts';
+import type { PresetVoiceOption } from './types.ts';
+import { sanitizeMimoBaseUrl } from './urlSecurity.ts';
+import { estimateTextTokens, recordUsage } from './usage.ts';
+
+export const MIMO_PRESET_VOICES: PresetVoiceOption[] = [
+  { id: 'mimo_default', label: 'MiMo 默认音色', engine: 'mimo', tone: '自然均衡，通用播客讲述', language: 'zh/en' },
+  { id: '冰糖', label: '冰糖 · 清甜女声', engine: 'mimo', tone: '清脆明快，适合轻快搭档与日常对谈', language: 'zh' },
+  { id: '茉莉', label: '茉莉 · 温柔女声', engine: 'mimo', tone: '温和知性，适合长途通勤陪伴', language: 'zh' },
+  { id: '苏打', label: '苏打 · 活力青年', engine: 'mimo', tone: '朝气有节奏，适合追问互动与案例拆解', language: 'zh' },
+  { id: '白桦', label: '白桦 · 沉稳男声', engine: 'mimo', tone: '低沉稳重，适合硬核科技主讲与总结', language: 'zh' },
+  { id: 'Mia', label: 'Mia · Natural English Female', engine: 'mimo', tone: 'Clear, engaging podcast host', language: 'en' },
+  { id: 'Chloe', label: 'Chloe · Warm English Female', engine: 'mimo', tone: 'Warm conversational co-host', language: 'en' },
+  { id: 'Milo', label: 'Milo · Steady English Male', engine: 'mimo', tone: 'Steady analytical tech host', language: 'en' },
+  { id: 'Dean', label: 'Dean · Crisp English Male', engine: 'mimo', tone: 'Crisp interview guest tone', language: 'en' },
+];
+
+export const GEMINI_PRESET_VOICES: PresetVoiceOption[] = [
+  { id: 'Kore', label: 'Kore · 知性主播', engine: 'gemini', tone: '清晰沉稳，适合主讲与节奏把控', language: 'zh/en' },
+  { id: 'Puck', label: 'Puck · 活力搭档', engine: 'gemini', tone: '轻快自然，适合提问互动与举例子', language: 'zh/en' },
+  { id: 'Charon', label: 'Charon · 深度评论', engine: 'gemini', tone: '低沉有质感，适合技术剖析与总结', language: 'zh/en' },
+  { id: 'Fenrir', label: 'Fenrir · 锐利嘉宾', engine: 'gemini', tone: '干练直接，适合观点交锋与追问', language: 'zh/en' },
+  { id: 'Zephyr', label: 'Zephyr · 温和讲述', engine: 'gemini', tone: '柔和舒缓，适合晨间长途放松收听', language: 'zh/en' },
+];
+
+export interface MimoSynthesizeParams {
+  text: string;
+  style?: string;
+  voiceId?: string;
+  mode: 'preset' | 'voiceclone' | 'voicedesign';
+  referenceAudioBase64?: string;
+  referenceMimeType?: string;
+  referenceText?: string;
+  voiceDescription?: string;
+  jobId?: string;
+}
+
+interface MimoChatCompletionResponse {
+  choices?: Array<{
+    message?: {
+      audio?: {
+        data?: string;
+        format?: string;
+      };
+      content?: string;
+    };
+  }>;
+  error?: { message?: string };
+}
+
+function buildMimoModelName(mode: MimoSynthesizeParams['mode'], configuredModel: string): string {
+  if (mode === 'voicedesign') return 'mimo-v2.5-tts-voicedesign';
+  if (mode === 'voiceclone') return 'mimo-v2.5-tts-voiceclone';
+  return configuredModel || 'mimo-v2.5-tts';
+}
+
+export async function synthesizeWithMimo(
+  params: MimoSynthesizeParams
+): Promise<{ audioBytes: Buffer; mimeType: string; modelUsed: string }> {
+  const apiKey = await getEffectiveMimoKey();
+  if (!apiKey) {
+    throw new Error('未配置 MIMO_API_KEY。请在引擎设置中填写小米 MiMo API Key，或通过环境变量 MIMO_API_KEY 提供。');
+  }
+
+  const config = await loadConfig();
+  const baseUrl = sanitizeMimoBaseUrl(config.mimoBaseUrl || 'https://api.xiaomimimo.com/v1');
+  const model = buildMimoModelName(params.mode, config.mimoModel);
+  const styleTag = params.style?.trim() ? `<style>${params.style.trim()}</style>` : '';
+  const spokenPrompt = `${styleTag}${params.text.trim()}`;
+
+  const messages: Array<Record<string, unknown>> = [];
+
+  if (params.mode === 'voicedesign') {
+    messages.push({
+      role: 'user',
+      content: `请按以下声音人设设计并合成自然、清晰、适合中文播客克隆采样的干声：${params.voiceDescription || '自然清晰的中文播客主播'}`,
+    });
+    messages.push({ role: 'assistant', content: spokenPrompt });
+  } else if (params.mode === 'voiceclone' && params.referenceAudioBase64) {
+    const audioFormat = params.referenceMimeType?.includes('mp3') || params.referenceMimeType?.includes('mpeg')
+      ? 'mp3'
+      : 'wav';
+    messages.push({
+      role: 'user',
+      content: [
+        {
+          type: 'input_audio',
+          input_audio: {
+            data: params.referenceAudioBase64,
+            format: audioFormat,
+          },
+        },
+        ...(params.referenceText?.trim()
+          ? [{ type: 'text', text: `参考文本：${params.referenceText.trim()}` }]
+          : []),
+      ],
+    });
+    messages.push({ role: 'assistant', content: spokenPrompt });
+  } else {
+    messages.push({ role: 'user', content: '请自然朗读以下播客台词。' });
+    messages.push({ role: 'assistant', content: spokenPrompt });
+  }
+
+  const audioConfig: Record<string, unknown> = { format: 'wav' };
+  if (params.mode === 'preset') {
+    audioConfig.voice = params.voiceId || 'mimo_default';
+  }
+
+  const body = {
+    model,
+    messages,
+    modalities: ['text', 'audio'],
+    audio: audioConfig,
+  };
+
+  const result = await withRateLimitRetry(
+    async () => {
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(120_000),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        const err = new Error(
+          `小米 MiMo TTS 返回 HTTP ${res.status}${errText ? `: ${errText.slice(0, 220)}` : ''}`
+        ) as Error & { status?: number };
+        err.status = res.status;
+        throw err;
+      }
+
+      return (await res.json()) as MimoChatCompletionResponse;
+    },
+    { jobId: params.jobId, label: `小米 MiMo (${model})` }
+  );
+
+  const audioData = result.choices?.[0]?.message?.audio?.data;
+  if (!audioData) {
+    throw new Error(
+      `小米 MiMo (${model}) 未返回音频数据${result.error?.message ? `：${result.error.message}` : ''}`
+    );
+  }
+
+  const fmt = (result.choices?.[0]?.message?.audio?.format || 'wav').toLowerCase();
+  const mimeType = fmt === 'mp3' ? 'audio/mpeg' : 'audio/wav';
+  const audioBytes = Buffer.from(audioData, 'base64');
+  const approxAudioSec = Math.max(1, Math.round((params.text.length / 270) * 60));
+
+  void recordUsage({
+    provider: 'mimo',
+    keyTier: 'free',
+    operation:
+      params.mode === 'voicedesign'
+        ? 'voicedesign'
+        : params.mode === 'voiceclone'
+          ? 'voiceclone'
+          : 'tts',
+    model,
+    inputTokens: estimateTextTokens(params.text),
+    outputTokens: Math.round(approxAudioSec * 32),
+    audioDurationSec: approxAudioSec,
+    status: 'ok',
+    jobId: params.jobId,
+  }).catch(() => undefined);
+
+  return {
+    audioBytes,
+    mimeType,
+    modelUsed: model,
+  };
+}

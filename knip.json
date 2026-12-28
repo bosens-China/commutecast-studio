@@ -1,7 +1,8 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/main.tsx", "src/utils/*.test.ts"],
-  "project": ["src/**/*.{ts,tsx,css}"],
+  "entry": ["src/main.tsx", "src/utils/*.test.ts", "server/*.test.ts"],
+  "project": ["src/**/*.{ts,tsx,css}", "server/**/*.ts"],
   "ignore": ["src/components/ui/**", "src/lib/utils.ts"],
-  "ignoreDependencies": ["autoprefixer"]
+  "ignoreDependencies": ["autoprefixer", "ws", "@types/ws"],
+  "ignoreBinaries": ["ffmpeg", "yt-dlp"]
 }
