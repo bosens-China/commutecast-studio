@@ -1,5 +1,7 @@
 services:
   commutecast:
+    # 如需直接拉取 GHCR 预构建镜像，可注释下方 build 块并取消注释下一行：
+    # image: ghcr.io/bosens-china/commutecast-studio:latest
     build:
       context: .
       dockerfile: Dockerfile
