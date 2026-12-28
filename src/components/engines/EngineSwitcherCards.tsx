@@ -14,23 +14,115 @@ interface EngineSwitcherCardsProps {
   onSyncPatch: (patch: Partial<EngineSettings>) => void;
 }
 
+function validateLocalUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '请输入 http:// 或 https:// 开头的本地服务地址';
+    }
+    return null;
+  } catch {
+    return '请输入完整的服务地址（如 http://127.0.0.1:8001）';
+  }
+}
+
+interface DraftConfigInputProps {
+  id: string;
+  type?: 'text' | 'url';
+  committedValue: string;
+  validate?: (value: string) => string | null;
+  onCommit: (nextValue: string) => void;
+  onDraftChange?: (draft: string) => void;
+  className?: string;
+}
+
+function DraftConfigInput({
+  id,
+  type = 'text',
+  committedValue,
+  validate,
+  onCommit,
+  onDraftChange,
+  className,
+}: DraftConfigInputProps) {
+  const [draft, setDraft] = useState(committedValue);
+  const [hint, setHint] = useState<string | null>(null);
+
+  const commitIfValid = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      setDraft(committedValue);
+      setHint(null);
+      onDraftChange?.(committedValue);
+      return;
+    }
+    if (validate) {
+      const err = validate(trimmed);
+      if (err) {
+        setHint(err);
+        return;
+      }
+    }
+    setHint(null);
+    if (trimmed !== committedValue) {
+      onCommit(trimmed);
+    }
+  };
+
+  return (
+    <div className="min-w-0 flex-1 space-y-1">
+      <Input
+        id={id}
+        type={type}
+        value={draft}
+        onChange={(e) => {
+          const val = e.target.value;
+          setDraft(val);
+          if (hint) setHint(null);
+          onDraftChange?.(val);
+        }}
+        onBlur={commitIfValid}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitIfValid();
+          }
+        }}
+        className={className ?? 'font-mono text-xs'}
+      />
+      {hint && <p className="text-xs text-destructive">{hint}</p>}
+    </div>
+  );
+}
+
 export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCardsProps) {
   const [asrPing, setAsrPing] = useState<LocalPingResult | null>(null);
   const [testingAsr, setTestingAsr] = useState(false);
+  const [asrUrlDraft, setAsrUrlDraft] = useState<{ key: string; value: string } | null>(null);
 
   const [ttsPing, setTtsPing] = useState<LocalPingResult | null>(null);
   const [testingTts, setTestingTts] = useState(false);
+  const [ttsUrlDraft, setTtsUrlDraft] = useState<{ key: string; value: string } | null>(null);
+
+  const asrKey = `${settings.asrMode}|${settings.asrLocalBaseUrl}`;
+  const ttsKey = `${settings.ttsEngine}|${settings.ttsLocalBaseUrl}`;
+  const activeAsrDraft = asrUrlDraft?.key === asrKey ? asrUrlDraft.value : null;
+  const activeTtsDraft = ttsUrlDraft?.key === ttsKey ? ttsUrlDraft.value : null;
 
   const handleTestAsr = async () => {
+    const targetUrl =
+      (activeAsrDraft ?? settings.asrLocalBaseUrl).trim() || settings.asrLocalBaseUrl;
     setTestingAsr(true);
-    const res = await pingLocalEndpoint(settings.asrLocalBaseUrl, 'asr');
+    const res = await pingLocalEndpoint(targetUrl, 'asr');
     setAsrPing(res);
     setTestingAsr(false);
   };
 
   const handleTestTts = async () => {
+    const targetUrl =
+      (activeTtsDraft ?? settings.ttsLocalBaseUrl).trim() || settings.ttsLocalBaseUrl;
     setTestingTts(true);
-    const res = await pingLocalEndpoint(settings.ttsLocalBaseUrl, 'tts');
+    const res = await pingLocalEndpoint(targetUrl, 'tts');
     setTtsPing(res);
     setTestingTts(false);
   };
@@ -68,18 +160,24 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
                 <Label htmlFor="asr-local-url" className="text-xs">
                   服务地址（经 /api/local/asr 代理）
                 </Label>
-                <div className="flex gap-2">
-                  <Input
+                <div className="flex items-start gap-2">
+                  <DraftConfigInput
+                    key={settings.asrLocalBaseUrl}
                     id="asr-local-url"
                     type="url"
-                    value={settings.asrLocalBaseUrl}
-                    onChange={(e) => onSyncPatch({ asrLocalBaseUrl: e.target.value })}
-                    className="font-mono text-xs"
+                    committedValue={settings.asrLocalBaseUrl}
+                    validate={validateLocalUrl}
+                    onDraftChange={(value) => setAsrUrlDraft({ key: asrKey, value })}
+                    onCommit={(asrLocalBaseUrl) => {
+                      setAsrUrlDraft(null);
+                      onSyncPatch({ asrLocalBaseUrl });
+                    }}
                   />
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
+                    className="shrink-0"
                     onClick={() => void handleTestAsr()}
                     disabled={testingAsr}
                   >
@@ -89,14 +187,14 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="asr-local-model" className="text-xs">
-                  模型标识
+                  模型标识（失焦或回车保存）
                 </Label>
-                <Input
+                <DraftConfigInput
+                  key={settings.asrLocalModel}
                   id="asr-local-model"
                   type="text"
-                  value={settings.asrLocalModel}
-                  onChange={(e) => onSyncPatch({ asrLocalModel: e.target.value })}
-                  className="font-mono text-xs"
+                  committedValue={settings.asrLocalModel}
+                  onCommit={(asrLocalModel) => onSyncPatch({ asrLocalModel })}
                 />
               </div>
               {asrPing && (
@@ -150,13 +248,14 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
               </p>
               <div className="space-y-1.5">
                 <Label htmlFor="mimo-model-input" className="text-xs">
-                  MiMo 模型标识
+                  MiMo 模型标识（失焦或回车保存）
                 </Label>
-                <Input
+                <DraftConfigInput
+                  key={settings.mimoModel}
                   id="mimo-model-input"
-                  value={settings.mimoModel}
-                  onChange={(e) => onSyncPatch({ mimoModel: e.target.value })}
-                  className="font-mono text-xs"
+                  type="text"
+                  committedValue={settings.mimoModel}
+                  onCommit={(mimoModel) => onSyncPatch({ mimoModel })}
                 />
               </div>
             </>
@@ -175,18 +274,24 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
                 <Label htmlFor="tts-local-url" className="text-xs">
                   服务地址（经 /api/local/tts 代理）
                 </Label>
-                <div className="flex gap-2">
-                  <Input
+                <div className="flex items-start gap-2">
+                  <DraftConfigInput
+                    key={settings.ttsLocalBaseUrl}
                     id="tts-local-url"
                     type="url"
-                    value={settings.ttsLocalBaseUrl}
-                    onChange={(e) => onSyncPatch({ ttsLocalBaseUrl: e.target.value })}
-                    className="font-mono text-xs"
+                    committedValue={settings.ttsLocalBaseUrl}
+                    validate={validateLocalUrl}
+                    onDraftChange={(value) => setTtsUrlDraft({ key: ttsKey, value })}
+                    onCommit={(ttsLocalBaseUrl) => {
+                      setTtsUrlDraft(null);
+                      onSyncPatch({ ttsLocalBaseUrl });
+                    }}
                   />
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
+                    className="shrink-0"
                     onClick={() => void handleTestTts()}
                     disabled={testingTts}
                   >
@@ -196,14 +301,14 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="tts-local-model" className="text-xs">
-                  模型标识
+                  模型标识（失焦或回车保存）
                 </Label>
-                <Input
+                <DraftConfigInput
+                  key={settings.ttsLocalModel}
                   id="tts-local-model"
                   type="text"
-                  value={settings.ttsLocalModel}
-                  onChange={(e) => onSyncPatch({ ttsLocalModel: e.target.value })}
-                  className="font-mono text-xs"
+                  committedValue={settings.ttsLocalModel}
+                  onCommit={(ttsLocalModel) => onSyncPatch({ ttsLocalModel })}
                 />
               </div>
               <p className="text-xs text-muted-foreground">

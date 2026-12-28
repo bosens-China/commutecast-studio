@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { getJobsRootDir, loadConfig } from './config.ts';
 import { findBinaryInEnhancedPath, getEnhancedEnv } from './envPath.ts';
 import { isNetworkConnectionError } from './localErrors.ts';
+import { detectLocalTtsInstallation } from './localTtsScript.ts';
 import type { DoctorCheckItem, DoctorInstallCommands, DoctorReport } from './types.ts';
 import { sanitizeLocalServiceUrl } from './urlSecurity.ts';
 
@@ -41,8 +42,8 @@ const INSTALL_COMMANDS: Record<
   'local-tts': {
     macos:
       'uv tool install "mlx-audio[server]" && mlx_audio.server --host 127.0.0.1 --port 8001 --allowed-origins "*"',
-    windows: 'python -m fish_speech.webui --api --listen 127.0.0.1:8001',
-    linux: 'python -m fish_speech.webui --api --listen 127.0.0.1:8001',
+    windows: '~/.commutecast/local-tts/.venv/Scripts/python.exe ~/.commutecast/local-tts/server.py',
+    linux: '~/.commutecast/local-tts/.venv/bin/python ~/.commutecast/local-tts/server.py',
   },
 };
 
@@ -132,6 +133,42 @@ export function parseConciseCliVersion(
   return line.replace(/^v/i, '').split(/\s+/)[0];
 }
 
+async function checkPython3Binary(): Promise<{ found: boolean; version?: string; error?: string }> {
+  const candidates: Array<{ bin: string; args: string[] }> =
+    process.platform === 'win32'
+      ? [
+          { bin: 'python', args: ['--version'] },
+          { bin: 'python3', args: ['--version'] },
+          { bin: 'py', args: ['-3', '--version'] },
+        ]
+      : [
+          { bin: 'python3', args: ['--version'] },
+          { bin: 'python', args: ['--version'] },
+        ];
+
+  let lastError: string | undefined;
+  for (const { bin, args } of candidates) {
+    try {
+      const { stdout, stderr } = await execFileAsync(bin, args, {
+        timeout: 8000,
+        env: getEnhancedEnv(),
+      });
+      const firstLine = (stdout || stderr || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find(Boolean);
+      const version = parseConciseCliVersion('python3', firstLine);
+      if (version && /^3\./.test(version)) {
+        return { found: true, version };
+      }
+    } catch (err) {
+      const e = err as NodeJS.ErrnoException;
+      if (e.code !== 'ENOENT') lastError = e.message;
+    }
+  }
+  return lastError ? { found: false, error: lastError } : { found: false };
+}
+
 async function checkCliBinary(
   cmd: 'ffmpeg' | 'yt-dlp' | 'python3',
   args: string[]
@@ -186,17 +223,31 @@ export async function runDoctor(options?: {
   const outputDir = config.outputDir;
 
   const isMacArm64 = process.platform === 'darwin' && process.arch === 'arm64';
-  const [ffmpegRes, ytDlpRes, pythonRes, mlxAudioPath, asrPing, ttsPing, cacheFree, outputFree] =
-    await Promise.all([
-      checkCliBinary('ffmpeg', ['-version']),
-      checkCliBinary('yt-dlp', ['--version']),
-      checkCliBinary('python3', ['--version']),
-      isMacArm64 ? findBinaryInEnhancedPath('mlx_audio.server') : Promise.resolve(null),
-      pingLocalEndpoint(asrBaseUrl),
-      pingLocalEndpoint(ttsBaseUrl),
-      getFreeDiskBytes(jobsDir),
-      getFreeDiskBytes(outputDir),
-    ]);
+  const [
+    ffmpegRes,
+    ytDlpRes,
+    pythonRes,
+    mlxAudioPath,
+    localTtsEnv,
+    asrPing,
+    ttsPing,
+    cacheFree,
+    outputFree,
+  ] = await Promise.all([
+    checkCliBinary('ffmpeg', ['-version']),
+    checkCliBinary('yt-dlp', ['--version']),
+    checkPython3Binary(),
+    isMacArm64 ? findBinaryInEnhancedPath('mlx_audio.server') : Promise.resolve(null),
+    isMacArm64
+      ? Promise.resolve({ installed: false, pythonPath: '', serverPath: '' })
+      : detectLocalTtsInstallation(),
+    pingLocalEndpoint(asrBaseUrl),
+    pingLocalEndpoint(ttsBaseUrl),
+    getFreeDiskBytes(jobsDir),
+    getFreeDiskBytes(outputDir),
+  ]);
+
+  const localTtsInstalled = isMacArm64 ? mlxAudioPath !== null : localTtsEnv.installed;
 
   const checks: DoctorCheckItem[] = [
     {
@@ -229,9 +280,10 @@ export async function runDoctor(options?: {
       status: pythonRes.found ? 'ok' : 'warn',
       version: pythonRes.version,
       detail: pythonRes.found
-        ? '已安装并就绪，可运行 mlx-audio 等本地语音模型服务'
-        : '未检测到 python3（纯云端模式不需要，运行 mlx-audio / 本地语音模型时需要）',
+        ? '已安装并就绪，可运行本地语音模型服务'
+        : '未检测到 python3（纯云端模式不需要，运行本地语音模型时需要）',
       requiredFor: 'local',
+      installTarget: 'python3',
       installCommands: INSTALL_COMMANDS.python3,
     },
     ...(isMacArm64
@@ -255,14 +307,24 @@ export async function runDoctor(options?: {
       status: asrPing.ok ? 'ok' : config.asrMode === 'local' ? 'error' : 'warn',
       detail: asrPing.message,
       requiredFor: 'local',
+      ...(isMacArm64 && mlxAudioPath && !asrPing.ok ? { runtimeAction: 'start-asr' as const } : {}),
       installCommands: INSTALL_COMMANDS['local-asr'],
     },
     {
       id: 'local-tts',
       label: `本地 TTS 服务（${ttsBaseUrl}）`,
       status: ttsPing.ok ? 'ok' : config.ttsMode === 'local' ? 'error' : 'warn',
-      detail: ttsPing.message,
+      detail: ttsPing.ok
+        ? ttsPing.message
+        : localTtsInstalled
+          ? `${ttsPing.message}（本机已安装本地克隆服务环境，可直接点击「立即启动」）`
+          : `${ttsPing.message}（未检测到本地克隆环境，可点击「一键安装」自动部署）`,
       requiredFor: 'local',
+      ...(ttsPing.ok
+        ? {}
+        : localTtsInstalled
+          ? { runtimeAction: 'start-tts' as const }
+          : { installTarget: 'local-tts' as const }),
       installCommands: INSTALL_COMMANDS['local-tts'],
     },
     {

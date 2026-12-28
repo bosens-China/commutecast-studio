@@ -6,13 +6,13 @@ import { ModelDownloadConflictError, modelDownloadManager } from '../modelDownlo
 
 const downloadModelSchema = z.object({
   modelId: z.string().min(1),
-  mirror: z.enum(['official', 'hf-mirror']).optional(),
+  mirror: z.enum(['modelscope', 'hf-mirror', 'official']).optional(),
   fresh: z.boolean().optional(),
 });
 
 const runtimeStartSchema = z.object({
   role: z.enum(['asr', 'tts']),
-  mirror: z.enum(['official', 'hf-mirror']).optional(),
+  mirror: z.enum(['modelscope', 'hf-mirror', 'official']).optional(),
 });
 
 const runtimeStopSchema = z.object({
@@ -70,11 +70,11 @@ export function mountP0P1Routes(app: Hono): void {
     try {
       const status = await localRuntimeManager.startService(
         parsed.data.role,
-        parsed.data.mirror ?? 'official'
+        parsed.data.mirror ?? 'modelscope'
       );
       return c.json(status);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '启动本地 mlx-audio 服务失败';
+      const msg = err instanceof Error ? err.message : '启动本地语音服务失败';
       return c.json({ error: msg }, 400);
     }
   });

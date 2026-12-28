@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { getLocalTtsModelDir } from './localTtsScript.ts';
 import type { RecommendedModelItem } from './p0p1Types.ts';
 
 const MODEL_ID_REGEX = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
@@ -64,6 +65,22 @@ const CURATED_MODELS: CuratedModelSpec[] = [
     note: '超快轻量本地转写，低内存占用',
   },
   {
+    id: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base',
+    label: 'Qwen3-TTS 1.7B Base 高品质克隆版 (Windows / Linux)',
+    role: 'tts',
+    hardware: 'rx-7700xt',
+    sizeLabel: '~4.5 GB',
+    note: '推荐高保真零样本语音克隆（自动去静音与响度归一），ModelScope 国内高速下载',
+  },
+  {
+    id: 'Qwen/Qwen3-TTS-12Hz-0.6B-Base',
+    label: 'Qwen3-TTS 0.6B Base 轻量克隆版 (Windows / Linux)',
+    role: 'tts',
+    hardware: 'rx-7700xt',
+    sizeLabel: '~2.5 GB',
+    note: '轻量备选零样本克隆模型，低显存 / CPU 设备快速体验',
+  },
+  {
     id: 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice',
     label: 'Qwen3-TTS 1.7B CustomVoice (GPU)',
     role: 'tts',
@@ -119,6 +136,11 @@ export function getModelCacheFolderPath(modelId: string): string {
   return path.join(getHuggingFaceHubCacheDir(), `models--${org}--${repo}`);
 }
 
+export function getModelScopeTargetDir(modelId: string): string {
+  const safeId = validateModelId(modelId);
+  return getLocalTtsModelDir(safeId);
+}
+
 export async function computeDirSizeBytes(dirPath: string): Promise<number> {
   let total = 0;
   try {
@@ -139,6 +161,34 @@ export async function computeDirSizeBytes(dirPath: string): Promise<number> {
 }
 
 async function isModelCached(modelId: string): Promise<{ cached: boolean; cachedBytes: number }> {
+  // 1. Check ~/.commutecast/local-tts/models/<repo> (ModelScope local_dir download)
+  const localTtsDir = getModelScopeTargetDir(modelId);
+  try {
+    await fs.access(path.join(localTtsDir, 'config.json'));
+    const bytes = await computeDirSizeBytes(localTtsDir);
+    if (bytes > 1024 * 1024) {
+      return { cached: true, cachedBytes: bytes };
+    }
+  } catch {
+    // Not in local-tts/models
+  }
+
+  // 2. Check ~/.cache/modelscope/hub
+  const [org, repo] = modelId.split('/');
+  const msRoot = path.join(os.homedir(), '.cache', 'modelscope', 'hub');
+  for (const msDir of [path.join(msRoot, 'models', org, repo), path.join(msRoot, org, repo)]) {
+    try {
+      await fs.access(path.join(msDir, 'config.json'));
+      const bytes = await computeDirSizeBytes(msDir);
+      if (bytes > 1024 * 1024) {
+        return { cached: true, cachedBytes: bytes };
+      }
+    } catch {
+      // Not in this ModelScope folder
+    }
+  }
+
+  // 3. Check HuggingFace hub cache
   const folder = getModelCacheFolderPath(modelId);
   const blobsDir = path.join(folder, 'blobs');
   const snapshotsDir = path.join(folder, 'snapshots');

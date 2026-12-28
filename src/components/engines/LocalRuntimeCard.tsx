@@ -11,12 +11,20 @@ import type {
 } from '../../types';
 import { sharedWsClient } from '../../utils/wsClient';
 
+const MIRROR_CYCLE: ModelMirror[] = ['modelscope', 'hf-mirror', 'official'];
+
+function formatMirrorLabel(mirror: ModelMirror): string {
+  if (mirror === 'modelscope') return 'ModelScope 国内';
+  if (mirror === 'hf-mirror') return '国内 hf-mirror';
+  return 'HF 官方';
+}
+
 export function LocalRuntimeCard() {
   const [runtime, setRuntime] = useState<LocalRuntimeStatusResponse | null>(null);
   const [logs, setLogs] = useState<RuntimeLogEntry[]>([]);
   const [showLogs, setShowLogs] = useState(false);
   const [busyRole, setBusyRole] = useState<'asr' | 'tts' | null>(null);
-  const [mirror, setMirror] = useState<ModelMirror>('hf-mirror');
+  const [mirror, setMirror] = useState<ModelMirror>('modelscope');
   const [error, setError] = useState<string | null>(null);
 
   const applyRuntime = useCallback((data: LocalRuntimeStatusResponse) => {
@@ -85,6 +93,10 @@ export function LocalRuntimeCard() {
     }
   };
 
+  const isMlx = runtime?.backend === 'mlx-audio';
+  const ttsInstalled = runtime ? (runtime.ttsInstalled ?? runtime.installed) : false;
+  const asrInstalled = runtime ? (runtime.asrInstalled ?? (isMlx && runtime.installed)) : false;
+
   const services: LocalServiceRuntime[] = runtime
     ? [runtime.tts, runtime.asr]
     : [
@@ -106,25 +118,31 @@ export function LocalRuntimeCard() {
         },
       ];
 
+  const cycleMirror = () => {
+    setMirror((cur) => MIRROR_CYCLE[(MIRROR_CYCLE.indexOf(cur) + 1) % MIRROR_CYCLE.length]);
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
-        <div className="space-y-0.5">
+        <div className="space-y-0.5 min-w-0 flex-1">
           <CardTitle className="text-sm flex items-center gap-1.5">
-            <Cpu className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            本机 mlx-audio 服务受控启停
+            <Cpu className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
+            本机语音服务受控启停
           </CardTitle>
-          <CardDescription className="text-xs">
-            仅允许启停本机已安装的 mlx_audio.server（127.0.0.1），主服务退出时自动回收托管子进程。
+          <CardDescription className="text-xs leading-relaxed">
+            {isMlx
+              ? '受控启停本机 mlx-audio（mlx_audio.server · 127.0.0.1），主服务退出时自动回收托管子进程。'
+              : '受控启停本机 Qwen3-TTS 本地克隆服务（默认优选 1.7B-Base，兼容 0.6B-Base），主服务退出时自动回收托管子进程。'}
           </CardDescription>
         </div>
 
         <button
           type="button"
-          onClick={() => setMirror((m) => (m === 'hf-mirror' ? 'official' : 'hf-mirror'))}
-          className="text-xs rounded-md border border-border px-2.5 py-1 text-muted-foreground hover:text-foreground transition-colors"
+          onClick={cycleMirror}
+          className="text-xs rounded-md border border-border px-2.5 py-1 text-muted-foreground hover:text-foreground transition-colors shrink-0"
         >
-          下载源：{mirror === 'hf-mirror' ? '国内 hf-mirror' : 'HF 官方'}
+          下载源：{formatMirrorLabel(mirror)}
         </button>
       </CardHeader>
 
@@ -136,11 +154,13 @@ export function LocalRuntimeCard() {
           </Alert>
         )}
 
-        {runtime && !runtime.installed && (
+        {runtime && !ttsInstalled && (
           <Alert>
             <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
             <AlertDescription className="text-xs">
-              尚未检测到 mlx_audio.server，请先在上方「启动前环境体检」中点击「一键安装」。
+              {isMlx
+                ? '尚未检测到 mlx_audio.server，请先在上方「启动前环境体检」中点击「一键安装」。'
+                : '尚未检测到 ~/.commutecast/local-tts 本地克隆环境，请先在上方「启动前环境体检」点击「一键安装」完成部署。'}
             </AlertDescription>
           </Alert>
         )}
@@ -158,19 +178,28 @@ export function LocalRuntimeCard() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {services.map((svc) => {
             const isRunning = svc.status === 'running' || svc.status === 'starting';
+            const roleInstalled = svc.role === 'tts' ? ttsInstalled : asrInstalled;
+            const roleLabel =
+              svc.role === 'tts'
+                ? isMlx
+                  ? '本地 TTS（mlx-audio）'
+                  : 'Qwen3-TTS 本地克隆服务'
+                : isMlx
+                  ? '本地 ASR（mlx-audio）'
+                  : '本地 ASR（外部服务）';
             return (
               <div
                 key={svc.role}
                 className="rounded-lg border border-border p-3.5 flex items-center justify-between gap-3"
               >
-                <div className="space-y-0.5 min-w-0">
+                <div className="space-y-0.5 min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-xs font-medium">
-                    <span>{svc.role === 'tts' ? '本地 TTS 服务' : '本地 ASR 服务'}</span>
-                    <span className="font-mono text-muted-foreground">:{svc.port}</span>
+                    <span className="truncate">{roleLabel}</span>
+                    <span className="font-mono text-muted-foreground shrink-0">:{svc.port}</span>
                   </div>
                   <div className="text-xs text-muted-foreground flex items-center gap-1.5">
                     <span
-                      className={`h-2 w-2 rounded-full ${
+                      className={`h-2 w-2 rounded-full shrink-0 ${
                         svc.status === 'running'
                           ? 'bg-emerald-500'
                           : svc.status === 'starting'
@@ -186,10 +215,12 @@ export function LocalRuntimeCard() {
                           ? '运行中（由本程序托管）'
                           : '运行中（外部进程）'
                         : svc.status === 'starting'
-                          ? '启动中...'
+                          ? '启动并加载模型中...'
                           : svc.status === 'error'
                             ? svc.lastError || '启动异常'
-                            : '未启动'}
+                            : !roleInstalled && svc.role === 'asr' && !isMlx
+                              ? '可使用云端 Gemini 或外部 8000 服务'
+                              : '未启动'}
                     </span>
                   </div>
                 </div>
@@ -213,7 +244,7 @@ export function LocalRuntimeCard() {
                   <Button
                     type="button"
                     size="xs"
-                    disabled={busyRole === svc.role || (runtime !== null && !runtime.installed)}
+                    disabled={busyRole === svc.role || (runtime !== null && !roleInstalled)}
                     onClick={() => void handleAction(svc.role, 'start')}
                   >
                     {busyRole === svc.role ? (

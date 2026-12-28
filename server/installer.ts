@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { runDoctor } from './doctor.ts';
 import { getEnhancedEnv } from './envPath.ts';
-import { resolveInstallPlan } from './installPlans.ts';
+import { type InstallStepSpec, resolveInstallPlan } from './installPlans.ts';
 import type {
   InstallLogEntry,
   InstallMirror,
@@ -64,7 +64,85 @@ class DependencyInstallerManager {
     if (this.recentLogs.length > MAX_RECENT_LOGS) {
       this.recentLogs = this.recentLogs.slice(-MAX_RECENT_LOGS);
     }
+    if (this.activeTask && this.activeTask.taskId === taskId) {
+      this.activeTask.latestLine = cleaned;
+    }
     wsHub.emitInstallLog(entry);
+  }
+
+  private runStepProcess(
+    taskId: string,
+    target: InstallTarget,
+    step: InstallStepSpec,
+    defaultEnv?: Record<string, string>
+  ): Promise<{ code: number | null; error?: string }> {
+    return new Promise((resolve) => {
+      let child: ChildProcess;
+      try {
+        // Strictly spawn allowlisted binary with shell: false
+        child = spawn(step.binary, step.args, {
+          shell: false,
+          ...(step.cwd ? { cwd: step.cwd } : {}),
+          env: getEnhancedEnv(step.envOverrides ?? defaultEnv),
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        resolve({ code: null, error: `无法启动安装命令 ${step.binary}：${msg}` });
+        return;
+      }
+      this.activeChild = child;
+
+      const attachLineReader = (
+        stream: NodeJS.ReadableStream | null,
+        kind: 'stdout' | 'stderr'
+      ): void => {
+        if (!stream) return;
+        let remainder = '';
+        stream.setEncoding('utf8');
+        stream.on('data', (chunk: string) => {
+          const combined = remainder + chunk;
+          const parts = combined.split(/\r\n|\n|\r/);
+          remainder = parts.pop() ?? '';
+          for (const part of parts) {
+            this.pushLog(taskId, target, kind, part);
+          }
+        });
+        stream.on('end', () => {
+          if (remainder.trim()) {
+            this.pushLog(taskId, target, kind, remainder);
+          }
+        });
+      };
+
+      attachLineReader(child.stdout, 'stdout');
+      attachLineReader(child.stderr, 'stderr');
+
+      let settled = false;
+      const done = (result: { code: number | null; error?: string }) => {
+        if (settled) return;
+        settled = true;
+        if (this.activeChild === child) {
+          this.activeChild = null;
+        }
+        resolve(result);
+      };
+
+      child.on('error', (err) => {
+        done({ code: null, error: `无法启动安装命令 ${step.binary}：${err.message}` });
+      });
+
+      child.on('close', (code) => {
+        if (code === 0) {
+          done({ code: 0 });
+        } else {
+          done({
+            code,
+            error: `步骤「${step.label}」退出码 ${code ?? 'unknown'}，请展开日志定位网络或权限问题。`,
+          });
+        }
+      });
+    });
   }
 
   async startInstall(
@@ -80,7 +158,19 @@ class DependencyInstallerManager {
     this.starting = true;
     try {
       const spec = await resolveInstallPlan(target, mirror);
-      const { envOverrides, ...publicPlan } = spec;
+      const { envOverrides, steps: rawSteps, ...publicPlan } = spec;
+      const steps: InstallStepSpec[] =
+        rawSteps && rawSteps.length > 0
+          ? rawSteps
+          : [
+              {
+                label: `正在安装 ${spec.target}`,
+                binary: spec.binary,
+                args: spec.args,
+                envOverrides,
+              },
+            ];
+
       const taskId = `inst-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
       const startedAt = Date.now();
 
@@ -92,85 +182,108 @@ class DependencyInstallerManager {
         mirror: spec.mirror,
         commandDisplay: spec.commandDisplay,
         status: 'running',
+        phase: steps.length > 1 ? `步骤 1/${steps.length}：${steps[0].label}` : steps[0].label,
+        progressPct: 5,
+        latestLine: `准备安装 ${spec.target}...`,
         startedAt,
         elapsedMs: 0,
       };
 
       wsHub.emitInstallStatus({ ...this.activeTask });
-      this.pushLog(taskId, spec.target, 'system', `$ ${spec.commandDisplay}`);
 
-      // Strictly spawn allowlisted binary with shell: false
-      const child = spawn(spec.binary, spec.args, {
-        shell: false,
-        env: getEnhancedEnv(envOverrides),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      this.activeChild = child;
+      const executeSteps = async () => {
+        let lastExitCode: number | null = 0;
+        let finalStatus: 'completed' | 'failed' | 'cancelled' = 'completed';
+        let finalError: string | undefined;
 
-      const attachLineReader = (
-        stream: NodeJS.ReadableStream | null,
-        kind: 'stdout' | 'stderr'
-      ): void => {
-        if (!stream) return;
-        let remainder = '';
-        stream.setEncoding('utf8');
-        stream.on('data', (chunk: string) => {
-          const combined = remainder + chunk;
-          const parts = combined.split(/\r\n|\n|\r/);
-          remainder = parts.pop() ?? '';
-          for (const part of parts) {
-            this.pushLog(taskId, spec.target, kind, part);
+        for (let i = 0; i < steps.length; i++) {
+          if (this.cancelRequested) {
+            finalStatus = 'cancelled';
+            break;
           }
-        });
-        stream.on('end', () => {
-          if (remainder.trim()) {
-            this.pushLog(taskId, spec.target, kind, remainder);
+          const step = steps[i];
+          const phase =
+            steps.length > 1 ? `步骤 ${i + 1}/${steps.length}：${step.label}` : step.label;
+          const progressPct = Math.min(92, Math.round(8 + (i / steps.length) * 82));
+
+          if (this.activeTask && this.activeTask.taskId === taskId) {
+            this.activeTask.phase = phase;
+            this.activeTask.progressPct = progressPct;
+            this.activeTask.elapsedMs = Date.now() - startedAt;
+            wsHub.emitInstallStatus({ ...this.activeTask });
           }
-        });
-      };
 
-      attachLineReader(child.stdout, 'stdout');
-      attachLineReader(child.stderr, 'stderr');
+          this.pushLog(taskId, spec.target, 'system', `==> ${phase}`);
 
-      let finalized = false;
-      const finalize = async (params: {
-        status: 'completed' | 'failed' | 'cancelled';
-        exitCode?: number | null;
-        error?: string;
-      }) => {
-        if (finalized) return;
-        finalized = true;
-        this.activeChild = null;
+          try {
+            if (step.beforeRun) {
+              await step.beforeRun();
+            }
+          } catch (err) {
+            finalStatus = 'failed';
+            lastExitCode = null;
+            finalError = err instanceof Error ? err.message : `准备步骤「${step.label}」失败`;
+            break;
+          }
+
+          if (step.writeOnly) {
+            this.pushLog(taskId, spec.target, 'system', `已完成：${step.label}`);
+            continue;
+          }
+
+          this.pushLog(taskId, spec.target, 'system', `$ ${[step.binary, ...step.args].join(' ')}`);
+
+          const res = await this.runStepProcess(taskId, spec.target, step, envOverrides);
+          lastExitCode = res.code;
+          if (this.cancelRequested) {
+            finalStatus = 'cancelled';
+            break;
+          }
+          if (res.code !== 0) {
+            finalStatus = 'failed';
+            finalError = res.error;
+            break;
+          }
+        }
+
         const endedAt = Date.now();
         const updated: InstallTaskSnapshot = {
           taskId,
           target: spec.target,
           mirror: spec.mirror,
           commandDisplay: spec.commandDisplay,
-          status: params.status,
+          status: finalStatus,
+          phase:
+            finalStatus === 'completed'
+              ? '安装完成'
+              : finalStatus === 'cancelled'
+                ? '已终止'
+                : '安装失败',
+          progressPct: finalStatus === 'completed' ? 100 : (this.activeTask?.progressPct ?? 0),
+          latestLine: this.activeTask?.latestLine,
           startedAt,
           endedAt,
           elapsedMs: endedAt - startedAt,
-          exitCode: params.exitCode,
-          error: params.error,
+          exitCode: lastExitCode,
+          ...(finalError ? { error: finalError } : {}),
         };
         this.activeTask = updated;
 
-        if (params.status === 'completed') {
+        if (finalStatus === 'completed') {
           this.pushLog(
             taskId,
             spec.target,
             'system',
             `安装完成（耗时 ${(updated.elapsedMs / 1000).toFixed(1)}s），正在刷新环境体检...`
           );
-        } else if (params.status === 'cancelled') {
+        } else if (finalStatus === 'cancelled') {
           this.pushLog(taskId, spec.target, 'system', '安装任务已由用户手动终止。');
         } else {
           this.pushLog(
             taskId,
             spec.target,
             'system',
-            `安装失败：${params.error || `exit code ${params.exitCode}`}`
+            `安装失败：${finalError || `exit code ${lastExitCode}`}`
           );
         }
 
@@ -181,25 +294,17 @@ class DependencyInstallerManager {
         }
       };
 
-      child.on('error', (err) => {
-        void finalize({
-          status: this.cancelRequested ? 'cancelled' : 'failed',
-          exitCode: null,
-          error: `无法启动安装命令 ${spec.binary}：${err.message}`,
-        });
-      });
-
-      child.on('close', (code) => {
-        if (this.cancelRequested) {
-          void finalize({ status: 'cancelled', exitCode: code });
-        } else if (code === 0) {
-          void finalize({ status: 'completed', exitCode: 0 });
-        } else {
-          void finalize({
+      void executeSteps().catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (this.activeTask && this.activeTask.taskId === taskId) {
+          this.activeTask = {
+            ...this.activeTask,
             status: 'failed',
-            exitCode: code,
-            error: `命令退出码 ${code ?? 'unknown'}，请查看上方日志定位网络或权限问题。`,
-          });
+            endedAt: Date.now(),
+            elapsedMs: Date.now() - startedAt,
+            error: msg,
+          };
+          wsHub.emitInstallStatus({ ...this.activeTask });
         }
       });
 
@@ -210,19 +315,17 @@ class DependencyInstallerManager {
   }
 
   cancelInstall(): { ok: boolean; task: InstallTaskSnapshot | null } {
-    if (
-      !isChildAlive(this.activeChild) ||
-      !this.activeTask ||
-      this.activeTask.status !== 'running'
-    ) {
+    if (!this.activeTask || this.activeTask.status !== 'running') {
       return { ok: false, task: this.activeTask ? { ...this.activeTask } : null };
     }
     this.cancelRequested = true;
     const child = this.activeChild;
-    safeKillChild(child, 'SIGTERM');
-    setTimeout(() => {
-      safeKillChild(child, 'SIGKILL');
-    }, 3000).unref();
+    if (isChildAlive(child)) {
+      safeKillChild(child, 'SIGTERM');
+      setTimeout(() => {
+        safeKillChild(child, 'SIGKILL');
+      }, 3000).unref();
+    }
     return { ok: true, task: { ...this.activeTask } };
   }
 }

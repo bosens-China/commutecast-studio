@@ -13,7 +13,7 @@ interface UseDoctorInstallerOptions {
 
 export function useDoctorInstaller({ onError }: UseDoctorInstallerOptions) {
   const [selectedTarget, setSelectedTarget] = useState<InstallTarget | null>(null);
-  const [mirror, setMirror] = useState<InstallMirror>('official');
+  const [mirror, setMirror] = useState<InstallMirror>('china');
   const [pendingPlan, setPendingPlan] = useState<InstallPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
   const [startingInstall, setStartingInstall] = useState(false);
@@ -138,6 +138,9 @@ export function useDoctorInstaller({ onError }: UseDoctorInstallerOptions) {
 
   const appendLog = useCallback((entry: InstallLogEntry) => {
     setInstallLogs((prev) => [...prev.slice(-399), entry]);
+    setActiveTask((prev) =>
+      prev && prev.taskId === entry.taskId ? { ...prev, latestLine: entry.line } : prev
+    );
   }, []);
 
   const applyTaskSnapshot = useCallback((snap: InstallTaskSnapshot) => {

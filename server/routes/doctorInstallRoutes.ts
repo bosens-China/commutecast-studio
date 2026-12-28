@@ -10,7 +10,11 @@ import {
 export function mountDoctorInstallRoutes(app: Hono): void {
   app.get('/api/doctor/install/plan', async (c) => {
     try {
-      const { envOverrides: _ignored, ...plan } = await resolveInstallPlan(
+      const {
+        envOverrides: _ignored,
+        steps: _steps,
+        ...plan
+      } = await resolveInstallPlan(
         parseInstallTarget(c.req.query('target')),
         parseInstallMirror(c.req.query('mirror'))
       );

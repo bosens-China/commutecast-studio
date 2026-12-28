@@ -1,5 +1,6 @@
-export type DownloadMirror = 'official' | 'hf-mirror';
+export type DownloadMirror = 'modelscope' | 'hf-mirror' | 'official';
 export type LocalRuntimeRole = 'asr' | 'tts';
+export type LocalRuntimeBackend = 'mlx-audio' | 'qwen-tts-local';
 
 export interface RecommendedModelItem {
   id: string;
@@ -67,5 +68,9 @@ export interface LocalRuntimeStatusResponse {
   tts: LocalServiceRuntime;
   bothRunningWarning: boolean;
   installed: boolean;
+  ttsInstalled?: boolean;
+  asrInstalled?: boolean;
+  backend?: LocalRuntimeBackend;
+  platform?: string;
   binaryPath?: string;
 }

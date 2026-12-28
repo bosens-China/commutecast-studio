@@ -20,7 +20,10 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { EngineSettings, PublicConfig } from '../../types';
+
+const WINDOW_MINUTE_OPTIONS = [30, 45, 60] as const;
 
 interface BackendConfigCardProps {
   onSyncedFromServer?: (patch: Partial<EngineSettings>) => void;
@@ -30,6 +33,7 @@ interface BackendConfigCardProps {
 export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: BackendConfigCardProps) {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [outputDir, setOutputDir] = useState('');
+  const [windowMinutes, setWindowMinutes] = useState<number>(45);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +46,7 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
         if (cancelled) return;
         setConfig(data);
         setOutputDir(data.outputDir || '');
+        setWindowMinutes(data.defaultWindowMinutes || 45);
         onSyncedFromServer?.({
           asrMode: data.asrMode,
           asrLocalBaseUrl: data.asrLocalBaseUrl,
@@ -64,15 +69,44 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
     };
   }, [onSyncedFromServer]);
 
-  const handleSave = async () => {
-    setSaving(true);
+  const handleChangeWindowMinutes = async (nextMinutes: number) => {
+    const prevMinutes = config?.defaultWindowMinutes ?? windowMinutes;
+    setWindowMinutes(nextMinutes);
     setMessage(null);
     setError(null);
     try {
       const res = await fetch('/api/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ outputDir: outputDir.trim() }),
+        body: JSON.stringify({ defaultWindowMinutes: nextMinutes }),
+      });
+      const data = (await res.json().catch(() => ({}))) as PublicConfig & { error?: string };
+      if (!res.ok) {
+        setWindowMinutes(prevMinutes);
+        setError(data.error || '保存默认输入分窗时长失败');
+        return;
+      }
+      setConfig(data);
+      setWindowMinutes(data.defaultWindowMinutes);
+      setMessage(`默认输入分窗时长已更新为 ${data.defaultWindowMinutes} 分钟。`);
+    } catch (err) {
+      setWindowMinutes(prevMinutes);
+      setError(err instanceof Error ? err.message : '保存请求失败');
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const trimmedDir = outputDir.trim();
+      const payload: Record<string, unknown> = { defaultWindowMinutes: windowMinutes };
+      if (trimmedDir) payload.outputDir = trimmedDir;
+      const res = await fetch('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
       const data = (await res.json()) as PublicConfig & { error?: string };
       if (!res.ok) {
@@ -81,7 +115,8 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
       }
       setConfig(data);
       setOutputDir(data.outputDir);
-      setMessage('输出目录已写入本机 ~/.commutecast/config.json。');
+      setWindowMinutes(data.defaultWindowMinutes);
+      setMessage('输出目录与分窗配置已写入本机 ~/.commutecast/config.json。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存请求失败');
     } finally {
@@ -126,6 +161,40 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
             placeholder="~/Music/CommuteCast"
             className="font-mono text-xs"
           />
+        </div>
+
+        <div className="rounded-lg bg-muted/45 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
+          <span className="font-medium text-foreground">单章成片时长策略</span>
+          <span className="text-muted-foreground">
+            30–60 分钟深度播客 · AI 依内容密度自适应（后台分节精写，短素材按原长不注水）
+          </span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs font-medium text-foreground">默认输入分窗时长</div>
+            <p className="text-xs text-muted-foreground">
+              仅用于外部 AI 分窗导出长字幕的切片大小（不影响站内 30–60 分钟自适应成片）。
+            </p>
+          </div>
+          <Tabs
+            value={String(
+              WINDOW_MINUTE_OPTIONS.includes(windowMinutes as 30 | 45 | 60) ? windowMinutes : 45
+            )}
+            onValueChange={(v) => void handleChangeWindowMinutes(Number(v))}
+          >
+            <TabsList className="h-8 grid grid-cols-3">
+              {WINDOW_MINUTE_OPTIONS.map((mins) => (
+                <TabsTrigger
+                  key={mins}
+                  value={String(mins)}
+                  className="text-xs tabular-nums px-2.5"
+                >
+                  {mins} 分钟
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
 
         <div className="rounded-lg bg-muted/45 p-3 flex flex-wrap items-center justify-between gap-3">

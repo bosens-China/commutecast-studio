@@ -5,7 +5,13 @@ import { constants as fsConstants } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getEnhancedEnv } from './envPath.ts';
-import { computeDirSizeBytes, getModelCacheFolderPath, validateModelId } from './modelCatalog.ts';
+import { getLocalTtsVenvPython } from './localTtsScript.ts';
+import {
+  computeDirSizeBytes,
+  getModelCacheFolderPath,
+  getModelScopeTargetDir,
+  validateModelId,
+} from './modelCatalog.ts';
 import type { DownloadMirror, DownloadStatusSnapshot } from './p0p1Types.ts';
 import { StallWatchdog } from './stallWatchdog.ts';
 import { isChildAlive, safeKillChild } from './urlSecurity.ts';
@@ -22,27 +28,24 @@ export class ModelDownloadConflictError extends Error {
   }
 }
 
-async function resolvePythonForHfDownload(): Promise<string> {
-  const uvMlxPython = path.join(
-    os.homedir(),
-    '.local',
-    'share',
-    'uv',
-    'tools',
-    'mlx-audio',
-    'bin',
-    'python'
-  );
-  try {
-    await fs.access(uvMlxPython, fsConstants.X_OK);
-    return uvMlxPython;
-  } catch {
-    return 'python3';
+async function resolvePythonForDownload(): Promise<string> {
+  const candidates = [
+    getLocalTtsVenvPython(),
+    path.join(os.homedir(), '.local', 'share', 'uv', 'tools', 'mlx-audio', 'bin', 'python'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      await fs.access(candidate, fsConstants.F_OK);
+      return candidate;
+    } catch {
+      // try next
+    }
   }
+  return process.platform === 'win32' ? 'python' : 'python3';
 }
 
 const HF_DOWNLOAD_SCRIPT = `
-import json, os, sys
+import json, sys
 from huggingface_hub import HfApi, snapshot_download
 
 model_id = sys.argv[1]
@@ -53,6 +56,32 @@ print(json.dumps({"event": "meta", "totalBytes": total_bytes, "files": len(info.
 path = snapshot_download(repo_id=model_id)
 print(json.dumps({"event": "done", "path": path, "totalBytes": total_bytes}), flush=True)
 `.trim();
+
+const MODELSCOPE_DOWNLOAD_SCRIPT = `
+import json, sys
+from modelscope.hub.api import HubApi
+from modelscope.hub.snapshot_download import snapshot_download
+
+model_id = sys.argv[1]
+local_dir = sys.argv[2]
+total_bytes = 0
+try:
+    api = HubApi()
+    files = api.get_model_files(model_id=model_id, recursive=True)
+    total_bytes = sum((f.get("Size") or 0) for f in (files or []) if isinstance(f, dict))
+    print(json.dumps({"event": "meta", "totalBytes": total_bytes, "files": len(files or [])}), flush=True)
+except Exception:
+    pass
+path = snapshot_download(model_id=model_id, local_dir=local_dir)
+print(json.dumps({"event": "done", "path": path, "totalBytes": total_bytes}), flush=True)
+`.trim();
+
+export function resolveDefaultMirror(modelId: string, requested?: DownloadMirror): DownloadMirror {
+  if (requested === 'modelscope' || requested === 'hf-mirror' || requested === 'official') {
+    return requested;
+  }
+  return modelId.startsWith('mlx-community/') ? 'hf-mirror' : 'modelscope';
+}
 
 class ModelDownloadManager {
   private activeTask: DownloadStatusSnapshot | null = null;
@@ -83,19 +112,26 @@ class ModelDownloadManager {
     this.starting = true;
     try {
       const modelId = validateModelId(params.modelId);
-      const mirror: DownloadMirror = params.mirror === 'hf-mirror' ? 'hf-mirror' : 'official';
-      const cacheFolder = getModelCacheFolderPath(modelId);
+      const mirror = resolveDefaultMirror(modelId, params.mirror);
+      const isModelScope = mirror === 'modelscope';
+      const targetRoot = isModelScope
+        ? getModelScopeTargetDir(modelId)
+        : getModelCacheFolderPath(modelId);
+      const watchDir = isModelScope ? targetRoot : path.join(targetRoot, 'blobs');
 
       if (params.fresh) {
-        await fs.rm(cacheFolder, { recursive: true, force: true });
+        await fs.rm(targetRoot, { recursive: true, force: true });
+      }
+      if (isModelScope) {
+        await fs.mkdir(targetRoot, { recursive: true });
       }
 
-      const pythonBin = await resolvePythonForHfDownload();
+      const pythonBin = await resolvePythonForDownload();
       const taskId = `mdl-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
       const startedAt = Date.now();
       this.cancelRequested = false;
 
-      const initialBytes = await computeDirSizeBytes(path.join(cacheFolder, 'blobs'));
+      const initialBytes = await computeDirSizeBytes(watchDir);
       this.activeTask = {
         taskId,
         kind: 'model',
@@ -118,7 +154,11 @@ class ModelDownloadManager {
         envOverrides.HF_ENDPOINT = HF_MIRROR_URL;
       }
 
-      const child = spawn(pythonBin, ['-c', HF_DOWNLOAD_SCRIPT, modelId], {
+      const spawnArgs = isModelScope
+        ? ['-c', MODELSCOPE_DOWNLOAD_SCRIPT, modelId, targetRoot]
+        : ['-c', HF_DOWNLOAD_SCRIPT, modelId];
+
+      const child = spawn(pythonBin, spawnArgs, {
         shell: false,
         env: getEnhancedEnv(envOverrides),
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -151,8 +191,7 @@ class ModelDownloadManager {
         polling = true;
         try {
           const now = Date.now();
-          const blobsDir = path.join(cacheFolder, 'blobs');
-          const curBytes = await computeDirSizeBytes(blobsDir);
+          const curBytes = await computeDirSizeBytes(watchDir);
           if (finalized) return;
 
           const dtSec = Math.max(0.1, (now - lastSampleAt) / 1000);
@@ -167,8 +206,8 @@ class ModelDownloadManager {
 
           let currentFile: string | undefined;
           try {
-            const files = await fs.readdir(blobsDir);
-            const incomplete = files.find((f) => f.endsWith('.incomplete'));
+            const files = await fs.readdir(watchDir);
+            const incomplete = files.find((f) => f.endsWith('.incomplete') || f.endsWith('.part'));
             if (incomplete) currentFile = incomplete;
           } catch {
             // Ignore
@@ -217,7 +256,7 @@ class ModelDownloadManager {
         this.activeChild = null;
 
         const endedAt = Date.now();
-        const finalBytes = await computeDirSizeBytes(path.join(cacheFolder, 'blobs'));
+        const finalBytes = await computeDirSizeBytes(watchDir);
         const percent =
           status === 'completed'
             ? 100
@@ -280,10 +319,12 @@ class ModelDownloadManager {
           void finalize('completed');
         } else {
           const cleanedErr = stderrTail.trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 260);
+          const hint = isModelScope
+            ? '可先在「启动前环境体检」一键安装 local-tts（内置 modelscope）或切换下载源。'
+            : '可尝试切换国内 ModelScope / hf-mirror 镜像，或确认已安装 huggingface_hub。';
           void finalize(
             'failed',
-            cleanedErr ||
-              `模型下载失败（退出码 ${code ?? 'unknown'}），可尝试切换国内镜像 hf-mirror.com 或确认已安装 huggingface_hub。`
+            cleanedErr || `模型下载失败（退出码 ${code ?? 'unknown'}），${hint}`
           );
         }
       });

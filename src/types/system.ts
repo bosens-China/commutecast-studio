@@ -36,7 +36,7 @@ export interface WsEventMessage {
 
 type DoctorCheckStatus = 'ok' | 'warn' | 'missing' | 'error';
 
-export type InstallTarget = 'yt-dlp' | 'ffmpeg' | 'mlx-audio';
+export type InstallTarget = 'yt-dlp' | 'ffmpeg' | 'python3' | 'mlx-audio' | 'local-tts';
 export type InstallMirror = 'official' | 'china';
 
 export interface DoctorCheckItem {
@@ -55,6 +55,7 @@ export interface DoctorCheckItem {
   detail: string;
   requiredFor: string;
   installTarget?: InstallTarget;
+  runtimeAction?: 'start-tts' | 'start-asr';
   installCommands?: {
     macos?: string;
     windows?: string;
@@ -85,6 +86,9 @@ export interface InstallTaskSnapshot {
   mirror?: InstallMirror;
   commandDisplay?: string;
   status: 'running' | 'completed' | 'failed' | 'cancelled';
+  phase?: string;
+  progressPct?: number;
+  latestLine?: string;
   startedAt?: number;
   endedAt?: number;
   exitCode?: number | null;
@@ -204,7 +208,7 @@ export interface UsageFailoverEvent {
   jobId?: string;
 }
 
-export type ModelMirror = 'official' | 'hf-mirror';
+export type ModelMirror = 'modelscope' | 'hf-mirror' | 'official';
 
 export interface RecommendedModel {
   id: string;
@@ -250,6 +254,10 @@ export interface LocalRuntimeStatusResponse {
   tts: LocalServiceRuntime;
   bothRunningWarning: boolean;
   installed: boolean;
+  ttsInstalled?: boolean;
+  asrInstalled?: boolean;
+  backend?: 'mlx-audio' | 'qwen-tts-local';
+  platform?: string;
   binaryPath?: string;
 }
 

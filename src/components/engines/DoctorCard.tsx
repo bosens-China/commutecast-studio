@@ -42,6 +42,7 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
   const [clearing, setClearing] = useState(false);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
   const [manualExpanded, setManualExpanded] = useState<boolean | null>(null);
+  const [startingRuntimeRole, setStartingRuntimeRole] = useState<'asr' | 'tts' | null>(null);
 
   const installer = useDoctorInstaller({ onError: setError });
   const { appendLog, applyTaskSnapshot } = installer;
@@ -141,6 +142,31 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
     }
   };
 
+  const handleStartRuntime = useCallback(
+    async (role: 'asr' | 'tts') => {
+      setStartingRuntimeRole(role);
+      setError(null);
+      try {
+        const res = await fetch('/api/local/runtime/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role, mirror: 'modelscope' }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          setError(data.error || `启动本地 ${role.toUpperCase()} 服务失败`);
+          return;
+        }
+        await runCheck();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '启动本地服务请求失败');
+      } finally {
+        setStartingRuntimeRole(null);
+      }
+    },
+    [runCheck]
+  );
+
   const hasIssues = Boolean(
     report?.checks.some(
       (c) =>
@@ -153,6 +179,7 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
       ? manualExpanded
       : hasIssues ||
         installer.isInstalling ||
+        Boolean(installer.activeTask) ||
         Boolean(installer.pendingPlan) ||
         Boolean(error) ||
         installer.installLogs.length > 0;
@@ -268,7 +295,9 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
               checks={report.checks}
               platform={report.platform}
               isInstalling={installer.isInstalling}
+              startingRuntimeRole={startingRuntimeRole}
               onOpenInstallPlan={installer.handleOpenInstallPlan}
+              onStartRuntime={(role) => void handleStartRuntime(role)}
             />
           )}
         </CardContent>

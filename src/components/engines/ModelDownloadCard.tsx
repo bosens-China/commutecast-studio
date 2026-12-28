@@ -44,7 +44,7 @@ export function ModelDownloadCard({
   onSelectModel,
 }: ModelDownloadCardProps) {
   const [models, setModels] = useState<RecommendedModel[]>([]);
-  const [mirror, setMirror] = useState<ModelMirror>('hf-mirror');
+  const [mirror, setMirror] = useState<ModelMirror>('modelscope');
   const [downloadState, setDownloadState] = useState<DownloadProgressPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -154,18 +154,22 @@ export function ModelDownloadCard({
             推荐本地模型与预下载管理
           </CardTitle>
           <CardDescription className="text-xs">
-            有网速永不超时，连续 30 秒无进度自动判停滞（支持断点续传或清空重下）。
+            支持 ModelScope 国内高速下载（推荐 Qwen3-TTS 1.7B-Base 高保真克隆），连续 30
+            秒无进度自动判停滞并支持断点续传。
           </CardDescription>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Tabs value={mirror} onValueChange={(v) => setMirror(v as ModelMirror)}>
-            <TabsList className="h-8">
-              <TabsTrigger value="hf-mirror" className="text-xs px-2.5">
-                国内镜像 hf-mirror
+            <TabsList className="h-8 grid grid-cols-3">
+              <TabsTrigger value="modelscope" className="text-xs px-2">
+                ModelScope
               </TabsTrigger>
-              <TabsTrigger value="official" className="text-xs px-2.5">
-                HuggingFace 官方
+              <TabsTrigger value="hf-mirror" className="text-xs px-2">
+                hf-mirror
+              </TabsTrigger>
+              <TabsTrigger value="official" className="text-xs px-2">
+                HF 官方
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -235,7 +239,7 @@ export function ModelDownloadCard({
                   : downloadState.status === 'failed'
                     ? downloadState.error || '下载失败，请重试或切换镜像源。'
                     : downloadState.status === 'completed'
-                      ? '模型已完整缓存到本地 HuggingFace 目录。'
+                      ? '模型已完整缓存到本地模型目录，可直接启用。'
                       : downloadState.status === 'cancelled'
                         ? '已取消下载，已下载部分仍保留以便续传。'
                         : '正在下载… 有网速永不超时，连续 30 秒无进度自动判停滞。'}
