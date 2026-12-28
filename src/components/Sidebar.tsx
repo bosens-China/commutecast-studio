@@ -147,7 +147,7 @@ export function Sidebar({
                 {badge !== undefined && (
                   <span
                     className={cn(
-                      'font-mono text-xs tabular-nums whitespace-nowrap shrink-0',
+                      'text-xs tabular-nums whitespace-nowrap shrink-0',
                       highlightBadge
                         ? 'text-amber-600 dark:text-amber-400 font-medium'
                         : 'text-muted-foreground'
@@ -207,7 +207,7 @@ export function Sidebar({
                   : `待配置 ${readinessMissingCount} 项`}
             </span>
             {!readinessLoading && (
-              <span className="text-[11px] opacity-80 whitespace-nowrap shrink-0">
+              <span className="text-xs opacity-80 whitespace-nowrap shrink-0">
                 {readinessMissingCount === 0 ? '设置' : '去检查'}
               </span>
             )}

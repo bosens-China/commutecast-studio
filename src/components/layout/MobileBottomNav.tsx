@@ -96,14 +96,14 @@ export function MobileBottomNav({
                   />
                 )}
                 {count !== undefined && (
-                  <span className="absolute -top-0.5 right-1 min-w-[16px] h-4 px-1 rounded-full bg-muted text-[10px] font-mono tabular-nums text-muted-foreground flex items-center justify-center">
+                  <span className="absolute -top-0.5 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-muted text-xs leading-none tabular-nums text-muted-foreground flex items-center justify-center">
                     {count > 99 ? '99+' : count}
                   </span>
                 )}
               </span>
               <span
                 className={cn(
-                  'text-[11px] leading-none whitespace-nowrap',
+                  'text-xs leading-none whitespace-nowrap',
                   isActive ? 'font-medium' : 'font-normal'
                 )}
               >

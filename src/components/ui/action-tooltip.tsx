@@ -26,7 +26,7 @@ export function ActionTooltip({ tip, children, className }: ActionTooltipProps) 
       <span className="inline-flex w-full [&>*:disabled]:pointer-events-none">{children}</span>
       <span
         role="tooltip"
-        className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-max max-w-[280px] rounded-md bg-zinc-900 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-50 shadow-lg ring-1 ring-zinc-700/80 opacity-0 scale-95 transition-all duration-150 group-hover/tip:opacity-100 group-hover/tip:scale-100 group-focus-within/tip:opacity-100 group-focus-within/tip:scale-100 text-center whitespace-normal"
+        className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-max max-w-[280px] rounded-md bg-zinc-900 px-2.5 py-1.5 text-xs leading-relaxed text-zinc-50 shadow-lg ring-1 ring-zinc-700/80 opacity-0 scale-95 transition-[opacity,transform] duration-150 group-hover/tip:opacity-100 group-hover/tip:scale-100 group-focus-within/tip:opacity-100 group-focus-within/tip:scale-100 text-center whitespace-normal"
       >
         {tip}
       </span>
