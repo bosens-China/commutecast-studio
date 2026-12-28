@@ -117,6 +117,7 @@ export function useAppWorkspace() {
   const [initialReadinessLoading, setInitialReadinessLoading] = useState(true);
   const [failoverBanner, setFailoverBanner] = useState<UsageFailoverEvent | null>(null);
   const [episodes, setEpisodes] = useState<PodcastEpisode[]>([]);
+  const [episodesLoaded, setEpisodesLoaded] = useState(false);
   const [voiceProfiles, setVoiceProfiles] = useState<VoiceProfile[]>([]);
   const [mimoPresets, setMimoPresets] = useState<PresetVoiceOption[]>([]);
   const [geminiPresets, setGeminiPresets] = useState<PresetVoiceOption[]>([]);
@@ -166,7 +167,7 @@ export function useAppWorkspace() {
         setEpisodes(Array.isArray(d.episodes) ? d.episodes : []);
       }
       if (qRes.ok) setQueueState((await qRes.json()) as QueueStateResponse);
-    } catch { /* ignore */ }
+    } catch { /* ignore */ } finally { setEpisodesLoaded(true); }
     await refreshVoices();
   }, [refreshVoices]);
 
@@ -385,11 +386,10 @@ export function useAppWorkspace() {
     setWorkflowStep(1);
     setFineTuneOpen(false);
   }, []);
-
   return {
     activeView, setActiveView, workflowStep, setWorkflowStep, fineTuneOpen, setFineTuneOpen,
     engineSettings, session, setSession, serverConfig, setServerConfig, initialReadinessLoading,
-    failoverBanner, setFailoverBanner, episodes, setEpisodes, voiceProfiles, mimoPresets, geminiPresets,
+    failoverBanner, setFailoverBanner, episodes, setEpisodes, episodesLoaded, voiceProfiles, mimoPresets, geminiPresets,
     localCapabilities, queueState, setQueueState, readiness, queueCounts, activeTask, episodeGroupCount,
     latestEpisode, configuredVoiceNames, refreshVoices, applyQueueRes, handleUpdateSettings, handleSetSegments,
     handleApplyChapters, handleSelectChapter, handleSelectProfile, handleChangeChapterTargetMinutes,

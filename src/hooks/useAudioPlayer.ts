@@ -69,6 +69,7 @@ export interface AudioPlayerController {
   playingEpisode: PodcastEpisode | null;
   episodeBranches: PodcastEpisode[];
   isPlaying: boolean;
+  autoplayBlocked: boolean;
   currentTime: number;
   duration: number;
   playbackRate: PlaybackRate;
@@ -99,6 +100,7 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
   const [playingEpisodeId, setPlayingEpisodeId] = useState<string | null>(null);
   const [fallbackEpisode, setFallbackEpisode] = useState<PodcastEpisode | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
@@ -157,10 +159,16 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
       }
       if (pendingAutoPlayRef.current) {
         pendingAutoPlayRef.current = false;
-        void el.play().catch(() => setIsPlaying(false));
+        void el.play().catch(() => {
+          setIsPlaying(false);
+          setAutoplayBlocked(true);
+        });
       }
     };
-    const onPlay = () => setIsPlaying(true);
+    const onPlay = () => {
+      setIsPlaying(true);
+      setAutoplayBlocked(false);
+    };
     const onPause = () => setIsPlaying(false);
 
     el.addEventListener('timeupdate', onTimeUpdate);
@@ -201,7 +209,10 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
           pendingSeekRef.current = null;
         }
         pendingAutoPlayRef.current = false;
-        void el.play().catch(() => setIsPlaying(false));
+        void el.play().catch(() => {
+          setIsPlaying(false);
+          setAutoplayBlocked(true);
+        });
       }
     }
   }, [audioSrc, ensureAudio, playbackRate, volume, muted]);
@@ -220,9 +231,15 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
   const playEpisode = useCallback(
     (ep: PodcastEpisode, options?: { openImmersive?: boolean }) => {
       const el = ensureAudio();
+      setAutoplayBlocked(false);
       if (playingEpisodeId === ep.id) {
         if (options?.openImmersive) setImmersiveOpen(true);
-        if (el.paused) void el.play().catch(() => setIsPlaying(false));
+        if (el.paused) {
+          void el.play().catch(() => {
+            setIsPlaying(false);
+            setAutoplayBlocked(true);
+          });
+        }
         return;
       }
       pendingSeekRef.current = 0;
@@ -301,9 +318,47 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     setPlayingEpisodeId(null);
     setFallbackEpisode(null);
     setIsPlaying(false);
+    setAutoplayBlocked(false);
     setCurrentTime(0);
     setDuration(0);
   }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!playingEpisode) {
+      navigator.mediaSession.metadata = null;
+      return;
+    }
+    const coverSrc = getEpisodeCoverSrc(playingEpisode);
+    if (typeof MediaMetadata !== 'undefined') {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: playingEpisode.title,
+        artist: playingEpisode.sourceAuthor || '晨途播客工坊',
+        album: playingEpisode.branchLabel || 'CommuteCast Studio',
+        artwork: coverSrc ? [{ src: coverSrc }] : [],
+      });
+    }
+    const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Ignore unsupported actions on older browsers
+      }
+    };
+    setHandler('play', () => {
+      const el = audioRef.current;
+      if (el?.paused) void el.play().catch(() => setIsPlaying(false));
+    });
+    setHandler('pause', () => audioRef.current?.pause());
+    setHandler('seekbackward', () => seekBy(-15));
+    setHandler('seekforward', () => seekBy(15));
+    return () => {
+      setHandler('play', null);
+      setHandler('pause', null);
+      setHandler('seekbackward', null);
+      setHandler('seekforward', null);
+    };
+  }, [playingEpisode, seekBy]);
 
   const effectiveDuration = duration > 0 ? duration : playingEpisode?.durationSec || 0;
   const segmentTimings = useMemo(
@@ -318,7 +373,7 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     playingEpisode && activeSegmentIndex >= 0 ? playingEpisode.segments[activeSegmentIndex] ?? null : null;
 
   return {
-    playingEpisode, episodeBranches, isPlaying, currentTime, duration: effectiveDuration,
+    playingEpisode, episodeBranches, isPlaying, autoplayBlocked, currentTime, duration: effectiveDuration,
     playbackRate, volume, muted, immersiveOpen, segmentTimings, activeSegmentIndex, activeSegment,
     playEpisode, switchEpisodeKeepingTime, togglePlay, seekTo, seekBy, cycleSpeed,
     setVolume, toggleMute, openImmersive, closeImmersive, closePlayer,

@@ -14,6 +14,7 @@ import { loadThemePreference, saveThemePreference } from '../utils/storage';
 import { useAppWorkspace } from '../hooks/useAppWorkspace';
 import { useAudioPlayer } from '../hooks/useAudioPlayer';
 import type { AudioPlayerController } from '../hooks/useAudioPlayer';
+import { useRouteSyncedPlayer } from '../hooks/useRouteSyncedPlayer';
 
 export interface WorkspaceContextValue {
   ws: ReturnType<typeof useAppWorkspace>;
@@ -53,7 +54,8 @@ export interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 function resolveViewFromPathname(pathname: string): AppView {
-  if (pathname.startsWith('/library')) return 'library';
+  if (pathname.startsWith('/radar')) return 'radar';
+  if (pathname.startsWith('/library') || pathname.startsWith('/listen/')) return 'library';
   if (pathname.startsWith('/voices')) return 'voices';
   if (pathname.startsWith('/settings')) return 'settings';
   return 'studio';
@@ -61,7 +63,7 @@ function resolveViewFromPathname(pathname: string): AppView {
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const ws = useAppWorkspace();
-  const player = useAudioPlayer(ws.episodes);
+  const rawPlayer = useAudioPlayer(ws.episodes);
   const {
     setActiveView,
     setFineTuneOpen,
@@ -74,8 +76,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleBringBackToStudio: wsBringBackToStudio,
     handleResetSession: wsResetSession,
   } = ws;
-  const { playingEpisode, closePlayer } = player;
-  const playingEpisodeId = playingEpisode?.id;
   const navigate = useNavigate();
 
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -86,6 +86,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const activeView = useMemo(() => resolveViewFromPathname(pathname), [pathname]);
   const settingsTab: SettingsTab =
     rawSearch?.tab === 'keys' || rawSearch?.tab === 'engines' ? rawSearch.tab : 'general';
+  const player = useRouteSyncedPlayer(rawPlayer, pathname, rawSearch, settingsTab);
+  const playingEpisodeId = player.playingEpisode?.id;
 
   const [theme, setTheme] = useState<ThemePreference>(() => loadThemePreference());
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
@@ -163,8 +165,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const openQuickSetup = useCallback(() => {
     setOnboardingForcedOpen(true);
-    if (activeView !== 'studio') {
-      void navigate({ to: '/studio', search: {} });
+    if (activeView !== 'radar' && activeView !== 'studio') {
+      void navigate({ to: '/radar' });
     }
   }, [activeView, navigate]);
 
@@ -189,11 +191,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || '删除失败，请稍后重试');
       }
-      if (playingEpisodeId === id) closePlayer();
+      if (playingEpisodeId === id) player.closePlayer();
       setEpisodes((prev) => prev.filter((e) => e.id !== id));
       setSession((prev) => (prev.latestEpisodeId === id ? { ...prev, latestEpisodeId: null } : prev));
     },
-    [playingEpisodeId, closePlayer, setEpisodes, setSession]
+    [playingEpisodeId, player, setEpisodes, setSession]
   );
 
   const handleBringBackToStudio = useCallback(

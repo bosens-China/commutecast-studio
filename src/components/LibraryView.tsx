@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Headphones, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import type { PodcastEpisode } from '../types';
+import { shareEpisodeLink } from '../utils/shareEpisode';
 import { EpisodeBranchCard } from './library/EpisodeBranchCard';
 import { RenameEpisodeDialog } from './library/RenameEpisodeDialog';
 
@@ -55,6 +56,12 @@ export function LibraryView({
   >(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,6 +114,15 @@ export function LibraryView({
     void fetch(`/api/episodes/${encodeURIComponent(ep.id)}/reveal`, { method: 'POST' }).catch(
       () => {}
     );
+  };
+
+  const handleShare = (ep: PodcastEpisode) => {
+    void shareEpisodeLink(ep).then((result) => {
+      if (!result.message) return;
+      setShareNotice(result.message);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareNotice(null), 3500);
+    });
   };
 
   const handleDownload = (ep: PodcastEpisode) => {
@@ -192,22 +208,23 @@ export function LibraryView({
         </div>
       </div>
 
-      {branchNotice && (
+      {(branchNotice || shareNotice) && (
         <div className="rounded-lg border border-emerald-600/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
           <div className="flex items-center gap-2 min-w-0">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <span className="truncate">{branchNotice}</span>
+            <span className="truncate">{shareNotice || branchNotice}</span>
           </div>
-          {onDismissBranchNotice && (
-            <button
-              type="button"
-              onClick={onDismissBranchNotice}
-              aria-label="关闭提示"
-              className="opacity-70 hover:opacity-100 shrink-0"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (shareNotice) setShareNotice(null);
+              else onDismissBranchNotice?.();
+            }}
+            aria-label="关闭提示"
+            className="opacity-70 hover:opacity-100 shrink-0"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -249,6 +266,7 @@ export function LibraryView({
               onPlay={onPlayEpisode}
               onTogglePlay={onTogglePlay}
               onOpenImmersive={onOpenImmersive}
+              onShare={handleShare}
               onEditBranch={onEditBranch}
               onRequestRename={(ep) => setRenamingEpisode(ep)}
               onReveal={handleReveal}

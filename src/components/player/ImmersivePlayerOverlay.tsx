@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, FolderOpen,
-  Headphones, ListChecks, Minimize2, Pause, Pencil, Play, RotateCcw, RotateCw,
-  Volume2, VolumeX,
+  ListChecks, Minimize2, Pause, Pencil, Play, RotateCcw, RotateCw,
+  Share2, Volume2, VolumeX,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -10,6 +10,8 @@ import type { PodcastEpisode } from '../../types';
 import type { AudioPlayerController } from '../../hooks/useAudioPlayer';
 import { getEpisodeCoverSrc } from '../../hooks/useAudioPlayer';
 import { formatFileSize, formatTimestamp } from '../../utils/podcastPipeline';
+import { shareEpisodeLink } from '../../utils/shareEpisode';
+import { SpinningVinylDisc } from './SpinningVinylDisc';
 
 interface ImmersivePlayerOverlayProps {
   player: AudioPlayerController;
@@ -21,56 +23,28 @@ const SLIDER_CLS =
 const GHOST_ICON_CLS = 'text-foreground/70 hover:text-foreground hover:bg-foreground/8 shrink-0';
 const GHOST_TEXT_CLS = 'h-8 px-2 text-xs text-foreground/75 hover:text-foreground hover:bg-foreground/8 shrink-0';
 
-function SpinningVinylDisc({
-  coverSrc, showCover, title, isPlaying, onCoverError, sizeClassName, compact = false,
-}: {
-  coverSrc: string | null; showCover: boolean; title: string; isPlaying: boolean;
-  onCoverError: () => void; sizeClassName: string; compact?: boolean;
-}) {
-  return (
-    <div className={`relative rounded-full shrink-0 ${sizeClassName}`} aria-hidden="true">
-      <div className="absolute inset-4 rounded-full bg-gradient-to-tr from-sky-400/25 via-violet-400/20 to-rose-300/25 dark:from-indigo-500/25 dark:via-sky-500/15 dark:to-emerald-500/20 blur-2xl" />
-      <div className={`relative h-full w-full rounded-full border border-white/70 dark:border-white/15 bg-white/45 dark:bg-white/[0.06] backdrop-blur-md shadow-[0_24px_70px_-14px_rgba(15,23,42,0.16)] dark:shadow-[0_28px_80px_-14px_rgba(0,0,0,0.65)] animate-vinyl-spin ${isPlaying ? '' : '[animation-play-state:paused]'}`}>
-        <div className="vinyl-grooves absolute inset-2 rounded-full opacity-90" />
-        <div className="absolute inset-[7%] rounded-full border border-zinc-900/[0.06] dark:border-white/[0.08]" />
-        <div className="absolute inset-[12%] rounded-full border border-zinc-900/[0.04] dark:border-white/[0.06]" />
-        <div className="absolute inset-[16%] rounded-full overflow-hidden ring-1 ring-black/10 dark:ring-white/15 shadow-lg">
-          {showCover && coverSrc ? (
-            <img src={coverSrc} alt={title} onError={onCoverError} className="h-full w-full object-cover" />
-          ) : (
-            <div className="h-full w-full bg-gradient-to-br from-sky-500/85 via-indigo-500/85 to-rose-400/80 dark:from-indigo-600/85 dark:via-slate-800 dark:to-emerald-700/80 flex flex-col items-center justify-center gap-2 text-white/90">
-              <Headphones className={compact ? 'h-7 w-7' : 'h-16 w-16'} />
-              {!compact && (
-                <div className="flex items-end gap-1 h-5">
-                  <span className="w-1 h-2.5 rounded-full bg-white/60" />
-                  <span className="w-1 h-5 rounded-full bg-white/90" />
-                  <span className="w-1 h-3.5 rounded-full bg-white/75" />
-                  <span className="w-1 h-4.5 rounded-full bg-white/85" />
-                  <span className="w-1 h-2 rounded-full bg-white/60" />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-        <div className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/75 dark:border-white/25 bg-white/65 dark:bg-zinc-950/75 backdrop-blur-sm shadow-inner ${compact ? 'h-3.5 w-3.5' : 'h-8 w-8'}`} />
-      </div>
-    </div>
-  );
-}
-
 export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayerOverlayProps) {
   const {
-    playingEpisode, episodeBranches, isPlaying, currentTime, duration, playbackRate,
+    playingEpisode, episodeBranches, isPlaying, autoplayBlocked, currentTime, duration, playbackRate,
     volume, muted, immersiveOpen, segmentTimings, activeSegmentIndex,
     switchEpisodeKeepingTime, togglePlay, seekTo, seekBy, cycleSpeed, setVolume, toggleMute, closeImmersive,
   } = player;
 
   const [rightTab, setRightTab] = useState<'lyrics' | 'outline'>('lyrics');
   const [failedCoverId, setFailedCoverId] = useState<string | null>(null);
-  const [revealToast, setRevealToast] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const desktopScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const pauseAutoScrollUntilRef = useRef<number>(0);
+
+  useEffect(() => () => { if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current); }, []);
+
+  const showToast = (msg: string) => {
+    setActionToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setActionToast(null), 3200);
+  };
 
   useEffect(() => {
     if (!immersiveOpen) return;
@@ -137,14 +111,16 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
     link.remove();
   };
   const handleReveal = async () => {
-    setRevealToast(null);
     try {
       const res = await fetch(`/api/episodes/${encodeURIComponent(playingEpisode.id)}/reveal`, { method: 'POST' });
-      setRevealToast(res.ok ? '已在文件管理器中定位' : '无法定位文件');
-      window.setTimeout(() => setRevealToast(null), 2400);
+      showToast(res.ok ? '已在文件管理器中定位' : '无法定位文件');
     } catch {
-      setRevealToast('无法定位文件');
+      showToast('无法定位文件');
     }
+  };
+  const handleShare = async () => {
+    const result = await shareEpisodeLink(playingEpisode);
+    if (result.message) showToast(result.message);
   };
   const pauseAutoScroll = () => { pauseAutoScrollUntilRef.current = Date.now() + 4000; };
   const handleEditBranchClick = () => { closeImmersive(); onEditBranch(playingEpisode); };
@@ -253,9 +229,12 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
           <ChevronDown className="h-5 w-5" aria-hidden="true" />
         </Button>
         <div className="flex items-center gap-2 min-w-0">
-          {revealToast && <span className="text-xs text-emerald-700 dark:text-emerald-300 truncate">{revealToast}</span>}
+          {actionToast && <span className="text-xs text-emerald-700 dark:text-emerald-300 truncate max-w-[240px] sm:max-w-xs">{actionToast}</span>}
           {renderBranchPill()}
           <span className="hidden sm:inline-block text-xs text-foreground/55 truncate max-w-[200px]">{engineMeta}</span>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={() => void handleShare()} aria-label="分享播放链接" title="分享播放链接" className={GHOST_ICON_CLS}>
+            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
           <div className="flex lg:hidden items-center gap-0.5 shrink-0">
             <Button type="button" variant="ghost" size="icon-sm" onClick={handleEditBranchClick} aria-label="编辑分支" className={GHOST_ICON_CLS}><Pencil className="h-3.5 w-3.5" /></Button>
             <Button type="button" variant="ghost" size="icon-sm" onClick={handleDownload} aria-label="下载 MP3" className={GHOST_ICON_CLS}><Download className="h-3.5 w-3.5" /></Button>
@@ -302,6 +281,21 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
           {rightTab === 'lyrics' ? renderLyrics(true) : renderOutline(true)}
         </div>
       </div>
+
+      {/* Autoplay-blocked one-tap fallback prompt */}
+      {autoplayBlocked && !isPlaying && (
+        <div className="relative z-10 flex justify-center px-4 pb-2.5">
+          <Button
+            type="button"
+            size="sm"
+            onClick={togglePlay}
+            className="rounded-full shadow-md gap-1.5 px-4"
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            点击开始播放
+          </Button>
+        </div>
+      )}
 
       {/* Floating Bottom Control Dock */}
       <footer className="relative z-10 shrink-0 bg-background/40 dark:bg-zinc-950/40 backdrop-blur-xl border-t border-foreground/[0.06]">

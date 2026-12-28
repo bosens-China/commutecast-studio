@@ -1,35 +1,13 @@
 import { useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  FolderOpen,
-  Headphones,
-  Maximize2,
-  MoreHorizontal,
-  Pause,
-  Pencil,
-  PenLine,
-  Play,
-  Trash2,
+  ChevronLeft, ChevronRight, Download, FolderOpen, Headphones, Maximize2,
+  MoreHorizontal, Pause, Pencil, PenLine, Play, Share2, Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { PodcastEpisode } from '../../types';
 import { getEpisodeCoverSrc } from '../../hooks/useAudioPlayer';
 import { formatFileSize, formatTimestamp } from '../../utils/podcastPipeline';
@@ -41,6 +19,7 @@ interface EpisodeBranchCardProps {
   onPlay: (ep: PodcastEpisode) => void;
   onTogglePlay: () => void;
   onOpenImmersive: (ep: PodcastEpisode) => void;
+  onShare: (ep: PodcastEpisode) => void;
   onEditBranch: (ep: PodcastEpisode) => void;
   onRequestRename: (ep: PodcastEpisode) => void;
   onReveal: (ep: PodcastEpisode) => void;
@@ -82,18 +61,8 @@ function compactEngineLabel(label: string): string {
 }
 
 export function EpisodeBranchCard({
-  branches,
-  playingEpisodeId,
-  isPlaying,
-  onPlay,
-  onTogglePlay,
-  onOpenImmersive,
-  onEditBranch,
-  onRequestRename,
-  onReveal,
-  onDownload,
-  onDeleteEpisode,
-  onDeleteAllBranches,
+  branches, playingEpisodeId, isPlaying, onPlay, onTogglePlay, onOpenImmersive, onShare,
+  onEditBranch, onRequestRename, onReveal, onDownload, onDeleteEpisode, onDeleteAllBranches,
 }: EpisodeBranchCardProps) {
   const [branchIdx, setBranchIdx] = useState(0);
   const [failedCoverIds, setFailedCoverIds] = useState<Record<string, boolean>>({});
@@ -287,6 +256,10 @@ export function EpisodeBranchCard({
                   <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" side="top" className="w-auto min-w-44">
+                  <DropdownMenuItem onClick={() => onShare(current)}>
+                    <Share2 aria-hidden="true" />
+                    分享播放链接
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => onRequestRename(current)}>
                     <PenLine aria-hidden="true" />
                     重命名
@@ -350,6 +323,10 @@ export function EpisodeBranchCard({
         <ContextMenuItem onClick={() => onOpenImmersive(current)}>
           <Maximize2 aria-hidden="true" />
           进入沉浸模式
+        </ContextMenuItem>
+        <ContextMenuItem onClick={() => onShare(current)}>
+          <Share2 aria-hidden="true" />
+          分享播放链接
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onClick={() => onRequestRename(current)}>
