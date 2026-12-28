@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import {
+  BookOpen,
   Download,
   FolderOpen,
+  ListPlus,
   Maximize2,
   MoreHorizontal,
   Pause,
@@ -39,6 +41,8 @@ interface EpisodeBranchCardProps {
   onPlay: (ep: PodcastEpisode) => void;
   onTogglePlay: () => void;
   onOpenImmersive: (ep: PodcastEpisode) => void;
+  onOpenProject?: (projectId: string) => void;
+  onAddToQueue?: (ep: PodcastEpisode) => void;
   onShare: (ep: PodcastEpisode) => void;
   onEditBranch: (ep: PodcastEpisode) => void;
   onRequestRename: (ep: PodcastEpisode) => void;
@@ -64,6 +68,8 @@ export function EpisodeBranchCard({
   onPlay,
   onTogglePlay,
   onOpenImmersive,
+  onOpenProject,
+  onAddToQueue,
   onShare,
   onEditBranch,
   onRequestRename,
@@ -133,6 +139,16 @@ export function EpisodeBranchCard({
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">{formatShortDate(current.createdAt)}</span>
             </div>
+            {current.projectId && onOpenProject && (
+              <button
+                type="button"
+                onClick={() => onOpenProject(current.projectId!)}
+                className="self-start inline-flex items-center gap-1 pt-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>查看所属章节本</span>
+              </button>
+            )}
           </div>
 
           {/* Single Non-Wrapping Action Footer */}
@@ -198,6 +214,18 @@ export function EpisodeBranchCard({
                   <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" side="top" className="w-auto min-w-44">
+                  {onAddToQueue && (
+                    <DropdownMenuItem onClick={() => onAddToQueue(current)}>
+                      <ListPlus aria-hidden="true" />
+                      加入待播
+                    </DropdownMenuItem>
+                  )}
+                  {current.projectId && onOpenProject && (
+                    <DropdownMenuItem onClick={() => onOpenProject(current.projectId!)}>
+                      <BookOpen aria-hidden="true" />
+                      查看所属章节本
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onClick={() => onShare(current)}>
                     <Share2 aria-hidden="true" />
                     分享播放链接
@@ -266,10 +294,22 @@ export function EpisodeBranchCard({
           <Maximize2 aria-hidden="true" />
           进入沉浸模式
         </ContextMenuItem>
+        {onAddToQueue && (
+          <ContextMenuItem onClick={() => onAddToQueue(current)}>
+            <ListPlus aria-hidden="true" />
+            加入待播
+          </ContextMenuItem>
+        )}
         <ContextMenuItem onClick={() => onShare(current)}>
           <Share2 aria-hidden="true" />
           分享播放链接
         </ContextMenuItem>
+        {current.projectId && onOpenProject && (
+          <ContextMenuItem onClick={() => onOpenProject(current.projectId!)}>
+            <BookOpen aria-hidden="true" />
+            查看所属章节本
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={() => onRequestRename(current)}>
           <PenLine aria-hidden="true" />

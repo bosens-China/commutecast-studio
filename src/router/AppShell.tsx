@@ -7,6 +7,7 @@ import { MobileBottomNav } from '../components/layout/MobileBottomNav';
 import { OnboardingBanner } from '../components/OnboardingBanner';
 import { MiniPlayerBar } from '../components/player/MiniPlayerBar';
 import { ImmersivePlayerOverlay } from '../components/player/ImmersivePlayerOverlay';
+import { PlayQueueSheet } from '../components/player/PlayQueueSheet';
 import { EditBranchDrawer } from '../components/library/EditBranchDrawer';
 
 export function AppShell() {
@@ -126,6 +127,7 @@ export function AppShell() {
 
       <MiniPlayerBar player={player} />
       <ImmersivePlayerOverlay player={player} onEditBranch={setEditingBranchEpisode} />
+      <PlayQueueSheet player={player} />
       <EditBranchDrawer
         episode={editingBranchEpisode}
         open={Boolean(editingBranchEpisode)}

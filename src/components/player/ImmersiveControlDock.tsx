@@ -1,5 +1,6 @@
 import {
   Download,
+  FileText,
   FolderOpen,
   ListChecks,
   Minimize2,
@@ -8,14 +9,22 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  SkipBack,
+  SkipForward,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import type { PodcastEpisode } from '../../types';
+import type { PlayMode } from '../../hooks/playQueueUtils';
 import { formatTimestamp } from '../../utils/podcastPipeline';
 import { ImmersiveBranchPill } from './ImmersiveBranchPill';
+import {
+  ImmersiveMobileDock,
+  ImmersivePlayModeButton,
+  ImmersiveQueueButton,
+} from './ImmersiveQueueButtons';
 
 const SLIDER_CLS =
   '[&_[data-slot=slider-track]]:bg-foreground/15 [&_[data-slot=slider-range]]:bg-foreground [&_[data-slot=slider-thumb]]:border-foreground [&_[data-slot=slider-thumb]]:bg-background';
@@ -39,6 +48,8 @@ interface ImmersiveControlDockProps {
   engineMeta: string;
   branchIdx: number;
   branchCount: number;
+  playQueueCount: number;
+  playMode: PlayMode;
   onCloseImmersive: () => void;
   onEditBranch: () => void;
   onReveal: () => void;
@@ -46,6 +57,10 @@ interface ImmersiveControlDockProps {
   onCycleSpeed: () => void;
   onSeekBy: (delta: number) => void;
   onTogglePlay: () => void;
+  onPlayPrev: () => void;
+  onPlayNext: () => void;
+  onCyclePlayMode: () => void;
+  onOpenPlayQueue: () => void;
   onToggleMute: () => void;
   onSeekSlider: (val: number | readonly number[]) => void;
   onVolumeSlider: (val: number | readonly number[]) => void;
@@ -68,6 +83,8 @@ export function ImmersiveControlDock({
   engineMeta,
   branchIdx,
   branchCount,
+  playQueueCount,
+  playMode,
   onCloseImmersive,
   onEditBranch,
   onReveal,
@@ -75,6 +92,10 @@ export function ImmersiveControlDock({
   onCycleSpeed,
   onSeekBy,
   onTogglePlay,
+  onPlayPrev,
+  onPlayNext,
+  onCyclePlayMode,
+  onOpenPlayQueue,
   onToggleMute,
   onSeekSlider,
   onVolumeSlider,
@@ -156,7 +177,12 @@ export function ImmersiveControlDock({
           </div>
 
           <div className="col-span-6 flex flex-col items-center gap-2">
-            <div className="flex items-center justify-center gap-2.5">
+            <div className="flex items-center justify-center gap-1.5">
+              <ImmersivePlayModeButton
+                playMode={playMode}
+                onCyclePlayMode={onCyclePlayMode}
+                className={GHOST_TEXT_CLS}
+              />
               <Button
                 type="button"
                 variant="ghost"
@@ -170,13 +196,25 @@ export function ImmersiveControlDock({
               <Button
                 type="button"
                 variant="ghost"
+                size="icon-sm"
+                disabled={playQueueCount <= 1}
+                onClick={onPlayPrev}
+                aria-label="上一集"
+                title="上一集"
+                className={GHOST_ICON_CLS}
+              >
+                <SkipBack className="h-4 w-4" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
                 size="sm"
                 onClick={() => onSeekBy(-15)}
                 aria-label="后退 15 秒"
                 className={GHOST_TEXT_CLS}
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                -15s
+                15 秒
               </Button>
               <Button
                 type="button"
@@ -199,8 +237,20 @@ export function ImmersiveControlDock({
                 aria-label="前进 15 秒"
                 className={GHOST_TEXT_CLS}
               >
-                +15s
+                15 秒
                 <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={playQueueCount <= 1}
+                onClick={onPlayNext}
+                aria-label="下一集"
+                title="下一集"
+                className={GHOST_ICON_CLS}
+              >
+                <SkipForward className="h-4 w-4" aria-hidden="true" />
               </Button>
               <div className="flex items-center gap-1.5 pl-1">
                 <Button
@@ -250,13 +300,18 @@ export function ImmersiveControlDock({
           </div>
 
           <div className="col-span-3 flex items-center justify-end gap-1.5 min-w-0">
+            <ImmersiveQueueButton
+              count={playQueueCount}
+              onOpenQueue={onOpenPlayQueue}
+              className={GHOST_TEXT_CLS}
+            />
             <div className="inline-flex items-center rounded-full bg-foreground/[0.07] border border-foreground/[0.08] p-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => onRightTabChange('lyrics')}
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${rightTab === 'lyrics' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-foreground/65 hover:text-foreground'}`}
               >
-                <span>词</span>
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>台词</span>
               </button>
               <button
@@ -279,81 +334,29 @@ export function ImmersiveControlDock({
           </div>
         </div>
 
-        {/* Mobile H5 Dock */}
-        <div className="flex lg:hidden flex-col gap-2 px-4 pt-2.5 pb-4">
-          <div className="space-y-1">
-            <Slider
-              min={0}
-              max={safeDuration}
-              step={0.1}
-              value={[clampedTime]}
-              aria-label="沉浸播放进度条"
-              onValueChange={onSeekSlider}
-              className={`w-full [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-thumb]]:size-3 ${SLIDER_CLS}`}
-            />
-            <div className="flex items-center justify-between text-xs tabular-nums text-foreground/55">
-              <span>{formatTimestamp(currentTime)}</span>
-              <span>{formatTimestamp(duration)}</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onCycleSpeed}
-              aria-label={`当前倍速 ${speedLabel}`}
-              className={`tabular-nums ${GHOST_TEXT_CLS}`}
-            >
-              {speedLabel}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onSeekBy(-15)}
-              aria-label="后退 15 秒"
-              className={GHOST_TEXT_CLS}
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              -15s
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              onClick={onTogglePlay}
-              aria-label={isPlaying ? '暂停播放' : '开始播放'}
-              className="h-11 w-11 max-sm:size-11 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-md p-0 shrink-0"
-            >
-              {isPlaying ? (
-                <Pause className="h-4.5 w-4.5" aria-hidden="true" />
-              ) : (
-                <Play className="h-4.5 w-4.5 translate-x-[0.5px]" aria-hidden="true" />
-              )}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onSeekBy(15)}
-              aria-label="前进 15 秒"
-              className={GHOST_TEXT_CLS}
-            >
-              +15s
-              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onRightTabChange(rightTab === 'lyrics' ? 'outline' : 'lyrics')}
-              aria-label={rightTab === 'lyrics' ? '切换至核心提纲' : '切换至同步台词'}
-              className="h-8 px-2.5 text-xs font-medium rounded-full bg-foreground/[0.07] text-foreground/80 hover:text-foreground hover:bg-foreground/12 shrink-0"
-            >
-              {rightTab === 'lyrics' ? '词' : '提纲'}
-            </Button>
-          </div>
-        </div>
+        <ImmersiveMobileDock
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          duration={duration}
+          safeDuration={safeDuration}
+          clampedTime={clampedTime}
+          speedLabel={speedLabel}
+          rightTab={rightTab}
+          playQueueCount={playQueueCount}
+          playMode={playMode}
+          sliderClassName={SLIDER_CLS}
+          ghostIconClassName={GHOST_ICON_CLS}
+          ghostTextClassName={GHOST_TEXT_CLS}
+          onSeekSlider={onSeekSlider}
+          onSeekBy={onSeekBy}
+          onTogglePlay={onTogglePlay}
+          onPlayPrev={onPlayPrev}
+          onPlayNext={onPlayNext}
+          onCycleSpeed={onCycleSpeed}
+          onCyclePlayMode={onCyclePlayMode}
+          onRightTabChange={onRightTabChange}
+          onOpenPlayQueue={onOpenPlayQueue}
+        />
       </footer>
     </>
   );

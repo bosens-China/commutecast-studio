@@ -5,6 +5,7 @@ import type { AudioPlayerController } from './useAudioPlayer';
 
 type ReturnRoute =
   | { to: '/studio'; search?: { fineTune?: boolean; step?: WorkflowStep } }
+  | { to: '/projects/$projectId'; params: { projectId: string } }
   | { to: '/radar' }
   | { to: '/library' }
   | { to: '/voices' }
@@ -29,6 +30,7 @@ export function useRouteSyncedPlayer(
     closeImmersive: rawCloseImmersive,
     closePlayer: rawClosePlayer,
   } = rawPlayer;
+  const prevPlayingIdRef = useRef<string | null>(playingEpisode?.id ?? null);
 
   useEffect(() => {
     const prev = prevPathnameRef.current;
@@ -38,9 +40,31 @@ export function useRouteSyncedPlayer(
     }
   }, [pathname, immersiveOpen, rawCloseImmersive]);
 
+  useEffect(() => {
+    const nextId = playingEpisode?.id ?? null;
+    const prevId = prevPlayingIdRef.current;
+    prevPlayingIdRef.current = nextId;
+    if (!immersiveOpen || !nextId || nextId === prevId || !pathname.startsWith('/listen/')) {
+      return;
+    }
+    const expected = `/listen/${encodeURIComponent(nextId)}`;
+    if (pathname !== expected) {
+      void navigate({
+        to: '/listen/$episodeId',
+        params: { episodeId: nextId },
+        replace: true,
+      });
+    }
+  }, [immersiveOpen, playingEpisode?.id, pathname, navigate]);
+
   const captureReturnRoute = useCallback(() => {
     if (pathname.startsWith('/listen/')) return;
-    if (pathname.startsWith('/studio')) {
+    if (pathname.startsWith('/projects/')) {
+      const projectId = decodeURIComponent(pathname.slice('/projects/'.length).split('/')[0] || '');
+      returnRouteRef.current = projectId
+        ? { to: '/projects/$projectId', params: { projectId } }
+        : { to: '/studio' };
+    } else if (pathname.startsWith('/studio')) {
       const search: { fineTune?: boolean; step?: WorkflowStep } = {};
       if (rawSearch?.fineTune) search.fineTune = true;
       const step = Number(rawSearch?.step);

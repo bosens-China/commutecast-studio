@@ -57,6 +57,7 @@ export interface WorkspaceContextValue {
     clearCompleted: () => void;
   };
   goStudio: (opts?: { fineTune?: boolean; step?: WorkflowStep; replace?: boolean }) => void;
+  goProject: (projectId: string) => void;
   goLibrary: () => void;
   goVoices: () => void;
   goSettings: (tab?: SettingsTab, opts?: { replace?: boolean }) => void;
@@ -150,6 +151,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [navigate, setFineTuneOpen, setWorkflowStep]
   );
 
+  const goProject = useCallback(
+    (projectId: string) => {
+      void navigate({ to: '/projects/$projectId', params: { projectId } });
+    },
+    [navigate]
+  );
+
   const goLibrary = useCallback(() => {
     void navigate({ to: '/library' });
   }, [navigate]);
@@ -200,6 +208,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         throw new Error(body.error || '删除失败，请稍后重试');
       }
       if (playingEpisodeId === id) player.closePlayer();
+      else player.removeFromQueue(id);
       setEpisodes((prev) => prev.filter((e) => e.id !== id));
       setSession((prev) =>
         prev.latestEpisodeId === id ? { ...prev, latestEpisodeId: null } : prev
@@ -315,6 +324,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleResetSession,
     queueActions,
     goStudio,
+    goProject,
     goLibrary,
     goVoices,
     goSettings,

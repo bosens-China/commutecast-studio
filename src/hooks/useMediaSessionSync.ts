@@ -6,8 +6,17 @@ export function useMediaSessionSync(
   playingEpisode: PodcastEpisode | null,
   audioRef: RefObject<HTMLAudioElement | null>,
   setIsPlaying: (playing: boolean) => void,
-  seekBy: (delta: number) => void
+  seekBy: (delta: number) => void,
+  queueControls?: {
+    hasMultiple: boolean;
+    onPrev: () => void;
+    onNext: () => void;
+  }
 ): void {
+  const hasMultiple = Boolean(queueControls?.hasMultiple);
+  const onPrev = queueControls?.onPrev;
+  const onNext = queueControls?.onNext;
+
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     if (!playingEpisode) {
@@ -37,11 +46,15 @@ export function useMediaSessionSync(
     setHandler('pause', () => audioRef.current?.pause());
     setHandler('seekbackward', () => seekBy(-15));
     setHandler('seekforward', () => seekBy(15));
+    setHandler('previoustrack', hasMultiple && onPrev ? () => onPrev() : null);
+    setHandler('nexttrack', hasMultiple && onNext ? () => onNext() : null);
     return () => {
       setHandler('play', null);
       setHandler('pause', null);
       setHandler('seekbackward', null);
       setHandler('seekforward', null);
+      setHandler('previoustrack', null);
+      setHandler('nexttrack', null);
     };
-  }, [playingEpisode, audioRef, setIsPlaying, seekBy]);
+  }, [playingEpisode, audioRef, setIsPlaying, seekBy, hasMultiple, onPrev, onNext]);
 }

@@ -25,7 +25,7 @@ export function ImmersiveContentPanel({
       return <p className="text-sm text-foreground/50 py-16">该单集暂无可同步的台词记录。</p>;
     }
     return (
-      <div className={mobile ? 'space-y-3.5 py-[14vh]' : 'space-y-4 py-[22vh]'}>
+      <div className={mobile ? 'flex flex-col gap-3.5 py-[14vh]' : 'flex flex-col gap-4 py-[22vh]'}>
         {episode.segments.map((seg, idx) => {
           const isActive = idx === activeSegmentIndex;
           const timing = segmentTimings[idx];
@@ -37,24 +37,38 @@ export function ImmersiveContentPanel({
               onClick={() => {
                 if (timing) onSeekTo(timing.startSec);
               }}
-              className="group/line block w-full text-left py-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-200"
+              className="group/line flex flex-col gap-0.5 w-full text-left py-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-200"
             >
-              <div className="flex items-center gap-2 mb-0.5">
+              <div className="flex items-center gap-2">
                 <span
-                  className={`text-xs font-medium transition-colors duration-200 ${isActive ? 'text-foreground/70' : 'text-foreground/35 group-hover/line:text-foreground/60'}`}
+                  className={`text-xs font-medium transition-colors duration-200 ${
+                    isActive
+                      ? 'text-foreground/70'
+                      : 'text-foreground/35 group-hover/line:text-foreground/60'
+                  }`}
                 >
                   {seg.speaker}
                 </span>
                 {timing && (
                   <span
-                    className={`text-xs tabular-nums transition-opacity duration-200 text-foreground ${isActive ? 'opacity-55' : 'opacity-0 group-hover/line:opacity-45'}`}
+                    className={`text-xs tabular-nums transition-opacity duration-200 text-foreground ${
+                      isActive ? 'opacity-55' : 'opacity-0 group-hover/line:opacity-45'
+                    }`}
                   >
                     {formatTimestamp(timing.startSec)}
                   </span>
                 )}
               </div>
               <p
-                className={`leading-relaxed break-words transition-colors duration-200 ${mobile ? (isActive ? 'text-base font-semibold text-foreground' : 'text-sm text-foreground/45 group-hover/line:text-foreground/80') : isActive ? 'text-xl xl:text-[22px] font-semibold text-foreground' : 'text-base xl:text-lg text-foreground/45 group-hover/line:text-foreground/80'}`}
+                className={`break-words transition-colors duration-200 ${
+                  mobile
+                    ? isActive
+                      ? 'text-[15px] font-medium leading-[1.75] text-foreground'
+                      : 'text-[13px] leading-[1.7] text-foreground/45 group-hover/line:text-foreground/80'
+                    : isActive
+                      ? 'text-[17px] xl:text-lg font-medium leading-[1.8] max-w-[60ch] text-foreground'
+                      : 'text-sm xl:text-[15px] leading-[1.75] max-w-[60ch] text-foreground/45 group-hover/line:text-foreground/80'
+                }`}
               >
                 {seg.text}
               </p>
@@ -66,13 +80,15 @@ export function ImmersiveContentPanel({
   }
 
   return (
-    <div className={mobile ? 'py-6 space-y-4' : 'py-8 space-y-5 max-w-[65ch]'}>
+    <div className={mobile ? 'py-6 flex flex-col gap-4' : 'py-8 flex flex-col gap-5 max-w-[60ch]'}>
       {episode.outline.length > 0 ? (
-        <ol className="space-y-4">
+        <ol className="flex flex-col gap-3.5">
           {episode.outline.map((item, idx) => (
             <li
               key={idx}
-              className={`flex items-baseline gap-3 leading-relaxed text-foreground/85 ${mobile ? 'text-sm' : 'text-base xl:text-lg'}`}
+              className={`flex items-baseline gap-3 text-foreground/85 ${
+                mobile ? 'text-sm leading-relaxed' : 'text-sm xl:text-[15px] leading-[1.75]'
+              }`}
             >
               <span className="tabular-nums text-xs font-medium text-foreground/40 shrink-0 w-5">
                 {idx + 1}.
@@ -84,7 +100,7 @@ export function ImmersiveContentPanel({
       ) : (
         <p className="text-sm text-foreground/50">该单集暂无提纲摘要。</p>
       )}
-      <div className="pt-4 border-t border-foreground/10 space-y-2 text-xs text-foreground/55">
+      <div className="pt-4 border-t border-foreground/10 flex flex-col gap-2 text-xs text-foreground/55">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{episode.speakers.join(' / ')}</span>
           <span aria-hidden="true">·</span>

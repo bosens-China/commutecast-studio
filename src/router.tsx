@@ -4,6 +4,7 @@ import { AppShell } from './router/AppShell';
 import {
   LibraryRoutePage,
   ListenRoutePage,
+  ProjectDetailRoutePage,
   RadarRoutePage,
   SettingsRoutePage,
   StudioRoutePage,
@@ -58,6 +59,14 @@ const studioRoute = createRoute({
     return <StudioRoutePage search={studioRoute.useSearch()} />;
   },
 });
+const projectDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId',
+  component: function ProjectDetailRoute() {
+    const { projectId } = projectDetailRoute.useParams();
+    return <ProjectDetailRoutePage projectId={projectId} />;
+  },
+});
 const radarRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/radar',
@@ -101,6 +110,7 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
     studioRoute,
+    projectDetailRoute,
     radarRoute,
     libraryRoute,
     listenRoute,

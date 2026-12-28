@@ -19,6 +19,10 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
   const {
     playingEpisode,
     episodeBranches,
+    playQueue,
+    playMode,
+    playQueueOpen,
+    setPlayQueueOpen,
     isPlaying,
     autoplayBlocked,
     currentTime,
@@ -30,6 +34,9 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
     segmentTimings,
     activeSegmentIndex,
     switchEpisodeKeepingTime,
+    playPrev,
+    playNext,
+    cyclePlayMode,
     togglePlay,
     seekTo,
     seekBy,
@@ -67,7 +74,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
       const isTyping =
         (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) ||
         target?.isContentEditable;
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !playQueueOpen) {
         e.preventDefault();
         closeImmersive();
       } else if (!isTyping && e.code === 'Space') {
@@ -77,7 +84,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [immersiveOpen, closeImmersive, togglePlay]);
+  }, [immersiveOpen, playQueueOpen, closeImmersive, togglePlay]);
 
   useEffect(() => {
     if (!immersiveOpen || rightTab !== 'lyrics' || activeSegmentIndex < 0) return;
@@ -191,7 +198,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
           size="icon-sm"
           onClick={closeImmersive}
           aria-label="收起至底栏"
-          title="收起至底栏 (Esc)"
+          title="收起至底栏（Esc）"
           className={`h-9 w-9 rounded-full ${GHOST_ICON_CLS}`}
         >
           <ChevronDown className="h-5 w-5" aria-hidden="true" />
@@ -250,7 +257,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
       <div className="hidden lg:grid lg:grid-cols-12 flex-1 min-h-0 relative z-10 overflow-hidden">
         <section className="lg:col-span-7 flex flex-col min-h-0 pl-12 xl:pl-20 pr-8 pt-6 pb-4">
           <div className="shrink-0 pb-3">
-            <h2 className="text-2xl xl:text-3xl font-semibold tracking-tight leading-snug text-foreground break-words">
+            <h2 className="text-xl xl:text-2xl font-semibold tracking-tight leading-snug text-foreground break-words">
               {playingEpisode.title}
             </h2>
             <p className="text-sm text-foreground/60 mt-1 leading-relaxed break-words">
@@ -345,6 +352,8 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
         engineMeta={engineMeta}
         branchIdx={branchIdx}
         branchCount={episodeBranches.length}
+        playQueueCount={playQueue.length}
+        playMode={playMode}
         onCloseImmersive={closeImmersive}
         onEditBranch={handleEditBranchClick}
         onReveal={() => void handleReveal()}
@@ -352,6 +361,10 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
         onCycleSpeed={cycleSpeed}
         onSeekBy={seekBy}
         onTogglePlay={togglePlay}
+        onPlayPrev={playPrev}
+        onPlayNext={playNext}
+        onCyclePlayMode={cyclePlayMode}
+        onOpenPlayQueue={() => setPlayQueueOpen(true)}
         onToggleMute={toggleMute}
         onSeekSlider={handleSeekSlider}
         onVolumeSlider={handleVolumeSlider}

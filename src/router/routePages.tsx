@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import type { SettingsTab, WorkflowStep } from '../types';
+import type { SettingsTab, SourceProjectSummary, WorkflowStep } from '../types';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { StudioView } from '../components/StudioView';
+import { ProjectDetailView } from '../components/projects/ProjectDetailView';
 import { WeeklyRadarSection } from '../components/studio/WeeklyRadarSection';
 import { LibraryView } from '../components/LibraryView';
 import { VoiceLibraryView } from '../components/VoiceLibraryView';
@@ -19,7 +20,7 @@ export interface SettingsSearch {
 }
 
 export function StudioRoutePage({ search }: { search: StudioSearch }) {
-  const { ws, player, queueActions, goLibrary, goVoices, goSettings } = useWorkspace();
+  const { ws, player, queueActions, goLibrary, goProject, goVoices, goSettings } = useWorkspace();
   const { setFineTuneOpen, setWorkflowStep } = ws;
   const navigate = useNavigate();
   const latestStepRef = useRef<WorkflowStep>(search.step ?? ws.workflowStep);
@@ -73,12 +74,12 @@ export function StudioRoutePage({ search }: { search: StudioSearch }) {
       hasGeminiPaidKey={Boolean(ws.serverConfig?.hasGeminiPaidKey)}
       episodes={ws.episodes}
       latestEpisode={ws.latestEpisode}
+      projects={ws.projects}
       queueTasks={ws.queueState.tasks}
       queueEnabled={ws.queueState.running && !ws.queueState.paused}
       onToggleFineTune={handleToggleFineTune}
       onSelectStep={handleSelectStep}
       onUpdateSession={(patch) => ws.setSession((prev) => ({ ...prev, ...patch }))}
-      onChangeChapterTargetMinutes={ws.handleChangeChapterTargetMinutes}
       onSetSegments={ws.handleSetSegments}
       onApplyChapters={ws.handleApplyChapters}
       onSelectChapter={ws.handleSelectChapter}
@@ -114,9 +115,53 @@ export function StudioRoutePage({ search }: { search: StudioSearch }) {
       onPlayEpisode={(ep) => player.playEpisode(ep)}
       onOpenImmersive={(ep) => player.playEpisode(ep, { openImmersive: true })}
       onOpenLibrary={goLibrary}
+      onOpenProject={goProject}
+      onProjectCreated={(project) =>
+        ws.setProjects((prev) => [project, ...prev.filter((p) => p.id !== project.id)])
+      }
       onOpenVoiceLibrary={goVoices}
       onOpenSettings={(tab) => goSettings(tab)}
       onRefreshVoices={ws.refreshVoices}
+    />
+  );
+}
+
+export function ProjectDetailRoutePage({ projectId }: { projectId: string }) {
+  const { ws, player, goStudio, goSettings } = useWorkspace();
+  const { setProjects } = ws;
+  const handleProjectSynced = useCallback(
+    (project: SourceProjectSummary) => {
+      setProjects((prev) => [project, ...prev.filter((p) => p.id !== project.id)]);
+    },
+    [setProjects]
+  );
+  const handleProjectDeleted = useCallback(
+    (id: string) => {
+      setProjects((prev) => prev.filter((p) => p.id !== id));
+    },
+    [setProjects]
+  );
+
+  return (
+    <ProjectDetailView
+      key={projectId}
+      projectId={projectId}
+      episodes={ws.episodes}
+      hasMiniPlayer={Boolean(player.playingEpisode && !player.immersiveOpen)}
+      defaultMode={ws.session.podcastMode}
+      defaultTargetMinutes={ws.session.chapterTargetMinutes}
+      defaultModel={ws.session.rewriteModel}
+      defaultCustomNote={ws.session.customPromptNote}
+      defaultTtsEngine={ws.engineSettings.ttsEngine}
+      defaultEnableSearch={ws.session.enableSearch}
+      rewriteDisabledReason={ws.readiness.rewriteDisabledReason}
+      synthesizeDisabledReason={ws.readiness.synthesizeDisabledReason}
+      onPlayEpisode={(ep) => player.playEpisode(ep)}
+      onOpenImmersive={(ep) => player.playEpisode(ep, { openImmersive: true })}
+      onBackToStudio={() => goStudio()}
+      onOpenSettings={(tab) => goSettings(tab)}
+      onProjectSynced={handleProjectSynced}
+      onProjectDeleted={handleProjectDeleted}
     />
   );
 }
@@ -142,18 +187,22 @@ export function LibraryRoutePage() {
     handleRenameEpisode,
     handleDeleteEpisode,
     handleResetSession,
+    goProject,
   } = useWorkspace();
 
   return (
     <LibraryView
       episodes={ws.episodes}
+      projects={ws.projects}
       playingEpisodeId={player.playingEpisode?.id ?? null}
       isPlaying={player.isPlaying}
       branchNotice={branchNotice}
       onDismissBranchNotice={() => setBranchNotice(null)}
-      onPlayEpisode={(ep) => player.playEpisode(ep)}
+      onPlayEpisode={(ep, opts) => player.playEpisode(ep, opts)}
       onTogglePlay={player.togglePlay}
-      onOpenImmersive={(ep) => player.playEpisode(ep, { openImmersive: true })}
+      onOpenImmersive={(ep, opts) => player.playEpisode(ep, { ...opts, openImmersive: true })}
+      onAddToQueue={player.addToQueue}
+      onOpenProject={goProject}
       onEditBranch={setEditingBranchEpisode}
       onRenameEpisode={handleRenameEpisode}
       onDeleteEpisode={handleDeleteEpisode}

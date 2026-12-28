@@ -236,7 +236,7 @@ export function EditBranchDrawer({
     >
       <SheetContent
         side="right"
-        className="w-full sm:max-w-xl data-[side=right]:sm:max-w-xl p-0 gap-0 flex flex-col"
+        className="data-[side=right]:w-full data-[side=right]:sm:max-w-xl p-0 gap-0 flex flex-col"
       >
         <SheetHeader className="border-b border-border px-5 py-4 shrink-0">
           <SheetTitle className="flex items-center gap-2 text-base">
@@ -330,7 +330,7 @@ export function EditBranchDrawer({
             {submitting ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                提交中...
+                提交中…
               </>
             ) : (
               <>

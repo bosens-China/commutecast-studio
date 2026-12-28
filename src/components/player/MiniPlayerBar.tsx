@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Headphones,
+  ListMusic,
   Maximize2,
   Pause,
   Play,
@@ -23,6 +24,7 @@ interface MiniPlayerBarProps {
 export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
   const {
     playingEpisode,
+    playQueue,
     isPlaying,
     currentTime,
     duration,
@@ -31,6 +33,7 @@ export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
     muted,
     immersiveOpen,
     activeSegment,
+    setPlayQueueOpen,
     togglePlay,
     seekTo,
     seekBy,
@@ -133,7 +136,7 @@ export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
             className="h-8 px-2 text-xs hidden lg:inline-flex text-muted-foreground hover:text-foreground"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            15s
+            15 秒
           </Button>
 
           <Button
@@ -159,7 +162,7 @@ export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
             aria-label="前进 15 秒"
             className="h-8 px-2 text-xs hidden lg:inline-flex text-muted-foreground hover:text-foreground"
           >
-            15s
+            15 秒
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
 
@@ -210,6 +213,23 @@ export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
               />
             </div>
           </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setPlayQueueOpen(true)}
+            aria-label={`待播列表（共 ${playQueue.length} 集）`}
+            title="待播列表"
+            className="relative h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
+          >
+            <ListMusic className="h-4 w-4" aria-hidden="true" />
+            {playQueue.length > 1 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-primary text-primary-foreground text-xs leading-none tabular-nums flex items-center justify-center">
+                {playQueue.length > 99 ? '99' : playQueue.length}
+              </span>
+            )}
+          </Button>
 
           <Button
             type="button"

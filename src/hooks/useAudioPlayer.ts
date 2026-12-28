@@ -9,13 +9,24 @@ import {
   type PlaybackRate,
   type SegmentTiming,
 } from './audioPlayerUtils';
+import type { PlayMode } from './playQueueUtils';
 import { useMediaSessionSync } from './useMediaSessionSync';
+import { usePlayQueueState } from './usePlayQueueState';
 
 export { getEpisodeCoverSrc };
+
+export interface PlayEpisodeOptions {
+  openImmersive?: boolean;
+  queue?: PodcastEpisode[];
+}
 
 export interface AudioPlayerController {
   playingEpisode: PodcastEpisode | null;
   episodeBranches: PodcastEpisode[];
+  playQueue: PodcastEpisode[];
+  playMode: PlayMode;
+  playQueueOpen: boolean;
+  setPlayQueueOpen: (open: boolean) => void;
   isPlaying: boolean;
   autoplayBlocked: boolean;
   currentTime: number;
@@ -27,7 +38,14 @@ export interface AudioPlayerController {
   segmentTimings: SegmentTiming[];
   activeSegmentIndex: number;
   activeSegment: ScriptSegment | null;
-  playEpisode: (ep: PodcastEpisode, options?: { openImmersive?: boolean }) => void;
+  playEpisode: (ep: PodcastEpisode, options?: PlayEpisodeOptions) => void;
+  addToQueue: (ep: PodcastEpisode) => boolean;
+  playNext: () => void;
+  playPrev: () => void;
+  cyclePlayMode: () => void;
+  reorderQueue: (fromIdx: number, toIdx: number) => void;
+  removeFromQueue: (episodeId: string) => void;
+  clearUpcomingQueue: () => void;
   switchEpisodeKeepingTime: (ep: PodcastEpisode) => void;
   togglePlay: () => void;
   seekTo: (sec: number) => void;
@@ -56,11 +74,13 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
   const [muted, setMuted] = useState(false);
   const [immersiveOpen, setImmersiveOpen] = useState(false);
 
+  const episodeMap = useMemo(() => new Map(episodes.map((e) => [e.id, e])), [episodes]);
+
   const playingEpisode = useMemo(() => {
     if (!playingEpisodeId) return null;
-    const live = episodes.find((e) => e.id === playingEpisodeId);
+    const live = episodeMap.get(playingEpisodeId);
     return live ?? (fallbackEpisode?.id === playingEpisodeId ? fallbackEpisode : null);
-  }, [episodes, playingEpisodeId, fallbackEpisode]);
+  }, [episodeMap, playingEpisodeId, fallbackEpisode]);
 
   const episodeBranches = useMemo(() => {
     if (!playingEpisode) return [];
@@ -97,6 +117,50 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     return audioRef.current;
   }, []);
 
+  const startEpisodePlayback = useCallback(
+    (ep: PodcastEpisode, openImm?: boolean) => {
+      const el = ensureAudio();
+      setAutoplayBlocked(false);
+      if (playingEpisodeId === ep.id) {
+        if (openImm) setImmersiveOpen(true);
+        if (el.paused) {
+          void el.play().catch(() => {
+            setIsPlaying(false);
+            setAutoplayBlocked(true);
+          });
+        }
+        return;
+      }
+      pendingSeekRef.current = 0;
+      pendingAutoPlayRef.current = true;
+      setFallbackEpisode(ep);
+      setPlayingEpisodeId(ep.id);
+      setCurrentTime(0);
+      setDuration(ep.durationSec || 0);
+      if (openImm) setImmersiveOpen(true);
+    },
+    [ensureAudio, playingEpisodeId]
+  );
+
+  const queue = usePlayQueueState({
+    episodes,
+    episodeMap,
+    playingEpisodeId,
+    playingEpisode,
+    startEpisodePlayback,
+  });
+
+  const endedHandlerRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    endedHandlerRef.current = () => {
+      queue.handleTrackEnded(
+        audioRef.current,
+        () => setCurrentTime(0),
+        () => setIsPlaying(false)
+      );
+    };
+  }, [queue]);
+
   useEffect(() => {
     const el = ensureAudio();
     const onTimeUpdate = () => setCurrentTime(el.currentTime || 0);
@@ -126,20 +190,21 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
       setAutoplayBlocked(false);
     };
     const onPause = () => setIsPlaying(false);
+    const onEnded = () => endedHandlerRef.current();
 
     el.addEventListener('timeupdate', onTimeUpdate);
     el.addEventListener('loadedmetadata', onLoadedMetadata);
     el.addEventListener('durationchange', onDuration);
     el.addEventListener('play', onPlay);
     el.addEventListener('pause', onPause);
-    el.addEventListener('ended', onPause);
+    el.addEventListener('ended', onEnded);
     return () => {
       el.removeEventListener('timeupdate', onTimeUpdate);
       el.removeEventListener('loadedmetadata', onLoadedMetadata);
       el.removeEventListener('durationchange', onDuration);
       el.removeEventListener('play', onPlay);
       el.removeEventListener('pause', onPause);
-      el.removeEventListener('ended', onPause);
+      el.removeEventListener('ended', onEnded);
       el.pause();
       el.removeAttribute('src');
     };
@@ -184,29 +249,14 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     }
   }, [volume, muted]);
 
+  const { applyQueueForPlay, replaceQueueEntry, resetQueueState } = queue;
+
   const playEpisode = useCallback(
-    (ep: PodcastEpisode, options?: { openImmersive?: boolean }) => {
-      const el = ensureAudio();
-      setAutoplayBlocked(false);
-      if (playingEpisodeId === ep.id) {
-        if (options?.openImmersive) setImmersiveOpen(true);
-        if (el.paused) {
-          void el.play().catch(() => {
-            setIsPlaying(false);
-            setAutoplayBlocked(true);
-          });
-        }
-        return;
-      }
-      pendingSeekRef.current = 0;
-      pendingAutoPlayRef.current = true;
-      setFallbackEpisode(ep);
-      setPlayingEpisodeId(ep.id);
-      setCurrentTime(0);
-      setDuration(ep.durationSec || 0);
-      if (options?.openImmersive) setImmersiveOpen(true);
+    (ep: PodcastEpisode, options?: PlayEpisodeOptions) => {
+      applyQueueForPlay(ep, options?.queue);
+      startEpisodePlayback(ep, options?.openImmersive);
     },
-    [ensureAudio, playingEpisodeId]
+    [applyQueueForPlay, startEpisodePlayback]
   );
 
   const switchEpisodeKeepingTime = useCallback(
@@ -218,12 +268,13 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
       const targetTime = Math.max(0, Math.min(currentTime, maxTarget));
       pendingSeekRef.current = targetTime;
       pendingAutoPlayRef.current = wasPlaying;
+      replaceQueueEntry(playingEpisodeId, ep);
       setFallbackEpisode(ep);
       setPlayingEpisodeId(ep.id);
       setCurrentTime(targetTime);
       setDuration(ep.durationSec || 0);
     },
-    [ensureAudio, playingEpisodeId, currentTime]
+    [ensureAudio, playingEpisodeId, currentTime, replaceQueueEntry]
   );
 
   const togglePlay = useCallback(() => {
@@ -275,15 +326,20 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     pendingAutoPlayRef.current = false;
     audioRef.current?.pause();
     setImmersiveOpen(false);
+    resetQueueState();
     setPlayingEpisodeId(null);
     setFallbackEpisode(null);
     setIsPlaying(false);
     setAutoplayBlocked(false);
     setCurrentTime(0);
     setDuration(0);
-  }, []);
+  }, [resetQueueState]);
 
-  useMediaSessionSync(playingEpisode, audioRef, setIsPlaying, seekBy);
+  useMediaSessionSync(playingEpisode, audioRef, setIsPlaying, seekBy, {
+    hasMultiple: queue.playQueue.length > 1,
+    onPrev: queue.playPrev,
+    onNext: queue.playNext,
+  });
 
   const effectiveDuration = duration > 0 ? duration : playingEpisode?.durationSec || 0;
   const segmentTimings = useMemo(
@@ -302,6 +358,10 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
   return {
     playingEpisode,
     episodeBranches,
+    playQueue: queue.playQueue,
+    playMode: queue.playMode,
+    playQueueOpen: queue.playQueueOpen,
+    setPlayQueueOpen: queue.setPlayQueueOpen,
     isPlaying,
     autoplayBlocked,
     currentTime,
@@ -314,6 +374,13 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     activeSegmentIndex,
     activeSegment,
     playEpisode,
+    addToQueue: queue.addToQueue,
+    playNext: queue.playNext,
+    playPrev: queue.playPrev,
+    cyclePlayMode: queue.cyclePlayMode,
+    reorderQueue: queue.reorderQueue,
+    removeFromQueue: queue.removeFromQueue,
+    clearUpcomingQueue: queue.clearUpcomingQueue,
     switchEpisodeKeepingTime,
     togglePlay,
     seekTo,

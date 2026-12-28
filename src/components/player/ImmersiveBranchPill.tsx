@@ -23,7 +23,7 @@ export function ImmersiveBranchPill({
         <ChevronLeft className="h-3.5 w-3.5" />
       </button>
       <span className="tabular-nums px-1 text-foreground/85 font-medium">
-        {branchIdx + 1}/{branchCount}
+        {branchIdx + 1} / {branchCount}
       </span>
       <button
         type="button"
