@@ -1,8 +1,8 @@
 # 晨途播客工坊（CommuteCast Studio）产品需求文档（PRD）
 
-> **文档状态**：现行产品基线（已完成 v2 架构升级并验收）  
+> **文档状态**：现行产品基线（已完成 v3 脱屏听觉增强、极简制作台与沉浸分支播客库升级并验收）  
 > **最后更新**：2026-12-28  
-> **产品定位**：面向开车通勤场景的个人化「素材提取 → AI 播客改写 → 多角色语音合成」本地优先工作流工具  
+> **产品定位**：面向开车通勤、做家务、散步、睡前等不看屏幕场景的个人化「素材提取 → AI 播客脚本改写 → 多角色语音合成」本地优先工作流工具  
 > **关联文档**：[文档索引](./index.md) ｜ [播客改写协作 Skill 与脚本协议](./podcast-skill.md)
 
 ---
@@ -11,7 +11,7 @@
 
 ### 1.1 使用场景
 
-用户在早高峰开车通勤期间无法看屏幕，希望把长视频（含 10 小时级大会回放如 ViteConf）、本地音视频或长文章，转化为**纯听觉友好、节奏自然、支持多角色音色**的中文播客音频，生成后直接存进系统默认音频目录并在界面内预览收听。
+用户在**开车通勤、做家务、散步、睡前**等无法看屏幕的纯听觉场景下，希望把长视频（尤其硬核技术视频与 10 小时级大会回放如 ViteConf）、本地音视频或长文章，转化为**纯听觉友好、逻辑清晰、支持多角色音色**的中文播客音频；既可在网页内沉浸收听，也可直接把带封面与标签的成品 MP3 同步到网盘或其他播放器。
 
 ### 1.2 三种使用梯队（核心原则）
 
@@ -27,23 +27,32 @@
 
 | 设备 | 核心配置 | 推荐推理生态 | 适用角色 | 结论 |
 | --- | --- | --- | --- | --- |
-| **Apple M1 Pro** | 16GB / 32GB 统一内存 | MLX（`mlx-audio`） | **主力本地语音盒子** | 串行跑 Qwen3-ASR-1.7B（~2.5–4.5GB）与 Qwen3-TTS-1.7B / Fish Speech（~4–6GB）流畅无压力 |
-| **AMD RX 7700 XT** | 12GB GDDR6 显存（RDNA 3） | Linux/WSL2 ROCm 6.x 或 Windows ONNX/DirectML | 本地 GPU 批处理 / 备选算力 | 12GB 显存单跑 ASR（~5GB）或 CosyVoice 2 / Fish Speech / Qwen3-TTS（~6–8GB）充裕，**串行显存复用** |
+| **Apple M1 Pro** | 16 GB / 32 GB 统一内存 | MLX（`mlx-audio`） | **主力本地语音盒子** | 串行跑 Qwen3-ASR-1.7B（约 2.5–4.5 GB）与 Qwen3-TTS-1.7B / Fish Speech（约 4–6 GB）流畅无压力 |
+| **AMD RX 7700 XT** | 12 GB GDDR6 显存（RDNA 3） | Linux/WSL2 ROCm 6.x 或 Windows ONNX/DirectML | 本地 GPU 批处理 / 备选算力 | 12 GB 显存单跑 ASR（约 5 GB）或 CosyVoice 2 / Fish Speech / Qwen3-TTS（约 6–8 GB）充裕，**串行显存复用** |
 
 - **Google Colab 定位**：不作为日常在线推理后端，仅用于未来一次性训练/微调专属声线权重，导出后回本地推理。
 
 ---
 
-## 3. 现行已实现功能基线（v2）
+## 3. 现行已实现功能基线（v3）
 
-1. **阶段 01：素材提取（`ExtractStage`）**：免登录提取 10 小时级 YouTube 字幕（升级 `ANDROID`/`IOS` Innertube 与 `yt-dlp` 兜底，实测 ViteConf 2026 `PfyIEgLzNYI` · 10.25h / 423,664 字 / 11,881 行零截断）并提供可选浏览器 Cookie；无字幕音频改为流式 multipart 落盘（无 18MB / Base64 限制）→ `ffmpeg silencedetect` 静音切分与断点续跑 → WebSocket 实时推流；支持 30–60 分钟句末安全分窗与整包 `.md` / 分窗导出。
-2. **阶段 02：AI 改写（`RewriteStage`）**：内置**多章节自愈改写 Agent**（`gemini-3.5-flash-lite` / `gemini-helium`、可选 Google Search Grounding、6 项确定性零 Token 质检 + 最多 2 轮自动返工修复、无 55,000 字截断）与外部 AI `.md` 导入/粘贴回流；完整支持 **Skill v2 YAML Frontmatter**（`mode`/`mode_reason`/`cast[]`）并 100% 向后兼容 v1 `# 播客标题：` 与纯文本回退。
-3. **音色库（`VoiceLibraryView`）**：支持干声上传或浏览器现场录制（3–10 秒），永久落盘 `~/.commutecast/voices/`（支持 HTTP Range `206` 试听）；展示本地 TTS 3 级兜底能力探测，提供「一键生成默认播客声线包」与**按 AI 描述单条生成声线入库**（`POST /api/voices/design-single`）；真实音色库人设自动注入 Skill 动态补充栏。
-4. **阶段 03：三引擎多角色合成与播放（`SynthesizeStage`、`LibraryView` & `CommutePlayer`）**：支持小米 MiMo-V2.5（默认：`tts` / `voicedesign` / `voiceclone`）、本地代理 TTS（后端转发无 CORS/直连限制）与 Gemini TTS（~1,500–2,000 字批处理 + 429 重试）；**合成前声线补全校验**自动识别 `custom:<slug>` 提议并支持一键生成入库、去上传/录制或改选预置；本地仅单默认音色且多角色时显式提供双选；后端 `ffmpeg` 拼接（动态停顿 + `loudnorm` `-16 LUFS`）封装 128k MP3 落盘至 `~/Music/CommuteCast`；播放器支持 HTTP Range `206` 拖播、音量/静音、倍速 `0.8x–2.0x`、大纲预览、下载与「在文件夹中显示」。
-5. **后端持久化批量队列（`BatchQueueView`）**：持久化于 `~/.commutecast/queue.json`，关闭浏览器或重启服务后仍可继续执行与自动恢复任务；支持优先级排序、暂停/取消、失败重试与附加音频流式上传；通过 WS `queue:updated` / `episode:created` 实时同步 UI。
-6. **密钥与用量（`KeysUsageView`）**：统一集中管理 **Gemini 免费层 Key**、**Gemini 付费层 Key（第 1 层级）** 与 **小米 MiMo Key**（掩码展示、**未保存草稿 Key 即时「测连通」**、零明文回传）；支持双 Key 接力策略与本地实时用量账本（`~/.commutecast/usage.json`），展示省钱统计、预估费用、切换次数及月度预算告警。
-7. **引擎设置与环境体检（`EngineSettingsView`）**：Pre-flight Doctor 状态徽标、OS 对应安装命令一键复制、7 天缓存清理（`POST /api/cache/clear`）、推荐模型预下载（含 `hf-mirror.com` 镜像与 30 秒无进度停滞看门狗 / 断点续传 / 清空重下）、受控一键启停本机 `mlx-audio` 服务（8000/8001 串行内存提醒）、`~/.commutecast/config.json` 同步及 `mimo / local / gemini` 三引擎切换（密钥管理统一收口至「密钥与用量」）。
-8. **CLI 入口（`commutecast`）**：单行无交互并支持 `--format json`，提供 `serve`、`doctor`、`extract`、`voices`、`episodes`、`usage` 命令。
+1. **TanStack Router 真实路由与 PC / H5 双壳层（`router.tsx`、`Sidebar`、`MobileBottomNav` & `TopBar`）**：接入 `@tanstack/react-router`（`/studio`、`/library`、`/voices`、`/settings` 真实路径与 SPA 回退）；PC 端采用左侧固定边栏（顶部「制作台 / 播客库 / 音色库」、底部「设置」+ 环境就绪胶囊）与全宽 12 列双栏工作台；H5 移动端切换为顶部极简栏 + 底部原生感固定 4 Tab 导航栏与悬浮迷你播。
+2. **统一极简制作台与零中断一键后台生成（`StudioView` & `StudioRightRail`）**：PC 端默认左 7 / 右 5 双栏（左：YouTube 单条/批量、音视频、粘贴文本输入与单行快捷偏好；右：实时后台任务队列 + 「最近播客速听」），打开「分步精调」平滑切为右侧精调工作区（1.素材 / 2.改写 / 3.合成）；H5 自动单列堆叠。云端/本地就绪后一键静默入队生成，仅未配 Gemini 需外部协作时中断。
+   - **粘贴文本实时 Skill 卡片（`DirectTextTab`）**：调用 `GET /api/skill/template` 展示并一键复制含当前引擎真实音色的完整 Skill v2 规范；自动识别 `Skill v2 YAML` / `〔角色〕` / 纯文本并匹配最佳主按钮。
+   - **复制优先外部协作（`ExternalAiPanel` & `WindowPreviewList`）**：适配现代 LLM 1M 上下文，将「复制完整 Skill + 原文」设为首要按钮，`.md` 导出降为次要按钮，分段预览默认折叠。
+3. **技术视频听觉增强与中文标题翻译（`docs/podcast-skill.md`、`rewriteAgent` & `titleTranslate`）**：
+   - Skill v2 升级为 9 条脱屏听觉改编铁律，新增「代码/架构图/性能图听觉转译」「生僻术语 10 秒大白话背景科普」「深度本地化与 TTS 发音友好」。
+   - 内置预设新增 **`tech-deep-plain`（技术干货大白话，双人约 15–20 分钟）**；保留 6 项确定性零 Token 质检 + 最多 2 轮自动返工修复、可选 Google Search Grounding 与无 55,000 字截断。
+   - 提取 YouTube 视频时自动调用 `maybeTranslateTitleToChinese`（`gemini-3.5-flash-lite`）将外语标题翻译为简洁中文并保留 `originalTitle` 对照（无 Key 或异常时无感回退）。
+4. **素材提取与持久化 4 类任务队列（`ExtractStage`、`queue` & `queueRunner`）**：免登录提取 10 小时级 YouTube 字幕（升级 `ANDROID`/`IOS` Innertube 与 `yt-dlp` 兜底，实测 ViteConf 2026 `PfyIEgLzNYI` · 10.25 小时 / 423,664 字 / 11,881 行零截断）并提供可选浏览器 Cookie；无字幕音频流式 multipart 落盘（无 18 MB / Base64 限制）→ `ffmpeg silencedetect` 静音切分与断点续跑 → WS 实时推流。后端队列持久化于 `~/.commutecast/queue.json`，支持 `youtube` / `audio` / `text` / `branch` 4 类任务（`POST /api/queue/audio-task`、`text-task`、`branch-task`），重启服务可自动恢复。
+5. **音色库（`VoiceLibraryView`）**：支持干声上传或浏览器现场录制（3–10 秒），永久落盘 `~/.commutecast/voices/`（支持 HTTP Range `206` 试听）；展示本地 TTS 3 级兜底能力探测，提供「一键生成默认播客声线包」与**按 AI 描述单条生成声线入库**（`POST /api/voices/design-single`）；真实音色库人设自动注入 Skill 动态补充栏。
+6. **封面内嵌、ID3v2.3 标签与网盘友好 MP3（`covers.ts`、`audioStitcher.ts` & `synthesize.ts`）**：
+   - 自动抓取并缓存 YouTube 封面至 `~/.commutecast/covers/`（SSRF 安全校验：仅 HTTPS、阻断私有网段与不安全重定向、10 秒超时、≤ 5 MB），经 `GET /api/episodes/:id/cover` 流式提供展示。
+   - 合成阶段精确探测每段切片时长 + 停顿写入 `ScriptSegment.startSec`/`endSec`（Gemini 批处理按字数比例分配），并由 `ffmpeg` 封装带 **ID3v2.3 标题/作者/专辑 + `attached_pic` 封面** 的 128 kbps MP3（封面异常时无感降级为无封面 MP3）落盘至 `outputDir`（默认 `~/Music/CommuteCast`，可直接指向网盘同步目录）。
+   - 支持小米 MiMo-V2.5（默认）、本地代理 TTS 与 Gemini TTS 三引擎切换、声线补全校验与动态停顿/`loudnorm` `-16 LUFS`。
+7. **分支版本播客库、右键菜单与原地编辑抽屉（`LibraryView`、`EpisodeBranchCard`、`RenameEpisodeDialog` & `EditBranchDrawer`）**：成品按 `groupId` 聚合为满宽 16:9 封面卡片，右上角标注音色/版本（`branchLabel`），多分支时卡片内 `< 1 / N >` 左右切换；支持右键卡片（H5 端通过 `⋯` 菜单）执行播放、沉浸、重命名（`PATCH /api/episodes/:id`）、编辑分支、打开文件夹、下载 MP3 与删除（单版本仅显示「删除音频」，多分支同时提供「删除当前分支」与「删除整组音频」）；点击「编辑」右侧滑出抽屉原地修改并后台生成新分支。
+8. **QQ 音乐风格常驻底栏 + 旋转唱片同步台词沉浸播放器（`useAudioPlayer`、`MiniPlayerBar` & `ImmersivePlayerOverlay`）**：全站单一持久化 `<audio>` 实例切页不断播；PC 端底栏与侧边栏齐平，H5 端悬浮在底部 Tab 栏上方；展开沉浸页采用明暗自适应氛围背景、左侧无边框渐隐同步台词（点击跳转、支持切换「核心提纲」）、右侧半裁旋转毛玻璃唱片与底部三段式悬浮播控（全站统一采用 shadcn `Slider` / `Checkbox` / `Badge` / `ContextMenu` / `Dialog`）。
+9. **统一设置视图（`SettingsView`）、Docker 一键部署与 CLI（`commutecast`）**：设置收口为 **「外观与常规（默认跟随系统 `auto` / 浅色 / 深色与网盘同步指引）/ 密钥与用量 / 引擎与硬件」** 3 个 shadcn `Tabs`；提供多阶段 `Dockerfile`（内置 `ffmpeg` / `yt-dlp`）与 `docker-compose.yml`（固定端口 `10107`，支持 `COMMUTECAST_OUTPUT_DIR` 挂载网盘同步目录）。CLI 保持单行无交互并支持 `--format json`（`serve` / `doctor` / `extract` / `voices` / `episodes` / `usage`）。
 
 ---
 
@@ -55,11 +64,12 @@
 - **CLI 命令规范（AI-First）**：单行无交互、默认支持 `--format json`，覆盖 `commutecast serve`（启动服务与 UI）、`commutecast doctor`（启动前环境体检）、`commutecast extract <url>`（抓取/分窗导出）等。
 - **安全边界**：配置与 API Key 统一存在本机 `~/.commutecast/config.json`（页面可配 + 环境变量覆盖）；服务默认仅监听 `127.0.0.1`，仅在显式传 `--host 0.0.0.0` 时向局域网开放。
 
-### 4.2 成品目录、缓存落盘与播放交付
+### 4.2 成品目录、封面内嵌、缓存落盘与播放交付
 
-- **成品输出目录**：生成后的播客音频默认写入系统音频目录（macOS 为 `~/Music/CommuteCast`，Windows 为 `%USERPROFILE%\Music\CommuteCast`，支持自定义路径）。
-- **播放与预览**：当前聚焦界面内预览播放器（进度条、音量调节、倍速切换、本地文件定位/下载），网盘同步与 RSS 订阅留待后续扩展。
-- **任务与缓存策略**：彻底移除 18MB 内存/JSON 上传上限；长音频与切片流式落盘至 `~/.commutecast/jobs/`，支持**断点续跑**；临时原始音轨与切片默认**保留 7 天后自动清理**，同时支持界面一键手动清空。
+- **成品输出目录**：生成后的播客音频默认写入系统音频目录（macOS 为 `~/Music/CommuteCast`，Windows 为 `%USERPROFILE%\Music\CommuteCast`，支持将 `outputDir` 直接指向 iCloud / 阿里云盘 / 百度网盘同步目录）。
+- **封面缓存与 ID3v2.3 内嵌**：封面图安全校验并缓存于 `~/.commutecast/covers/`，同步以 `attached_pic` 内嵌到成品 MP3；异常图片自动降级跳过，绝不阻断合成。
+- **播放与分支交付**：网页内提供常驻底部迷你播放条与全屏同步台词沉浸播放页，支持 `groupId` 分支版本对比切换与「编辑分支」后台衍生新版本；RSS 订阅留待后续扩展。
+- **任务与缓存策略**：彻底移除 18 MB 内存/JSON 上传上限；长音频与切片流式落盘至 `~/.commutecast/jobs/`，支持**断点续跑**；临时原始音轨与切片默认**保留 7 天后自动清理**，同时支持界面一键手动清空。
 
 ### 4.3 统一协作 Skill 协议与 AI 场景自适应
 
@@ -89,10 +99,10 @@
 - **两层分离（建档 vs 使用）**：
   - **建档层（「音色库」）**：提前上传或录制 3–10 秒干声（如「我的声音」「男主播」「女搭档」）并填写参考文本，永久保存在本机音色库，无需每期重复上传。
   - **使用层（「第 3 步：语音合成」）**：按剧本识别出的每个 `〔角色名〕` 从下拉框直接绑定音色库条目或预置音色。
-- **本地多角色合成原理与动态韵律微调**：本地 TTS 虽无原生多角色会话接口，但由后端按剧本逐行调度不同角色对应的音色/干声，合成后通过 `ffmpeg` 做**换人停顿插入（250–350ms，转折/收束段落动态放宽至 350–450ms）+ 响度均衡（loudnorm）+ 轻量 MP3 音频封装**。角色语气/节奏标签除传入模型 `instruct` / `<style>` 外，还联动微调语速 `speed`（`0.94x`–`1.06x`），让听感更具起伏。
+- **本地多角色合成原理与动态韵律微调**：本地 TTS 虽无原生多角色会话接口，但由后端按剧本逐行调度不同角色对应的音色/干声，合成后通过 `ffmpeg` 做**换人停顿插入（250–350 ms，转折/收束段落动态放宽至 350–450 ms）+ 响度均衡（loudnorm）+ 轻量 MP3 音频封装**。角色语气/节奏标签除传入模型 `instruct` / `<style>` 外，还联动微调语速 `speed`（`0.94x`–`1.06x`），让听感更具起伏。
 - **本地 TTS 3 级兜底与 AI 声线补全校验**：
   - **AI 自定义声线补全（阶段 03 合成前校验）**：剧本含未入库的 `custom:<slug>` 声线提议或当前引擎不支持的音色时，合成前显式提醒并提供 3 项操作：「一键按 AI 描述生成声线并入库（`POST /api/voices/design-single`）」「去音色库上传/录制」「改选已有预置音色」。
-  - **切到本地 TTS 且无自定义干声时 3 级兜底**：1. 自动接管模型内置预置音色（如 Qwen3-TTS CustomVoice / CosyVoice 2）；2. 音色库「一键生成默认播客声线包」（调用 MiMo `voicedesign` 或本地 VoiceDesign 生成 3 段 5s 干声永久存入 `~/.commutecast/voices/`）；3. 若仍仅 1 个默认音色，阶段 02 温和建议单人模式，阶段 03 显式提示双选。
+  - **切到本地 TTS 且无自定义干声时 3 级兜底**：1. 自动接管模型内置预置音色（如 Qwen3-TTS CustomVoice / CosyVoice 2）；2. 音色库「一键生成默认播客声线包」（调用 MiMo `voicedesign` 或本地 VoiceDesign 生成 3 段 5 秒干声永久存入 `~/.commutecast/voices/`）；3. 若仍仅 1 个默认音色，阶段 02 温和建议单人模式，阶段 03 显式提示双选。
 
 ### 4.6 本机环境体检与 YouTube 认证边界
 
@@ -106,11 +116,17 @@
 - **精准能力守门（Tooltip + 禁用保护）**：按各步骤真实依赖精准禁用不可用操作（如缺失 `ffmpeg`、本地 ASR/TTS 未启动或对应 API Key 未配置），悬停 Tooltip 明确说明原因并提供一键跳转修复。**绝不禁用**零依赖的 YouTube 字幕提取、直接文本输入与外部 AI `.md` 导出/粘贴回流。
 - **渐进式界面减负**：云端模式下自动将全绿的体检卡、本机模型预下载与 `mlx-audio` 启停卡收起为单行折叠条；Cookie / 分窗 / 手动部署命令与长 Skill 预览默认收起至折叠开关内，保持主路径清爽直觉。
 
+### 4.8 v3 数据契约向后兼容与极简 UX 决策
+
+- **100% 向后兼容的可选字段扩展**：`ScriptSegment` 新增 `startSec`/`endSec`（旧单集回退按字数比例估算）；`VideoMeta` 新增 `originalTitle`/`coverPath`/`coverUrl`；`EpisodeRecord` 新增 `originalTitle`/`coverPath`/`coverUrl`/`groupId`/`branchLabel`/`parentEpisodeId`/`sourceJobId`/`speakerBindings`；`QueueTask` 新增 `kind?: 'youtube' | 'audio' | 'text' | 'branch'` 及对应载荷。
+- **极简制作台与零中断原则**：侧边栏由 8 项收口为 4 项，批量队列并入制作台内联进度面板；常规输入默认一键后台静默入队生成，分步精调按需折叠展开，避免表单墙与重复中断。
+- **实时 Skill 模板端点**：新增 `GET /api/skill/template`（无字幕依赖），确保「粘贴文本」Tab 与外部协作复制内容始终携带最新引擎音色清单与 v3 听觉规则。
+
 ---
 
 ## 5. 当前工程技术栈
 
 - **质量与测试**：`pnpm` + `TypeScript` + `oxlint` + `oxfmt` + `knip` + `tsx --test`
-- **前端**：React 19 + Vite 8 + Tailwind CSS v4 + shadcn/ui + lucide-react
-- **后端与存储**：Hono + `@hono/node-server` + `@hono/node-ws`（WebSocket）+ `zod` + `ffmpeg` + `yt-dlp`；配置/任务/音色/单集/队列统一落盘 `~/.commutecast/`，成品 MP3 默认输出 `~/Music/CommuteCast`（Windows `%USERPROFILE%\Music\CommuteCast`）
+- **前端**：React 19 + TanStack Router + Vite 8 + Tailwind CSS v4 + shadcn/ui + lucide-react
+- **后端与部署**：Hono + `@hono/node-server` + `@hono/node-ws`（WebSocket）+ `zod` + `ffmpeg` + `yt-dlp` + Docker Compose（固定端口 `10107`）；配置/任务/音色/单集/队列统一落盘 `~/.commutecast/`，成品 MP3 默认输出 `~/Music/CommuteCast`（Windows `%USERPROFILE%\Music\CommuteCast`，支持 `COMMUTECAST_OUTPUT_DIR` 覆盖）
 - **CLI**：`commutecast`（`serve` / `doctor` / `extract` / `voices` / `episodes` / `usage`，统一支持 `--format json`）
