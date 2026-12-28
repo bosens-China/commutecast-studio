@@ -2,16 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { AlertCircle, Info } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Card, CardContent } from '@/components/ui/card';
 import type {
   ChapterTargetMinutes,
   EngineSettings,
@@ -23,7 +14,6 @@ import type {
   ScriptSegment,
 } from '../types';
 import {
-  CHAPTER_TARGET_OPTIONS,
   DEFAULT_VOICE_SPEAKER,
   buildSkillPromptPackage,
   extractUniqueSpeakers,
@@ -31,10 +21,9 @@ import {
   parseChapterPodcastScript,
 } from '../utils/podcastPipeline';
 import { ChapterSelectorList } from './rewrite/ChapterSelectorList';
-import { ExternalAiPanel } from './rewrite/ExternalAiPanel';
-import { InAppRewritePanel } from './rewrite/InAppRewritePanel';
 import { QualityReportAlert } from './rewrite/QualityReportAlert';
 import { requestInAppRewrite } from './rewrite/rewriteApi';
+import { RewriteModeTabsCard } from './rewrite/RewriteModeTabsCard';
 import { ScriptEditorCard } from './rewrite/ScriptEditorCard';
 
 interface RewriteStageProps {
@@ -265,7 +254,9 @@ export function RewriteStage(props: RewriteStageProps) {
         <Alert>
           <Info className="h-4 w-4" aria-hidden="true" />
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>检测到当前本地 TTS 仅配置了 1 个默认音色，建议先用「单人电台精讲」模式获得最稳听感。</span>
+            <span>
+              检测到当前本地 TTS 仅配置了 1 个默认音色，建议先用「单人电台精讲」模式获得最稳听感。
+            </span>
             <Button
               type="button"
               variant="outline"
@@ -304,80 +295,38 @@ export function RewriteStage(props: RewriteStageProps) {
       </div>
 
       <div className="flex flex-col gap-6">
-        <Card>
-          <Tabs value={modeTab} onValueChange={(v) => setModeTab(v as 'in-app' | 'external')}>
-            <CardHeader className="border-b pb-4 space-y-3">
-              <TabsList className="w-full h-9">
-                <TabsTrigger value="in-app" className="flex-1">站内 AI 改写</TabsTrigger>
-                <TabsTrigger value="external" className="flex-1">外部 AI 整包 / 导入</TabsTrigger>
-              </TabsList>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="chapter-target-select" className="text-xs">
-                  每集目标收听时长（长视频自动拆成多集）
-                </Label>
-                <Select
-                  value={String(chapterTargetMinutes)}
-                  onValueChange={(v) => v && props.onChangeChapterTargetMinutes(Number(v) as ChapterTargetMinutes)}
-                >
-                  <SelectTrigger id="chapter-target-select" aria-label="每集目标收听时长" className="w-full h-9 text-xs">
-                    <SelectValue>{CHAPTER_TARGET_OPTIONS[chapterTargetMinutes].label}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {([10, 20, 30] as ChapterTargetMinutes[]).map((m) => (
-                      <SelectItem key={m} value={String(m)}>{CHAPTER_TARGET_OPTIONS[m].label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  {CHAPTER_TARGET_OPTIONS[chapterTargetMinutes].rangeLabel}
-                  {chapterTargetMinutes === 30 ? '；外部 AI 会分上半与下半两轮续写并自动合并。' : ''}
-                </p>
-              </div>
-            </CardHeader>
-
-            <TabsContent value="in-app" className="m-0">
-              <InAppRewritePanel
-                podcastMode={podcastMode}
-                rewriteModel={props.rewriteModel}
-                enableSearch={props.enableSearch}
-                customPromptNote={customPromptNote}
-                hasGeminiPaidKey={props.hasGeminiPaidKey}
-                hasExistingSegments={segments.length > 0}
-                generating={generating}
-                rewriteDisabledReason={rewriteDisabledReason}
-                onChangePodcastMode={props.onChangePodcastMode}
-                onChangeRewriteModel={props.onChangeRewriteModel}
-                onChangeEnableSearch={props.onChangeEnableSearch}
-                onChangeCustomNote={props.onChangeCustomNote}
-                onOptimize={() => void handleInAppOptimize()}
-                onOpenKeysView={props.onOpenKeysView}
-              />
-            </TabsContent>
-
-            <TabsContent value="external" className="m-0">
-              <ExternalAiPanel
-                jobId={props.jobId}
-                sourceTranscript={sourceTranscript}
-                videoTitle={videoTitle}
-                videoAuthor={props.videoAuthor}
-                videoDescription={videoDescription}
-                durationSec={props.durationSec}
-                podcastMode={podcastMode}
-                targetChapterMinutes={chapterTargetMinutes}
-                ttsEngine={engineSettings.ttsEngine}
-                customNote={customPromptNote}
-                voiceCount={Math.max(1, voiceNames.length)}
-                voiceNames={voiceNames}
-                hasScript={segments.length > 0}
-                assembledPrompt={assembledPrompt}
-                pasteNotice={pasteNotice}
-                onApplyMarkdown={applyParsedMarkdown}
-                onSetPasteNotice={setPasteNotice}
-              />
-            </TabsContent>
-          </Tabs>
-        </Card>
+        <RewriteModeTabsCard
+          modeTab={modeTab}
+          jobId={props.jobId}
+          sourceTranscript={sourceTranscript}
+          videoTitle={videoTitle}
+          videoAuthor={props.videoAuthor}
+          videoDescription={videoDescription}
+          durationSec={props.durationSec}
+          podcastMode={podcastMode}
+          chapterTargetMinutes={chapterTargetMinutes}
+          rewriteModel={props.rewriteModel}
+          enableSearch={props.enableSearch}
+          customPromptNote={customPromptNote}
+          ttsEngine={engineSettings.ttsEngine}
+          voiceNames={voiceNames}
+          hasGeminiPaidKey={props.hasGeminiPaidKey}
+          hasExistingSegments={segments.length > 0}
+          generating={generating}
+          rewriteDisabledReason={rewriteDisabledReason}
+          assembledPrompt={assembledPrompt}
+          pasteNotice={pasteNotice}
+          onChangeModeTab={setModeTab}
+          onChangePodcastMode={props.onChangePodcastMode}
+          onChangeChapterTargetMinutes={props.onChangeChapterTargetMinutes}
+          onChangeRewriteModel={props.onChangeRewriteModel}
+          onChangeEnableSearch={props.onChangeEnableSearch}
+          onChangeCustomNote={props.onChangeCustomNote}
+          onOptimize={() => void handleInAppOptimize()}
+          onOpenKeysView={props.onOpenKeysView}
+          onApplyMarkdown={applyParsedMarkdown}
+          onSetPasteNotice={setPasteNotice}
+        />
 
         <ScriptEditorCard
           podcastTitle={podcastTitle}

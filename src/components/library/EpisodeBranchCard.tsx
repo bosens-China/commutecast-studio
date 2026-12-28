@@ -1,16 +1,36 @@
 import { useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, Download, FolderOpen, Headphones, Maximize2,
-  MoreHorizontal, Pause, Pencil, PenLine, Play, Share2, Trash2,
+  Download,
+  FolderOpen,
+  Maximize2,
+  MoreHorizontal,
+  Pause,
+  Pencil,
+  PenLine,
+  Play,
+  Share2,
+  Trash2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import type { PodcastEpisode } from '../../types';
 import { getEpisodeCoverSrc } from '../../hooks/useAudioPlayer';
-import { formatFileSize, formatTimestamp } from '../../utils/podcastPipeline';
+import { formatFileSize } from '../../utils/podcastPipeline';
+import { EpisodeBranchCardCover } from './EpisodeBranchCardCover';
 
 interface EpisodeBranchCardProps {
   branches: PodcastEpisode[];
@@ -28,21 +48,6 @@ interface EpisodeBranchCardProps {
   onDeleteAllBranches: (branches: PodcastEpisode[]) => void;
 }
 
-const COVER_GRADIENTS = [
-  'from-slate-800 via-zinc-900 to-indigo-950',
-  'from-zinc-800 via-neutral-900 to-emerald-950',
-  'from-stone-800 via-zinc-900 to-amber-950',
-  'from-slate-900 via-indigo-950 to-sky-950',
-];
-
-function pickGradient(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
-  }
-  return COVER_GRADIENTS[Math.abs(hash) % COVER_GRADIENTS.length];
-}
-
 function formatShortDate(ts: number): string {
   return new Intl.DateTimeFormat('zh-CN', {
     month: '2-digit',
@@ -52,17 +57,20 @@ function formatShortDate(ts: number): string {
   }).format(new Date(ts));
 }
 
-function compactEngineLabel(label: string): string {
-  const lower = label.toLowerCase();
-  if (lower.includes('mimo')) return 'MiMo';
-  if (lower.includes('gemini')) return 'Gemini TTS';
-  if (lower.includes('mlx') || lower.includes('本地') || lower.includes('local')) return '本地 TTS';
-  return label.split(/[（(]/)[0]?.trim() || label;
-}
-
 export function EpisodeBranchCard({
-  branches, playingEpisodeId, isPlaying, onPlay, onTogglePlay, onOpenImmersive, onShare,
-  onEditBranch, onRequestRename, onReveal, onDownload, onDeleteEpisode, onDeleteAllBranches,
+  branches,
+  playingEpisodeId,
+  isPlaying,
+  onPlay,
+  onTogglePlay,
+  onOpenImmersive,
+  onShare,
+  onEditBranch,
+  onRequestRename,
+  onReveal,
+  onDownload,
+  onDeleteEpisode,
+  onDeleteAllBranches,
 }: EpisodeBranchCardProps) {
   const [branchIdx, setBranchIdx] = useState(0);
   const [failedCoverIds, setFailedCoverIds] = useState<Record<string, boolean>>({});
@@ -76,9 +84,6 @@ export function EpisodeBranchCard({
   const isCurrentActive = playingEpisodeId === current.id;
   const isCurrentPlaying = isCurrentActive && isPlaying;
   const hasMultipleBranches = branches.length > 1;
-  const rawBadgeText = current.branchLabel || current.engineLabel;
-  const badgeText = current.branchLabel || compactEngineLabel(current.engineLabel);
-  const gradientClass = pickGradient(current.groupId || current.id);
 
   const handleStep = (delta: number) => {
     setBranchIdx((safeIdx + delta + branches.length) % branches.length);
@@ -96,80 +101,17 @@ export function EpisodeBranchCard({
         title="右键卡片可快速重命名、打开文件夹或删除"
       >
         <Card className="h-full overflow-hidden py-0 gap-0 flex flex-col transition-colors hover:border-foreground/25">
-          {/* 16:9 Cover Area */}
-          <div
-            className={`relative aspect-video w-full overflow-hidden bg-gradient-to-br ${gradientClass}`}
-          >
-            {showCover ? (
-              <img
-                src={coverSrc!}
-                alt={current.title}
-                loading="lazy"
-                onError={() => setFailedCoverIds((prev) => ({ ...prev, [current.id]: true }))}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-zinc-200/80 px-4">
-                <Headphones className="h-7 w-7 opacity-85" aria-hidden="true" />
-                <span className="text-xs tracking-wide text-zinc-300/80 truncate max-w-full">
-                  {current.speakers.join(' · ') || '中文播客'}
-                </span>
-              </div>
-            )}
-
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/55 to-transparent" />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/55 to-transparent" />
-
-            {/* Top-left branch switcher pill */}
-            {hasMultipleBranches && (
-              <div className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 px-1 py-0.5 text-xs text-white">
-                <button
-                  type="button"
-                  onClick={() => handleStep(-1)}
-                  aria-label="上一分支版本"
-                  className="p-0.5 rounded-full hover:bg-white/20 transition-colors"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <span className="tabular-nums px-1">
-                  {safeIdx + 1} / {branches.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleStep(1)}
-                  aria-label="下一分支版本"
-                  className="p-0.5 rounded-full hover:bg-white/20 transition-colors"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Top-right voice / branch badge */}
-            <Badge
-              variant="secondary"
-              title={rawBadgeText}
-              className="absolute top-2.5 right-2.5 z-10 max-w-[60%] border-white/15 bg-black/65 text-white backdrop-blur-sm text-xs"
-            >
-              <span className="truncate">{badgeText}</span>
-            </Badge>
-
-            {/* Bottom-left active status indicator */}
-            {isCurrentActive && (
-              <Badge
-                variant="default"
-                className="absolute bottom-2.5 left-2.5 z-10 bg-emerald-500/95 text-white border-transparent gap-1.5 text-xs"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                {isCurrentPlaying ? '播放中' : '已暂停'}
-              </Badge>
-            )}
-
-            {/* Bottom-right duration label */}
-            <span className="absolute bottom-2.5 right-2.5 z-10 rounded bg-black/65 backdrop-blur-sm px-1.5 py-0.5 tabular-nums text-xs text-white">
-              {formatTimestamp(current.durationSec)}
-            </span>
-          </div>
+          <EpisodeBranchCardCover
+            episode={current}
+            coverSrc={coverSrc}
+            showCover={showCover}
+            safeIdx={safeIdx}
+            branchCount={branches.length}
+            isCurrentActive={isCurrentActive}
+            isCurrentPlaying={isCurrentPlaying}
+            onCoverError={() => setFailedCoverIds((prev) => ({ ...prev, [current.id]: true }))}
+            onStepBranch={handleStep}
+          />
 
           {/* Metadata Body */}
           <div className="p-4 flex-1 flex flex-col gap-1.5 min-w-0">
@@ -348,26 +290,17 @@ export function EpisodeBranchCard({
         <ContextMenuSeparator />
         {hasMultipleBranches ? (
           <>
-            <ContextMenuItem
-              variant="destructive"
-              onClick={() => onDeleteEpisode(current, true)}
-            >
+            <ContextMenuItem variant="destructive" onClick={() => onDeleteEpisode(current, true)}>
               <Trash2 aria-hidden="true" />
               删除当前分支
             </ContextMenuItem>
-            <ContextMenuItem
-              variant="destructive"
-              onClick={() => onDeleteAllBranches(branches)}
-            >
+            <ContextMenuItem variant="destructive" onClick={() => onDeleteAllBranches(branches)}>
               <Trash2 aria-hidden="true" />
               删除整组音频（共 {branches.length} 个分支）
             </ContextMenuItem>
           </>
         ) : (
-          <ContextMenuItem
-            variant="destructive"
-            onClick={() => onDeleteEpisode(current, false)}
-          >
+          <ContextMenuItem variant="destructive" onClick={() => onDeleteEpisode(current, false)}>
             <Trash2 aria-hidden="true" />
             删除音频
           </ContextMenuItem>

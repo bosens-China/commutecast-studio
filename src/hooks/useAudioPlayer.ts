@@ -1,69 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PodcastEpisode, ScriptSegment } from '../types';
+import {
+  PLAYBACK_RATES,
+  computeSegmentTimings,
+  findActiveSegmentIndex,
+  getEpisodeAudioSrc,
+  getEpisodeCoverSrc,
+  type PlaybackRate,
+  type SegmentTiming,
+} from './audioPlayerUtils';
+import { useMediaSessionSync } from './useMediaSessionSync';
 
-const PLAYBACK_RATES = [0.8, 1, 1.25, 1.5, 2] as const;
-type PlaybackRate = (typeof PLAYBACK_RATES)[number];
-
-interface SegmentTiming {
-  startSec: number;
-  endSec: number;
-}
-
-export function getEpisodeCoverSrc(episode: PodcastEpisode | null | undefined): string | null {
-  if (!episode) return null;
-  if (episode.coverUrl) return episode.coverUrl;
-  if (episode.coverPath) return `/api/episodes/${encodeURIComponent(episode.id)}/cover`;
-  return null;
-}
-
-function getEpisodeAudioSrc(episode: PodcastEpisode, blobUrl: string | null): string {
-  return episode.audioUrl || blobUrl || `/api/episodes/${encodeURIComponent(episode.id)}/audio`;
-}
-
-/**
- * Computes startSec/endSec for every segment.
- * Prefers exact timestamps from synthesis; falls back to proportional char-length timing for legacy episodes.
- */
-function computeSegmentTimings(
-  segments: ScriptSegment[],
-  totalDurationSec: number
-): SegmentTiming[] {
-  if (segments.length === 0) return [];
-  const hasExact = segments.every(
-    (s) =>
-      typeof s.startSec === 'number' &&
-      typeof s.endSec === 'number' &&
-      Number.isFinite(s.startSec) &&
-      Number.isFinite(s.endSec) &&
-      s.endSec >= s.startSec
-  );
-  if (hasExact) {
-    return segments.map((s) => ({ startSec: s.startSec as number, endSec: s.endSec as number }));
-  }
-
-  const safeTotal = Math.max(totalDurationSec, 0.1);
-  const weights = segments.map((s) => Math.max(1, s.text.trim().length));
-  const weightSum = weights.reduce((sum, w) => sum + w, 0) || 1;
-  let cursor = 0;
-  return weights.map((w, idx) => {
-    const startSec = cursor;
-    const endSec = idx === weights.length - 1 ? safeTotal : cursor + (w / weightSum) * safeTotal;
-    cursor = endSec;
-    return { startSec, endSec };
-  });
-}
-
-function findActiveSegmentIndex(timings: SegmentTiming[], currentTime: number): number {
-  if (timings.length === 0) return -1;
-  if (currentTime <= timings[0].startSec) return 0;
-  let lastStarted = 0;
-  for (let i = 0; i < timings.length; i++) {
-    const { startSec, endSec } = timings[i];
-    if (currentTime >= startSec - 0.08 && currentTime <= endSec + 0.05) return i;
-    if (currentTime >= startSec - 0.08) lastStarted = i;
-  }
-  return lastStarted;
-}
+export { getEpisodeCoverSrc };
 
 export interface AudioPlayerController {
   playingEpisode: PodcastEpisode | null;
@@ -118,7 +66,9 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     if (!playingEpisode) return [];
     const groupKey = playingEpisode.groupId || playingEpisode.id;
     const matches = episodes.filter((e) => (e.groupId || e.id) === groupKey);
-    return matches.length > 0 ? [...matches].sort((a, b) => b.createdAt - a.createdAt) : [playingEpisode];
+    return matches.length > 0
+      ? [...matches].sort((a, b) => b.createdAt - a.createdAt)
+      : [playingEpisode];
   }, [episodes, playingEpisode]);
 
   const blobUrl = useMemo(() => {
@@ -126,7 +76,12 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     return URL.createObjectURL(playingEpisode.audioBlob);
   }, [playingEpisode]);
 
-  useEffect(() => () => { if (blobUrl) URL.revokeObjectURL(blobUrl); }, [blobUrl]);
+  useEffect(
+    () => () => {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    },
+    [blobUrl]
+  );
 
   const audioSrc = useMemo(
     () => (playingEpisode ? getEpisodeAudioSrc(playingEpisode, blobUrl) : ''),
@@ -151,7 +106,8 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     const onLoadedMetadata = () => {
       onDuration();
       if (pendingSeekRef.current !== null) {
-        const cap = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : pendingSeekRef.current;
+        const cap =
+          Number.isFinite(el.duration) && el.duration > 0 ? el.duration : pendingSeekRef.current;
         const target = Math.min(Math.max(0, pendingSeekRef.current), cap);
         el.currentTime = target;
         setCurrentTime(target);
@@ -298,7 +254,9 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
   );
 
   const cycleSpeed = useCallback(() => {
-    setPlaybackRate((prev) => PLAYBACK_RATES[(PLAYBACK_RATES.indexOf(prev) + 1) % PLAYBACK_RATES.length]);
+    setPlaybackRate(
+      (prev) => PLAYBACK_RATES[(PLAYBACK_RATES.indexOf(prev) + 1) % PLAYBACK_RATES.length]
+    );
   }, []);
 
   const setVolume = useCallback((v: number) => {
@@ -308,7 +266,9 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
   }, []);
 
   const toggleMute = useCallback(() => setMuted((m) => !m), []);
-  const openImmersive = useCallback(() => { if (playingEpisode) setImmersiveOpen(true); }, [playingEpisode]);
+  const openImmersive = useCallback(() => {
+    if (playingEpisode) setImmersiveOpen(true);
+  }, [playingEpisode]);
   const closeImmersive = useCallback(() => setImmersiveOpen(false), []);
   const closePlayer = useCallback(() => {
     pendingSeekRef.current = null;
@@ -323,42 +283,7 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     setDuration(0);
   }, []);
 
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    if (!playingEpisode) {
-      navigator.mediaSession.metadata = null;
-      return;
-    }
-    const coverSrc = getEpisodeCoverSrc(playingEpisode);
-    if (typeof MediaMetadata !== 'undefined') {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: playingEpisode.title,
-        artist: playingEpisode.sourceAuthor || '晨途播客工坊',
-        album: playingEpisode.branchLabel || 'CommuteCast Studio',
-        artwork: coverSrc ? [{ src: coverSrc }] : [],
-      });
-    }
-    const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
-      try {
-        navigator.mediaSession.setActionHandler(action, handler);
-      } catch {
-        // Ignore unsupported actions on older browsers
-      }
-    };
-    setHandler('play', () => {
-      const el = audioRef.current;
-      if (el?.paused) void el.play().catch(() => setIsPlaying(false));
-    });
-    setHandler('pause', () => audioRef.current?.pause());
-    setHandler('seekbackward', () => seekBy(-15));
-    setHandler('seekforward', () => seekBy(15));
-    return () => {
-      setHandler('play', null);
-      setHandler('pause', null);
-      setHandler('seekbackward', null);
-      setHandler('seekforward', null);
-    };
-  }, [playingEpisode, seekBy]);
+  useMediaSessionSync(playingEpisode, audioRef, setIsPlaying, seekBy);
 
   const effectiveDuration = duration > 0 ? duration : playingEpisode?.durationSec || 0;
   const segmentTimings = useMemo(
@@ -370,12 +295,34 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     [segmentTimings, currentTime]
   );
   const activeSegment =
-    playingEpisode && activeSegmentIndex >= 0 ? playingEpisode.segments[activeSegmentIndex] ?? null : null;
+    playingEpisode && activeSegmentIndex >= 0
+      ? (playingEpisode.segments[activeSegmentIndex] ?? null)
+      : null;
 
   return {
-    playingEpisode, episodeBranches, isPlaying, autoplayBlocked, currentTime, duration: effectiveDuration,
-    playbackRate, volume, muted, immersiveOpen, segmentTimings, activeSegmentIndex, activeSegment,
-    playEpisode, switchEpisodeKeepingTime, togglePlay, seekTo, seekBy, cycleSpeed,
-    setVolume, toggleMute, openImmersive, closeImmersive, closePlayer,
+    playingEpisode,
+    episodeBranches,
+    isPlaying,
+    autoplayBlocked,
+    currentTime,
+    duration: effectiveDuration,
+    playbackRate,
+    volume,
+    muted,
+    immersiveOpen,
+    segmentTimings,
+    activeSegmentIndex,
+    activeSegment,
+    playEpisode,
+    switchEpisodeKeepingTime,
+    togglePlay,
+    seekTo,
+    seekBy,
+    cycleSpeed,
+    setVolume,
+    toggleMute,
+    openImmersive,
+    closeImmersive,
+    closePlayer,
   };
 }

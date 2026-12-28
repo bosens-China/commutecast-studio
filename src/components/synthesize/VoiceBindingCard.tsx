@@ -1,3 +1,5 @@
+import { AlertCircle, Loader2, Square, Volume2 } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -17,6 +19,7 @@ import {
 } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { useVoicePreview } from '../../hooks/useVoicePreview';
 import type { ScriptSegment, SpeakerVoiceConfig, TtsEngine } from '../../types';
 import { DEFAULT_VOICE_SPEAKER, estimateReadingMinutes } from '../../utils/podcastPipeline';
 import type { BindingOption } from './voiceBindingUtils';
@@ -44,6 +47,8 @@ export function VoiceBindingCard({
   onUpdateSpeakerVoice,
   onOpenVoiceLibrary,
 }: VoiceBindingCardProps) {
+  const preview = useVoicePreview();
+
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
@@ -53,11 +58,18 @@ export function VoiceBindingCard({
             {estimateReadingMinutes(totalChars)} 分钟）
           </CardTitle>
           <CardDescription className="text-xs">
-            支持绑定「音色库」干声克隆（~/.commutecast/voices/）或各引擎内置预置音色。
+            支持绑定「音色库」干声克隆（~/.commutecast/voices/）或各引擎内置预置音色，选定后可点右侧按钮直接试听。
           </CardDescription>
         </div>
 
-        <Tabs value={ttsEngine} onValueChange={(v) => onSwitchEngine(v as TtsEngine)}>
+        <Tabs
+          value={ttsEngine}
+          onValueChange={(v) => {
+            preview.stop();
+            preview.clearError();
+            onSwitchEngine(v as TtsEngine);
+          }}
+        >
           <TabsList className="h-8">
             <TabsTrigger value="mimo" className="text-xs px-2.5">
               小米 MiMo-V2.5
@@ -73,8 +85,19 @@ export function VoiceBindingCard({
       </CardHeader>
 
       <CardContent className="p-0 divide-y divide-border">
+        {preview.error && (
+          <div className="px-4 py-3">
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" aria-hidden="true" />
+              <AlertDescription className="text-xs">{preview.error}</AlertDescription>
+            </Alert>
+          </div>
+        )}
         {speakerVoices.map((cfg, idx) => {
           const current = getBindingForSpeaker(cfg, idx);
+          const previewKey = current ? `bind:${cfg.speaker}:${current.value}` : '';
+          const isLoading = previewKey !== '' && preview.loadingKey === previewKey;
+          const isPlaying = previewKey !== '' && preview.playingKey === previewKey;
           return (
             <div
               key={cfg.speaker}
@@ -93,36 +116,70 @@ export function VoiceBindingCard({
                 <Label htmlFor={`binding-${cfg.speaker}`} className="text-xs text-muted-foreground">
                   绑定音色
                 </Label>
-                <Select
-                  value={current?.value}
-                  onValueChange={(val) => {
-                    if (!val) return;
-                    const picked = bindingOptions.find((o) => o.value === val);
-                    if (!picked) return;
-                    onUpdateSpeakerVoice(cfg.speaker, {
-                      bindingSource: picked.source,
-                      proposedVoiceId: undefined,
-                      voiceProfileId: picked.source === 'voice-library' ? picked.voiceId : undefined,
-                      mimoVoice: picked.source === 'mimo-preset' ? picked.voiceId : cfg.mimoVoice,
-                      localVoice: picked.source === 'local-preset' ? picked.voiceId : cfg.localVoice,
-                      cloudVoice:
-                        picked.source === 'gemini-preset'
-                          ? (picked.voiceId as SpeakerVoiceConfig['cloudVoice'])
-                          : cfg.cloudVoice,
-                    });
-                  }}
-                >
-                  <SelectTrigger id={`binding-${cfg.speaker}`} className="w-full h-8 text-xs">
-                    <SelectValue>{current?.label || '选择音色'}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {bindingOptions.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Select
+                    value={current?.value}
+                    onValueChange={(val) => {
+                      if (!val) return;
+                      const picked = bindingOptions.find((o) => o.value === val);
+                      if (!picked) return;
+                      preview.stop();
+                      onUpdateSpeakerVoice(cfg.speaker, {
+                        bindingSource: picked.source,
+                        proposedVoiceId: undefined,
+                        voiceProfileId:
+                          picked.source === 'voice-library' ? picked.voiceId : undefined,
+                        mimoVoice: picked.source === 'mimo-preset' ? picked.voiceId : cfg.mimoVoice,
+                        localVoice:
+                          picked.source === 'local-preset' ? picked.voiceId : cfg.localVoice,
+                        cloudVoice:
+                          picked.source === 'gemini-preset'
+                            ? (picked.voiceId as SpeakerVoiceConfig['cloudVoice'])
+                            : cfg.cloudVoice,
+                      });
+                    }}
+                  >
+                    <SelectTrigger
+                      id={`binding-${cfg.speaker}`}
+                      className="flex-1 min-w-0 h-8 text-xs"
+                    >
+                      <SelectValue>{current?.label || '选择音色'}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {bindingOptions.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {current && (
+                    <Button
+                      type="button"
+                      variant={isPlaying ? 'default' : 'outline'}
+                      size="xs"
+                      aria-label={isPlaying ? `停止试听 ${current.label}` : `试听 ${current.label}`}
+                      onClick={() =>
+                        void preview.togglePreview({
+                          key: previewKey,
+                          source: current.source,
+                          voiceId: current.voiceId,
+                          engine: ttsEngine,
+                        })
+                      }
+                      className="h-8 px-2.5 shrink-0 text-xs"
+                    >
+                      {isLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : isPlaying ? (
+                        <Square className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{isLoading ? '生成中' : isPlaying ? '停止' : '试听'}</span>
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="sm:col-span-4 space-y-1">

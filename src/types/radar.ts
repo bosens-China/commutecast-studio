@@ -5,7 +5,7 @@ export type RadarGroupId =
   | 'econ-world'
   | 'custom';
 
-export type RadarSourceKind = 'channel' | 'playlist';
+type RadarSourceKind = 'channel' | 'playlist';
 
 export interface RadarGroupMeta {
   id: RadarGroupId;
@@ -47,19 +47,19 @@ export interface RadarVideoItem {
   inQueue: boolean;
 }
 
-export interface RadarFeedError {
+interface RadarFeedError {
   sourceId: string;
   sourceName: string;
   message: string;
 }
 
-export interface RadarAiPick {
+interface RadarAiPick {
   videoId: string;
   title: string;
   reason: string;
 }
 
-export interface RadarMonthOption {
+interface RadarMonthOption {
   key: string;
   label: string;
   count: number;

@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import type {
@@ -32,7 +40,10 @@ export interface WorkspaceContextValue {
   branchNotice: string | null;
   setBranchNotice: (notice: string | null) => void;
   notifyBranchQueued: (nextState: QueueStateResponse | null | undefined, msg: string) => void;
-  handleRenameEpisode: (id: string, patch: { title: string; branchLabel?: string }) => Promise<void>;
+  handleRenameEpisode: (
+    id: string,
+    patch: { title: string; branchLabel?: string }
+  ) => Promise<void>;
   handleDeleteEpisode: (id: string) => Promise<void>;
   handleBringBackToStudio: (ep: PodcastEpisode) => void;
   handleResetSession: () => void;
@@ -165,10 +176,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const openQuickSetup = useCallback(() => {
     setOnboardingForcedOpen(true);
-    if (activeView !== 'radar' && activeView !== 'studio') {
-      void navigate({ to: '/radar' });
-    }
-  }, [activeView, navigate]);
+  }, []);
 
   const handleCompleteSetup = useCallback(async () => {
     try {
@@ -193,7 +201,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       if (playingEpisodeId === id) player.closePlayer();
       setEpisodes((prev) => prev.filter((e) => e.id !== id));
-      setSession((prev) => (prev.latestEpisodeId === id ? { ...prev, latestEpisodeId: null } : prev));
+      setSession((prev) =>
+        prev.latestEpisodeId === id ? { ...prev, latestEpisodeId: null } : prev
+      );
     },
     [playingEpisodeId, player, setEpisodes, setSession]
   );
@@ -275,9 +285,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [ws.queueState.running, ws.queueState.paused, applyQueueRes]
   );
 
+  const isListenRoute = pathname.startsWith('/listen/');
   const showOnboarding =
     onboardingForcedOpen ||
-    (ws.serverConfig !== null && !ws.serverConfig.setupCompleted && !onboardingDismissed);
+    (!isListenRoute &&
+      ws.serverConfig !== null &&
+      !ws.serverConfig.setupCompleted &&
+      !onboardingDismissed);
 
   const value: WorkspaceContextValue = {
     ws,
