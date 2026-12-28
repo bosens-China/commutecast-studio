@@ -208,9 +208,7 @@ export function WeeklyRadarSection({
     window.setTimeout(() => void reloadRadar().catch(() => {}), 800);
   };
 
-  const rangeDesc = month
-    ? `${month.replace('-', '年')}月期`
-    : `近 ${days} 天`;
+  const rangeDesc = month ? `${month.replace('-', '年')}月期` : `近 ${days} 天`;
 
   return (
     <div className="space-y-4 sm:space-y-6 min-w-0">
@@ -249,7 +247,9 @@ export function WeeklyRadarSection({
       <div className="space-y-4">
         {payload && !payload.hasGeminiKey && payload.untranslatedCount > 0 && (
           <div className="rounded-lg bg-muted/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>配置 Gemini API Key 后，拉取雷达更新时可自动把外语标题与简介批量翻译并永久缓存。</span>
+            <span>
+              配置 Gemini API Key 后，拉取雷达更新时可自动把外语标题与简介批量翻译并永久缓存。
+            </span>
             <button
               type="button"
               onClick={() => onOpenSettings('keys')}
@@ -297,7 +297,9 @@ export function WeeklyRadarSection({
                     className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-xs font-medium text-foreground break-words">{pick.title}</p>
+                      <p className="text-xs font-medium text-foreground break-words">
+                        {pick.title}
+                      </p>
                       <p className="text-xs text-muted-foreground leading-relaxed break-words">
                         {pick.reason}
                       </p>

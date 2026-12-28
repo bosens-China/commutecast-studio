@@ -55,10 +55,7 @@ export async function buildDynamicVoiceCatalog(options?: {
     ...customVoices.map((v) => `library:${v.id}`),
   ];
 
-  const lines: string[] = [
-    `### 当前引擎可用音色清单（引擎：\`${engine}\`）`,
-    '',
-  ];
+  const lines: string[] = [`### 当前引擎可用音色清单（引擎：\`${engine}\`）`, ''];
 
   if (presets.length > 0) {
     lines.push('- **引擎预置音色（直接填写 `voice_id`）**：');
@@ -66,7 +63,9 @@ export async function buildDynamicVoiceCatalog(options?: {
       lines.push(`  - \`${p.id}\`：${p.label}（${p.tone}）`);
     }
   } else {
-    lines.push('- **引擎预置音色**：当前本地引擎未检测到多个内置预置，优先从下方音色库选声线或提议自定义声线。');
+    lines.push(
+      '- **引擎预置音色**：当前本地引擎未检测到多个内置预置，优先从下方音色库选声线或提议自定义声线。'
+    );
   }
 
   if (customVoices.length > 0) {
@@ -250,7 +249,9 @@ export async function buildSkillExportMarkdown(options: ExportSkillOptions): Pro
   ];
   if (options.meta.url) metaLines.push(`- **来源链接**：${options.meta.url}`);
   if (options.durationSec) {
-    metaLines.push(`- **总时长**：${formatTimestamp(options.durationSec)}（约 ${durationMin} 分钟）`);
+    metaLines.push(
+      `- **总时长**：${formatTimestamp(options.durationSec)}（约 ${durationMin} 分钟）`
+    );
   }
   if (options.windowLabel) {
     metaLines.push(`- **当前分窗**：${options.windowLabel}`);

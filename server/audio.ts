@@ -224,7 +224,10 @@ export async function processAudioExtract(
 
   for (let i = 0; i < chunkResults.length; i++) {
     const chunk = chunkResults[i];
-    const checkpointPath = path.join(chunksDir, `chunk-${String(chunk.index).padStart(3, '0')}.json`);
+    const checkpointPath = path.join(
+      chunksDir,
+      `chunk-${String(chunk.index).padStart(3, '0')}.json`
+    );
     let chunkText = '';
     let resumed = false;
 

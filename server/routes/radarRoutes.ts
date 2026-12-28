@@ -50,7 +50,12 @@ const aiPicksSchema = z.object({
   minMinutes: z.number().int().min(0).max(120).optional(),
 });
 
-function parseIntQuery(raw: string | undefined, fallback: number, min: number, max: number): number {
+function parseIntQuery(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+): number {
   if (raw === undefined) return fallback;
   const n = Number.parseInt(raw, 10);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
@@ -62,12 +67,11 @@ export function mountRadarRoutes(app: Hono): void {
     const rawMonth = c.req.query('month');
     const month = rawMonth && MONTH_REGEX.test(rawMonth) ? rawMonth : undefined;
     const minMinutes = parseIntQuery(c.req.query('minMinutes'), 10, 0, 120);
-    const includeShorts = c.req.query('includeShorts') === 'true' || c.req.query('includeShorts') === '1';
+    const includeShorts =
+      c.req.query('includeShorts') === 'true' || c.req.query('includeShorts') === '1';
     const rawGroup = c.req.query('group');
     const group: RadarGroupId | 'all' =
-      rawGroup && RADAR_GROUP_ENUM.safeParse(rawGroup).success
-        ? (rawGroup as RadarGroupId)
-        : 'all';
+      rawGroup && RADAR_GROUP_ENUM.safeParse(rawGroup).success ? (rawGroup as RadarGroupId) : 'all';
 
     return c.json(await getRadarPayload({ days, month, group, minMinutes, includeShorts }));
   });

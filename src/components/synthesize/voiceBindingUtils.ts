@@ -1,9 +1,4 @@
-import type {
-  PresetVoiceOption,
-  SpeakerVoiceConfig,
-  TtsEngine,
-  VoiceProfile,
-} from '../../types';
+import type { PresetVoiceOption, SpeakerVoiceConfig, TtsEngine, VoiceProfile } from '../../types';
 
 export type BindingOption = {
   value: string;
@@ -97,15 +92,8 @@ export function resolveBindingForSpeaker(params: {
   voiceProfiles: VoiceProfile[];
   localPresets: PresetVoiceOption[];
 }): BindingOption {
-  const {
-    cfg,
-    idx,
-    ttsEngine,
-    bindingOptions,
-    effectiveMimoPresets,
-    voiceProfiles,
-    localPresets,
-  } = params;
+  const { cfg, idx, ttsEngine, bindingOptions, effectiveMimoPresets, voiceProfiles, localPresets } =
+    params;
 
   if (ttsEngine !== 'gemini' && cfg.bindingSource === 'voice-library' && cfg.voiceProfileId) {
     const found = bindingOptions.find((o) => o.value === `voice-library:${cfg.voiceProfileId}`);
@@ -113,7 +101,9 @@ export function resolveBindingForSpeaker(params: {
   }
   if (ttsEngine === 'mimo') {
     const target =
-      cfg.mimoVoice || effectiveMimoPresets[idx % effectiveMimoPresets.length]?.id || 'mimo_default';
+      cfg.mimoVoice ||
+      effectiveMimoPresets[idx % effectiveMimoPresets.length]?.id ||
+      'mimo_default';
     return (
       bindingOptions.find((o) => o.value === `mimo-preset:${target}`) ??
       bindingOptions.find((o) => o.source === 'mimo-preset') ??

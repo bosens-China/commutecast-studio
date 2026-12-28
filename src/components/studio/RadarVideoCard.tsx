@@ -127,7 +127,9 @@ export function RadarVideoCard({ item, selected, onToggle }: RadarVideoCardProps
             <span className="sm:hidden shrink-0" aria-hidden="true">
               ·
             </span>
-            <span className="tabular-nums shrink-0">{formatRadarRelativeTime(item.publishedAt)}</span>
+            <span className="tabular-nums shrink-0">
+              {formatRadarRelativeTime(item.publishedAt)}
+            </span>
             {item.inLibrary && (
               <Badge variant="secondary" className="min-w-0 shrink text-xs px-1.5 py-0">
                 已入库

@@ -134,8 +134,8 @@ export function RadarSourcesDialog({
         <DialogHeader>
           <DialogTitle>管理精选频道与播单</DialogTitle>
           <DialogDescription>
-            已启用 {enabledCount} / {sources.length} 个公开 RSS 订阅源。支持添加任意 YouTube
-            频道 `@handle`、`/channel/UC...` 或「稍后听」播单链接（免登录、免 API Key）。
+            已启用 {enabledCount} / {sources.length} 个公开 RSS 订阅源。支持添加任意 YouTube 频道
+            `@handle`、`/channel/UC...` 或「稍后听」播单链接（免登录、免 API Key）。
           </DialogDescription>
         </DialogHeader>
 

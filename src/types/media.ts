@@ -11,7 +11,12 @@ export interface SpeakerBinding {
 
 export interface SpeakerVoiceConfig {
   speaker: string;
-  bindingSource?: 'voice-library' | 'mimo-preset' | 'gemini-preset' | 'local-preset' | 'local-default';
+  bindingSource?:
+    | 'voice-library'
+    | 'mimo-preset'
+    | 'gemini-preset'
+    | 'local-preset'
+    | 'local-default';
   cloudVoice: 'Puck' | 'Kore' | 'Charon' | 'Fenrir' | 'Zephyr';
   mimoVoice?: string;
   voiceProfileId?: string;

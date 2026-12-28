@@ -48,7 +48,10 @@ class CommuteWsClient {
 
   connect(): void {
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
-    if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.socket &&
+      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
 
@@ -74,8 +77,7 @@ class CommuteWsClient {
             type: parsed.type,
             jobId: typeof parsed.jobId === 'string' ? parsed.jobId : undefined,
             timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : Date.now(),
-            payload:
-              parsed.payload && typeof parsed.payload === 'object' ? parsed.payload : {},
+            payload: parsed.payload && typeof parsed.payload === 'object' ? parsed.payload : {},
           };
           for (const listener of this.listeners) {
             listener(normalized);

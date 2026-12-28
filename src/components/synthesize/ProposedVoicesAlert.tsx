@@ -36,9 +36,7 @@ export function ProposedVoicesAlert({
             >
               <div className="min-w-0">
                 <span className="font-medium">〔{cfg.speaker}〕</span>
-                <span className="text-muted-foreground ml-1.5 text-xs">
-                  {cfg.proposedVoiceId}
-                </span>
+                <span className="text-muted-foreground ml-1.5 text-xs">{cfg.proposedVoiceId}</span>
                 {cfg.voiceDesignPrompt && (
                   <p className="text-xs text-muted-foreground truncate max-w-md mt-0.5">
                     描述：{cfg.voiceDesignPrompt}

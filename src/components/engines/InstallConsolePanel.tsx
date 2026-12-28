@@ -2,12 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, Square, Terminal, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type {
-  InstallLogEntry,
-  InstallMirror,
-  InstallPlan,
-  InstallTaskSnapshot,
-} from '../../types';
+import type { InstallLogEntry, InstallMirror, InstallPlan, InstallTaskSnapshot } from '../../types';
 
 interface InstallConsolePanelProps {
   pendingPlan: InstallPlan | null;
@@ -95,9 +90,7 @@ export function InstallConsolePanel({
                 {pendingPlan.commandDisplay}
               </pre>
               {pendingPlan.note && (
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {pendingPlan.note}
-                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">{pendingPlan.note}</p>
               )}
               <div className="flex items-center justify-end gap-2">
                 <Button type="button" variant="outline" size="xs" onClick={onDismissPlan}>
@@ -129,9 +122,15 @@ export function InstallConsolePanel({
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-zinc-800 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               {isRunning ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400 shrink-0" aria-hidden="true" />
+                <Loader2
+                  className="h-3.5 w-3.5 animate-spin text-amber-400 shrink-0"
+                  aria-hidden="true"
+                />
               ) : activeTask?.status === 'completed' ? (
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                <CheckCircle2
+                  className="h-3.5 w-3.5 text-emerald-400 shrink-0"
+                  aria-hidden="true"
+                />
               ) : (
                 <XCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" aria-hidden="true" />
               )}

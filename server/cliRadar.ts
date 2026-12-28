@@ -89,7 +89,9 @@ export async function runRadarCliCommand(
       console.log(JSON.stringify(result, null, 2));
       return;
     }
-    console.log(`${result.added ? 'Added' : 'Exists'}: ${result.source.name} (${result.source.id})`);
+    console.log(
+      `${result.added ? 'Added' : 'Exists'}: ${result.source.name} (${result.source.id})`
+    );
     return;
   }
 
@@ -128,7 +130,9 @@ export async function runRadarCliCommand(
     return;
   }
   const rangeLabel = month ? `month ${month}` : `last ${days}d`;
-  console.log(`CommuteCast Radar (${payload.items.length} videos in ${rangeLabel}, min ${minMinutes}m):`);
+  console.log(
+    `CommuteCast Radar (${payload.items.length} videos in ${rangeLabel}, min ${minMinutes}m):`
+  );
   for (const item of payload.items.slice(0, 20)) {
     const dur = item.durationSec ? `${Math.round(item.durationSec / 60)}m` : '?m';
     console.log(`- [${item.sourceName} · ${dur}] ${item.translatedTitle || item.title}`);

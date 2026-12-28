@@ -5,23 +5,107 @@ import { sanitizeMimoBaseUrl } from './urlSecurity.ts';
 import { estimateTextTokens, recordUsage } from './usage.ts';
 
 export const MIMO_PRESET_VOICES: PresetVoiceOption[] = [
-  { id: 'mimo_default', label: 'MiMo 默认音色', engine: 'mimo', tone: '自然均衡，通用播客讲述', language: 'zh/en' },
-  { id: '冰糖', label: '冰糖 · 清甜女声', engine: 'mimo', tone: '清脆明快，适合轻快搭档与日常对谈', language: 'zh' },
-  { id: '茉莉', label: '茉莉 · 温柔女声', engine: 'mimo', tone: '温和知性，适合长途通勤陪伴', language: 'zh' },
-  { id: '苏打', label: '苏打 · 活力青年', engine: 'mimo', tone: '朝气有节奏，适合追问互动与案例拆解', language: 'zh' },
-  { id: '白桦', label: '白桦 · 沉稳男声', engine: 'mimo', tone: '低沉稳重，适合硬核科技主讲与总结', language: 'zh' },
-  { id: 'Mia', label: 'Mia · Natural English Female', engine: 'mimo', tone: 'Clear, engaging podcast host', language: 'en' },
-  { id: 'Chloe', label: 'Chloe · Warm English Female', engine: 'mimo', tone: 'Warm conversational co-host', language: 'en' },
-  { id: 'Milo', label: 'Milo · Steady English Male', engine: 'mimo', tone: 'Steady analytical tech host', language: 'en' },
-  { id: 'Dean', label: 'Dean · Crisp English Male', engine: 'mimo', tone: 'Crisp interview guest tone', language: 'en' },
+  {
+    id: 'mimo_default',
+    label: 'MiMo 默认音色',
+    engine: 'mimo',
+    tone: '自然均衡，通用播客讲述',
+    language: 'zh/en',
+  },
+  {
+    id: '冰糖',
+    label: '冰糖 · 清甜女声',
+    engine: 'mimo',
+    tone: '清脆明快，适合轻快搭档与日常对谈',
+    language: 'zh',
+  },
+  {
+    id: '茉莉',
+    label: '茉莉 · 温柔女声',
+    engine: 'mimo',
+    tone: '温和知性，适合长途通勤陪伴',
+    language: 'zh',
+  },
+  {
+    id: '苏打',
+    label: '苏打 · 活力青年',
+    engine: 'mimo',
+    tone: '朝气有节奏，适合追问互动与案例拆解',
+    language: 'zh',
+  },
+  {
+    id: '白桦',
+    label: '白桦 · 沉稳男声',
+    engine: 'mimo',
+    tone: '低沉稳重，适合硬核科技主讲与总结',
+    language: 'zh',
+  },
+  {
+    id: 'Mia',
+    label: 'Mia · Natural English Female',
+    engine: 'mimo',
+    tone: 'Clear, engaging podcast host',
+    language: 'en',
+  },
+  {
+    id: 'Chloe',
+    label: 'Chloe · Warm English Female',
+    engine: 'mimo',
+    tone: 'Warm conversational co-host',
+    language: 'en',
+  },
+  {
+    id: 'Milo',
+    label: 'Milo · Steady English Male',
+    engine: 'mimo',
+    tone: 'Steady analytical tech host',
+    language: 'en',
+  },
+  {
+    id: 'Dean',
+    label: 'Dean · Crisp English Male',
+    engine: 'mimo',
+    tone: 'Crisp interview guest tone',
+    language: 'en',
+  },
 ];
 
 export const GEMINI_PRESET_VOICES: PresetVoiceOption[] = [
-  { id: 'Kore', label: 'Kore · 知性主播', engine: 'gemini', tone: '清晰沉稳，适合主讲与节奏把控', language: 'zh/en' },
-  { id: 'Puck', label: 'Puck · 活力搭档', engine: 'gemini', tone: '轻快自然，适合提问互动与举例子', language: 'zh/en' },
-  { id: 'Charon', label: 'Charon · 深度评论', engine: 'gemini', tone: '低沉有质感，适合技术剖析与总结', language: 'zh/en' },
-  { id: 'Fenrir', label: 'Fenrir · 锐利嘉宾', engine: 'gemini', tone: '干练直接，适合观点交锋与追问', language: 'zh/en' },
-  { id: 'Zephyr', label: 'Zephyr · 温和讲述', engine: 'gemini', tone: '柔和舒缓，适合晨间长途放松收听', language: 'zh/en' },
+  {
+    id: 'Kore',
+    label: 'Kore · 知性主播',
+    engine: 'gemini',
+    tone: '清晰沉稳，适合主讲与节奏把控',
+    language: 'zh/en',
+  },
+  {
+    id: 'Puck',
+    label: 'Puck · 活力搭档',
+    engine: 'gemini',
+    tone: '轻快自然，适合提问互动与举例子',
+    language: 'zh/en',
+  },
+  {
+    id: 'Charon',
+    label: 'Charon · 深度评论',
+    engine: 'gemini',
+    tone: '低沉有质感，适合技术剖析与总结',
+    language: 'zh/en',
+  },
+  {
+    id: 'Fenrir',
+    label: 'Fenrir · 锐利嘉宾',
+    engine: 'gemini',
+    tone: '干练直接，适合观点交锋与追问',
+    language: 'zh/en',
+  },
+  {
+    id: 'Zephyr',
+    label: 'Zephyr · 温和讲述',
+    engine: 'gemini',
+    tone: '柔和舒缓，适合晨间长途放松收听',
+    language: 'zh/en',
+  },
 ];
 
 export interface MimoSynthesizeParams {
@@ -60,7 +144,9 @@ export async function synthesizeWithMimo(
 ): Promise<{ audioBytes: Buffer; mimeType: string; modelUsed: string }> {
   const apiKey = await getEffectiveMimoKey();
   if (!apiKey) {
-    throw new Error('未配置 MIMO_API_KEY。请在引擎设置中填写小米 MiMo API Key，或通过环境变量 MIMO_API_KEY 提供。');
+    throw new Error(
+      '未配置 MIMO_API_KEY。请在引擎设置中填写小米 MiMo API Key，或通过环境变量 MIMO_API_KEY 提供。'
+    );
   }
 
   const config = await loadConfig();
@@ -69,7 +155,12 @@ export async function synthesizeWithMimo(
   const rawStyle = params.style?.trim();
   const baseRelaxedCue = '语速偏慢从容，吐字清晰，句间自然停顿';
   const mergedStyle = rawStyle ? `${baseRelaxedCue}，${rawStyle}` : baseRelaxedCue;
-  const styleTag = params.mode === 'voicedesign' ? (rawStyle ? `<style>${rawStyle}</style>` : '') : `<style>${mergedStyle}</style>`;
+  const styleTag =
+    params.mode === 'voicedesign'
+      ? rawStyle
+        ? `<style>${rawStyle}</style>`
+        : ''
+      : `<style>${mergedStyle}</style>`;
   const spokenPrompt = `${styleTag}${params.text.trim()}`;
 
   const messages: Array<Record<string, unknown>> = [];
@@ -81,9 +172,10 @@ export async function synthesizeWithMimo(
     });
     messages.push({ role: 'assistant', content: spokenPrompt });
   } else if (params.mode === 'voiceclone' && params.referenceAudioBase64) {
-    const audioFormat = params.referenceMimeType?.includes('mp3') || params.referenceMimeType?.includes('mpeg')
-      ? 'mp3'
-      : 'wav';
+    const audioFormat =
+      params.referenceMimeType?.includes('mp3') || params.referenceMimeType?.includes('mpeg')
+        ? 'mp3'
+        : 'wav';
     messages.push({
       role: 'user',
       content: [

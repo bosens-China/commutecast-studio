@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  Cpu,
-  Loader2,
-  Play,
-  Square,
-} from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Cpu, Loader2, Play, Square } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,10 +21,9 @@ export function LocalRuntimeCard() {
 
   const applyRuntime = useCallback((data: LocalRuntimeStatusResponse) => {
     setRuntime(data);
-    const merged = [
-      ...(data.tts.recentLogs ?? []),
-      ...(data.asr.recentLogs ?? []),
-    ].sort((a, b) => a.timestamp - b.timestamp);
+    const merged = [...(data.tts.recentLogs ?? []), ...(data.asr.recentLogs ?? [])].sort(
+      (a, b) => a.timestamp - b.timestamp
+    );
     if (merged.length > 0) setLogs(merged.slice(-200));
   }, []);
 
@@ -81,7 +72,9 @@ export function LocalRuntimeCard() {
         error?: string;
       };
       if (!res.ok) {
-        setError(data.error || `${action === 'start' ? '启动' : '停止'} ${role.toUpperCase()} 失败`);
+        setError(
+          data.error || `${action === 'start' ? '启动' : '停止'} ${role.toUpperCase()} 失败`
+        );
         return;
       }
       if (data.asr && data.tts) applyRuntime(data);
@@ -95,8 +88,22 @@ export function LocalRuntimeCard() {
   const services: LocalServiceRuntime[] = runtime
     ? [runtime.tts, runtime.asr]
     : [
-        { role: 'tts', port: 8001, baseUrl: 'http://127.0.0.1:8001', status: 'stopped', managedByApp: false, recentLogs: [] },
-        { role: 'asr', port: 8000, baseUrl: 'http://127.0.0.1:8000', status: 'stopped', managedByApp: false, recentLogs: [] },
+        {
+          role: 'tts',
+          port: 8001,
+          baseUrl: 'http://127.0.0.1:8001',
+          status: 'stopped',
+          managedByApp: false,
+          recentLogs: [],
+        },
+        {
+          role: 'asr',
+          port: 8000,
+          baseUrl: 'http://127.0.0.1:8000',
+          status: 'stopped',
+          managedByApp: false,
+          recentLogs: [],
+        },
       ];
 
   return (
@@ -142,7 +149,8 @@ export function LocalRuntimeCard() {
           <Alert>
             <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
             <AlertDescription className="text-xs">
-              提示：ASR（8000）与 TTS（8001）当前同时运行。16GB 统一内存 / 12GB 显存设备建议串行使用，避免同时驻留占用过多内存。
+              提示：ASR（8000）与 TTS（8001）当前同时运行。16GB 统一内存 / 12GB
+              显存设备建议串行使用，避免同时驻留占用过多内存。
             </AlertDescription>
           </Alert>
         )}
@@ -227,7 +235,11 @@ export function LocalRuntimeCard() {
             onClick={() => setShowLogs((v) => !v)}
             className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
           >
-            {showLogs ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            {showLogs ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
             {showLogs ? '收起运行日志' : `查看实时运行日志（${logs.length} 行）`}
           </button>
 

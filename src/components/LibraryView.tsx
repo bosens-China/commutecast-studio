@@ -59,9 +59,12 @@ export function LibraryView({
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const shareTimerRef = useRef<number | null>(null);
 
-  useEffect(() => () => {
-    if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+    },
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;

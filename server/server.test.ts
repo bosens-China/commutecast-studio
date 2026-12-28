@@ -14,7 +14,11 @@ import {
   saveConfig,
   writeJobArtifacts,
 } from './config.ts';
-import { deduplicateOverlapText, parseSilenceDetectOutput, planSilenceAwareChunks } from './audioPlanner.ts';
+import {
+  deduplicateOverlapText,
+  parseSilenceDetectOutput,
+  planSilenceAwareChunks,
+} from './audioPlanner.ts';
 import { runDoctor } from './doctor.ts';
 import type { TranscriptLine } from './types.ts';
 import { buildSkillExportMarkdown } from './skillExport.ts';
@@ -205,7 +209,10 @@ describe('youtube parsing, windowing & skill export', () => {
     assert.ok(windows.length >= 13 && windows.length <= 15, `got ${windows.length} windows`);
     // Verify sentence boundary preference on non-final windows
     for (let i = 0; i < windows.length - 1; i++) {
-      assert.ok(windows[i].text.trim().endsWith('.'), `window ${i} should end on sentence boundary`);
+      assert.ok(
+        windows[i].text.trim().endsWith('.'),
+        `window ${i} should end on sentence boundary`
+      );
     }
   });
 

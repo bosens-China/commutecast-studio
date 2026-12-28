@@ -83,7 +83,10 @@ export function validateRewriteDraft(
     issues.push({ rule: 'chapters_valid', message: '缺少总标题（title）。' });
   }
   if (!Array.isArray(draft.cast) || draft.cast.length === 0) {
-    issues.push({ rule: 'chapters_valid', message: '缺少角色阵容（cast），必须列出所有发言角色。' });
+    issues.push({
+      rule: 'chapters_valid',
+      message: '缺少角色阵容（cast），必须列出所有发言角色。',
+    });
   }
   if (!Array.isArray(draft.chapters) || draft.chapters.length === 0) {
     issues.push({ rule: 'chapters_valid', message: '未生成任何有效章节（chapters 为空）。' });
@@ -96,10 +99,16 @@ export function validateRewriteDraft(
       issues.push({ rule: 'chapters_valid', message: `章节 ${ch.index} 缺少标题。` });
     }
     if (!Array.isArray(ch.outline) || ch.outline.length === 0) {
-      issues.push({ rule: 'chapters_valid', message: `章节 ${ch.index} 缺少听觉要点摘要（outline）。` });
+      issues.push({
+        rule: 'chapters_valid',
+        message: `章节 ${ch.index} 缺少听觉要点摘要（outline）。`,
+      });
     }
     if (!Array.isArray(ch.segments) || ch.segments.length === 0) {
-      issues.push({ rule: 'chapters_valid', message: `章节 ${ch.index} 缺少台词片段（segments）。` });
+      issues.push({
+        rule: 'chapters_valid',
+        message: `章节 ${ch.index} 缺少台词片段（segments）。`,
+      });
       continue;
     }
     allSegments.push(...ch.segments);
@@ -111,7 +120,9 @@ export function validateRewriteDraft(
   const hygieneViolations: string[] = [];
   for (const seg of allSegments) {
     if (seg.text.includes('**') || seg.text.includes('```')) {
-      hygieneViolations.push(`台词含 Markdown 符号（** 或 \`\`\`）：「${seg.text.slice(0, 28)}...」`);
+      hygieneViolations.push(
+        `台词含 Markdown 符号（** 或 \`\`\`）：「${seg.text.slice(0, 28)}...」`
+      );
       break;
     }
     if (URL_REGEX.test(seg.text)) {
@@ -119,7 +130,9 @@ export function validateRewriteDraft(
       break;
     }
     if (STAGE_DIRECTION_REGEX.test(seg.text)) {
-      hygieneViolations.push(`台词含舞台动作括号说明（如笑声/鼓掌）：「${seg.text.slice(0, 28)}...」`);
+      hygieneViolations.push(
+        `台词含舞台动作括号说明（如笑声/鼓掌）：「${seg.text.slice(0, 28)}...」`
+      );
       break;
     }
     if (VISUAL_POINTER_REGEX.test(seg.text)) {
@@ -132,7 +145,9 @@ export function validateRewriteDraft(
   }
 
   // Rule 3: Role & mode compliance
-  const uniqueSpeakers = Array.from(new Set(allSegments.map((s) => s.speaker.trim()).filter(Boolean)));
+  const uniqueSpeakers = Array.from(
+    new Set(allSegments.map((s) => s.speaker.trim()).filter(Boolean))
+  );
   if (uniqueSpeakers.some((spk) => DIRTY_SPEAKER_REGEX.test(spk))) {
     issues.push({
       rule: 'role_mode_compliance',
@@ -164,7 +179,10 @@ export function validateRewriteDraft(
   }
 
   // Rule 4: Target audio length budget
-  const minCharsPerChapter = getMinChapterChars(options.targetChapterMinutes, options.sourceCharCount);
+  const minCharsPerChapter = getMinChapterChars(
+    options.targetChapterMinutes,
+    options.sourceCharCount
+  );
   const totalSpokenChars = allSegments.reduce((sum, s) => sum + s.text.trim().length, 0);
   const avgCharsPerChapter = totalSpokenChars / draft.chapters.length;
   if (avgCharsPerChapter < minCharsPerChapter) {
@@ -192,7 +210,8 @@ export function validateRewriteDraft(
   if (missingStyle) {
     issues.push({
       rule: 'style_cues',
-      message: '每条台词必须包含简短清晰的语气/节奏提示（style，2–8 字，如 沉稳开场、明快追问、转折过渡）。',
+      message:
+        '每条台词必须包含简短清晰的语气/节奏提示（style，2–8 字，如 沉稳开场、明快追问、转折过渡）。',
     });
   }
 

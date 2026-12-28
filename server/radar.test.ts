@@ -148,7 +148,10 @@ test('resolveYouTubeRadarInput rejects non-YouTube URLs strictly (SSRF guard)', 
 
 test('decodeXmlEntities handles out-of-range numeric entities and single-pass &amp; safely', () => {
   assert.equal(decodeXmlEntities('A &amp;lt;div&amp;gt; &amp; B'), 'A &lt;div&gt; & B');
-  assert.equal(decodeXmlEntities('Bad &#99999999; and &#x110000; ok &#39;hi&#39;'), "Bad &#99999999; and &#x110000; ok 'hi'");
+  assert.equal(
+    decodeXmlEntities('Bad &#99999999; and &#x110000; ok &#39;hi&#39;'),
+    "Bad &#99999999; and &#x110000; ok 'hi'"
+  );
 });
 
 test('GET /api/radar and source toggle/delete/empty/reset routes work end-to-end with isolated home', async () => {

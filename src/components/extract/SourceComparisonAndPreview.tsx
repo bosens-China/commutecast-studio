@@ -95,9 +95,7 @@ export function SourceComparisonAndPreview({
               <CardDescription className="text-xs flex flex-wrap items-center gap-1.5">
                 <span>{activeResult.sourceNote}</span>
                 <span>·</span>
-                <span className="tabular-nums">
-                  {activeResult.charCount.toLocaleString()} 字
-                </span>
+                <span className="tabular-nums">{activeResult.charCount.toLocaleString()} 字</span>
                 <span>·</span>
                 <span className="tabular-nums">
                   {activeResult.durationSec && activeResult.durationSec > 0

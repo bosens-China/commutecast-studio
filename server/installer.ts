@@ -210,7 +210,11 @@ class DependencyInstallerManager {
   }
 
   cancelInstall(): { ok: boolean; task: InstallTaskSnapshot | null } {
-    if (!isChildAlive(this.activeChild) || !this.activeTask || this.activeTask.status !== 'running') {
+    if (
+      !isChildAlive(this.activeChild) ||
+      !this.activeTask ||
+      this.activeTask.status !== 'running'
+    ) {
       return { ok: false, task: this.activeTask ? { ...this.activeTask } : null };
     }
     this.cancelRequested = true;

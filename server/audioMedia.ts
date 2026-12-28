@@ -121,7 +121,9 @@ export async function transcribeChunkWithLocalAsr(params: {
   }
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`本地 ASR 返回 HTTP ${res.status}${errText ? `: ${errText.slice(0, 160)}` : ''}`);
+    throw new Error(
+      `本地 ASR 返回 HTTP ${res.status}${errText ? `: ${errText.slice(0, 160)}` : ''}`
+    );
   }
   const contentType = res.headers.get('content-type') || '';
   let text = '';

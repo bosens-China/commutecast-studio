@@ -74,7 +74,9 @@ export function InAppRewritePanel({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">{PODCAST_MODE_LABELS[podcastMode].description}</p>
+          <p className="text-xs text-muted-foreground">
+            {PODCAST_MODE_LABELS[podcastMode].description}
+          </p>
         </div>
 
         <div className="space-y-1.5">
@@ -88,7 +90,9 @@ export function InAppRewritePanel({
               aria-label="内置改写模型"
               className="w-full h-9 text-xs"
             >
-              <SelectValue>{MODEL_OPTIONS.find((m) => m.value === rewriteModel)?.label}</SelectValue>
+              <SelectValue>
+                {MODEL_OPTIONS.find((m) => m.value === rewriteModel)?.label}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {MODEL_OPTIONS.map((opt) => (

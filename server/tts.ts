@@ -81,7 +81,9 @@ export async function synthesizeSegmentViaLocalProxy(params: {
   }
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`本地 TTS 返回 HTTP ${res.status}${errText ? `: ${errText.slice(0, 180)}` : ''}`);
+    throw new Error(
+      `本地 TTS 返回 HTTP ${res.status}${errText ? `: ${errText.slice(0, 180)}` : ''}`
+    );
   }
 
   const ct = (res.headers.get('content-type') || 'audio/wav').toLowerCase();

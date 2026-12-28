@@ -1,12 +1,5 @@
 import { useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  Headphones,
-  ListChecks,
-  Maximize2,
-  Play,
-  Sparkles,
-} from 'lucide-react';
+import { ArrowRight, Headphones, ListChecks, Maximize2, Play, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';

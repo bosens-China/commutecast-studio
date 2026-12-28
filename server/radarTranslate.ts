@@ -61,11 +61,7 @@ export function parseBatchTranslationJson(raw: string): Record<string, Translate
       const obj = row as Record<string, unknown>;
       const id = typeof obj.id === 'string' ? obj.id.trim() : '';
       const rawTitle =
-        typeof obj.zhTitle === 'string'
-          ? obj.zhTitle
-          : typeof obj.zh === 'string'
-            ? obj.zh
-            : '';
+        typeof obj.zhTitle === 'string' ? obj.zhTitle : typeof obj.zh === 'string' ? obj.zh : '';
       const rawDesc = typeof obj.zhDesc === 'string' ? obj.zhDesc : '';
       const title = rawTitle.replace(/\s+/g, ' ').trim() || undefined;
       const description = rawDesc.replace(/\s+/g, ' ').trim() || undefined;
@@ -170,9 +166,7 @@ export async function batchTranslateRadarItems(
             ? entry.title
             : undefined;
         const cleanDesc =
-          entry.description &&
-          !item.translatedDescription &&
-          entry.description.length <= 160
+          entry.description && !item.translatedDescription && entry.description.length <= 160
             ? entry.description
             : undefined;
         if (cleanTitle || cleanDesc) {
@@ -191,9 +185,7 @@ export async function batchTranslateRadarItems(
   };
 }
 
-export async function pickWeeklyHighlightsWithAi(
-  items: RadarVideoItem[]
-): Promise<RadarAiPick[]> {
+export async function pickWeeklyHighlightsWithAi(items: RadarVideoItem[]): Promise<RadarAiPick[]> {
   if (!(await isGeminiConfigured())) {
     throw new Error('请先在「设置 → 密钥与用量」配置 Gemini API Key 后再使用 AI 精选推荐。');
   }

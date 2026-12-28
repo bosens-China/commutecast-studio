@@ -33,11 +33,7 @@ interface CommutePlayerProps {
 
 const SPEED_OPTIONS = [0.8, 1, 1.25, 1.5, 2] as const;
 
-export function CommutePlayer({
-  episode,
-  compact = false,
-  onOpenImmersive,
-}: CommutePlayerProps) {
+export function CommutePlayer({ episode, compact = false, onOpenImmersive }: CommutePlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [prevEpisodeId, setPrevEpisodeId] = useState(episode.id);
   const [isPlaying, setIsPlaying] = useState(false);

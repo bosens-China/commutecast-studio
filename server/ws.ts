@@ -122,7 +122,11 @@ class WsHub {
   }
 
   emitInstallStatus(snapshot: InstallTaskSnapshot & { doctorReport?: DoctorReport }): void {
-    this.broadcast('install:status', snapshot as unknown as Record<string, unknown>, snapshot.taskId);
+    this.broadcast(
+      'install:status',
+      snapshot as unknown as Record<string, unknown>,
+      snapshot.taskId
+    );
   }
 
   emitUsageFailover(payload: {
@@ -145,7 +149,11 @@ class WsHub {
   }
 
   emitDownloadStatus(snapshot: DownloadStatusSnapshot): void {
-    this.broadcast('download:status', snapshot as unknown as Record<string, unknown>, snapshot.taskId);
+    this.broadcast(
+      'download:status',
+      snapshot as unknown as Record<string, unknown>,
+      snapshot.taskId
+    );
   }
 
   emitRuntimeStatus(status: LocalRuntimeStatusResponse): void {

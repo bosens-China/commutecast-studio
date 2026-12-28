@@ -118,9 +118,7 @@ export function StudioMediaTab({
               ? `${selectedFile.name} (${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB)`
               : '点击选择本地视频或音频文件'}
           </div>
-          <div className="text-xs text-muted-foreground">
-            流式直传本机任务目录，无文件大小上限
-          </div>
+          <div className="text-xs text-muted-foreground">流式直传本机任务目录，无文件大小上限</div>
         </label>
         {errorMsg && (
           <Alert variant="destructive">

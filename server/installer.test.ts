@@ -91,7 +91,11 @@ describe('Transparent Allowlisted Dependency Installer', () => {
 
     const planRes = await app.request('/api/doctor/install/plan?target=yt-dlp&mirror=official');
     assert.equal(planRes.status, 200);
-    const plan = (await planRes.json()) as { target: string; binary: string; commandDisplay: string };
+    const plan = (await planRes.json()) as {
+      target: string;
+      binary: string;
+      commandDisplay: string;
+    };
     assert.equal(plan.target, 'yt-dlp');
     assert.ok(plan.commandDisplay.length > 0);
 

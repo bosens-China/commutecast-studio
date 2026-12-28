@@ -1,9 +1,4 @@
-import type {
-  PromptPreset,
-  ScriptSegment,
-  SpeakerVoiceConfig,
-  TtsChunkPlan,
-} from '../types';
+import type { PromptPreset, ScriptSegment, SpeakerVoiceConfig, TtsChunkPlan } from '../types';
 import { DEFAULT_VOICE_SPEAKER } from './skillProtocol';
 
 export {
@@ -210,8 +205,7 @@ export function syncSpeakerVoiceConfigs(
     return {
       speaker,
       cloudVoice: voiceRotation[idx % voiceRotation.length],
-      style:
-        idx === 0 ? '沉稳清晰、节奏感强的播客主讲' : '轻松好奇、自然互动的对话搭档',
+      style: idx === 0 ? '沉稳清晰、节奏感强的播客主讲' : '轻松好奇、自然互动的对话搭档',
       localVoice: idx === 0 ? 'zh-host-warm' : `zh-guest-${idx}`,
     };
   });

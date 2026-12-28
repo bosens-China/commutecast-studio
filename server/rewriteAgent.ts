@@ -154,15 +154,16 @@ export async function runRewriteAgent(
   const requestedMode: PodcastMode = input.mode ?? 'auto';
   const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 20;
   const enableSearch = Boolean(input.enableSearch);
-  const sourceDetectedSpeakers =
-    input.sourceDetectedSpeakers ?? estimateSpeakerCount(transcript);
+  const sourceDetectedSpeakers = input.sourceDetectedSpeakers ?? estimateSpeakerCount(transcript);
 
   const [skillProtocol, catalog] = await Promise.all([
     loadCanonicalSkillMarkdown(),
     buildDynamicVoiceCatalog({ ttsEngine: input.ttsEngine }),
   ]);
 
-  const defaultVoiceId = catalog.presets[0]?.id || (catalog.customVoices[0] ? `library:${catalog.customVoices[0].id}` : 'mimo_default');
+  const defaultVoiceId =
+    catalog.presets[0]?.id ||
+    (catalog.customVoices[0] ? `library:${catalog.customVoices[0].id}` : 'mimo_default');
   const isLongTranscript = transcript.length > 35_000;
 
   if (input.jobId) {
@@ -269,7 +270,9 @@ export async function runRewriteAgent(
     }
 
     const repairRound = turnIdx + 1;
-    const bulletList = issues.map((item, idx) => `${idx + 1}. [${item.rule}] ${item.message}`).join('\n');
+    const bulletList = issues
+      .map((item, idx) => `${idx + 1}. [${item.rule}] ${item.message}`)
+      .join('\n');
     if (input.jobId) {
       wsHub.emitProgress(input.jobId, {
         stage: 'rewriting',

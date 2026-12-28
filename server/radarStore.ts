@@ -90,9 +90,7 @@ export async function addRadarSource(
 ): Promise<{ source: RadarSource; added: boolean }> {
   const resolved = await resolveYouTubeRadarInput(rawInput);
   const id =
-    resolved.kind === 'playlist'
-      ? `pl_${resolved.playlistId}`
-      : `ch_${resolved.channelId}`;
+    resolved.kind === 'playlist' ? `pl_${resolved.playlistId}` : `ch_${resolved.channelId}`;
 
   return withRadarLock(async () => {
     const sources = await readRadarSourcesUnlocked();

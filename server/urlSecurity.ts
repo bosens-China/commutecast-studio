@@ -102,26 +102,32 @@ export function sanitizeUploadExt(fileName: string | undefined, fallback = '.mp3
   return ALLOWED_AUDIO_EXT_REGEX.test(ext) ? ext : fallback;
 }
 
-export const localServiceUrlSchema = z.string().url().refine(
-  (val) => {
-    try {
-      sanitizeLocalServiceUrl(val);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  { message: '本地服务地址仅允许本机回环（127.0.0.1 / localhost）或局域网私有 IP' }
-);
+export const localServiceUrlSchema = z
+  .string()
+  .url()
+  .refine(
+    (val) => {
+      try {
+        sanitizeLocalServiceUrl(val);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: '本地服务地址仅允许本机回环（127.0.0.1 / localhost）或局域网私有 IP' }
+  );
 
-export const mimoBaseUrlSchema = z.string().url().refine(
-  (val) => {
-    try {
-      sanitizeMimoBaseUrl(val);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  { message: '小米 MiMo API 地址必须为 https://api.xiaomimimo.com 或 *.xiaomimimo.com' }
-);
+export const mimoBaseUrlSchema = z
+  .string()
+  .url()
+  .refine(
+    (val) => {
+      try {
+        sanitizeMimoBaseUrl(val);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: '小米 MiMo API 地址必须为 https://api.xiaomimimo.com 或 *.xiaomimimo.com' }
+  );

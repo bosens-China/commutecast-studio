@@ -11,10 +11,7 @@ import { parseConciseCliVersion, runDoctor } from './doctor.ts';
 import { appendEpisodeRecord, deleteEpisodeRecord, listEpisodes } from './episodes.ts';
 import { batchQueue, pickNextQueuedTask } from './queue.ts';
 import type { QueueTask } from './types.ts';
-import {
-  buildLocalTtsSpeechPayload,
-  detectLocalTtsCapabilities,
-} from './voiceCapabilities.ts';
+import { buildLocalTtsSpeechPayload, detectLocalTtsCapabilities } from './voiceCapabilities.ts';
 import { listCustomVoices } from './voices.ts';
 
 let tempHome = '';
@@ -245,10 +242,7 @@ describe('Phase 2: Persistent Backend Batch Queue', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        urls: [
-          'https://www.youtube.com/watch?v=PfyIEgLzNYI',
-          'https://youtu.be/dQw4w9WgXcQ',
-        ],
+        urls: ['https://www.youtube.com/watch?v=PfyIEgLzNYI', 'https://youtu.be/dQw4w9WgXcQ'],
         priority: 'normal',
         autoStart: false,
       }),
@@ -347,7 +341,10 @@ describe('Phase 2 QA Polish: Actionable 503 Local Errors & Concise Doctor Versio
 
   it('parses concise CLI versions without duplicating them in doctor detail', async () => {
     assert.equal(
-      parseConciseCliVersion('ffmpeg', 'ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers'),
+      parseConciseCliVersion(
+        'ffmpeg',
+        'ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers'
+      ),
       '9.0.2'
     );
     assert.equal(parseConciseCliVersion('python3', 'Python 3.12.9'), '3.12.9');
@@ -356,7 +353,10 @@ describe('Phase 2 QA Polish: Actionable 503 Local Errors & Concise Doctor Versio
     const report = await runDoctor();
     const ffmpeg = report.checks.find((c) => c.id === 'ffmpeg');
     if (ffmpeg?.status === 'ok' && ffmpeg.version) {
-      assert.ok(!ffmpeg.version.includes('Copyright'), `unexpected verbose version: ${ffmpeg.version}`);
+      assert.ok(
+        !ffmpeg.version.includes('Copyright'),
+        `unexpected verbose version: ${ffmpeg.version}`
+      );
       assert.ok(!ffmpeg.detail.includes(ffmpeg.version), 'detail should not duplicate version');
     }
     const py = report.checks.find((c) => c.id === 'python3');

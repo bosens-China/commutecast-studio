@@ -1,11 +1,4 @@
-import {
-  Calendar,
-  Languages,
-  Loader2,
-  RefreshCw,
-  SlidersHorizontal,
-  Sparkles,
-} from 'lucide-react';
+import { Calendar, Languages, Loader2, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -77,7 +70,8 @@ export function RadarToolbar({
             )}
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            面向前端/构建、多语言工程、AI 与理性经济的一手长视频清单，已持久化归档并过滤 Shorts；勾完直接入队生成中文播客。
+            面向前端/构建、多语言工程、AI 与理性经济的一手长视频清单，已持久化归档并过滤
+            Shorts；勾完直接入队生成中文播客。
           </p>
         </div>
 

@@ -182,7 +182,18 @@ describe('P0+P1: Pacing Tags, Local Speed Forwarding & Custom Stitcher Pauses', 
     ] as const) {
       execFileSync(
         'ffmpeg',
-        ['-y', '-f', 'lavfi', '-i', `sine=frequency=${freq}:duration=1`, '-ar', '24000', '-ac', '1', f],
+        [
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          `sine=frequency=${freq}:duration=1`,
+          '-ar',
+          '24000',
+          '-ac',
+          '1',
+          f,
+        ],
         { stdio: 'ignore' }
       );
     }
@@ -197,6 +208,9 @@ describe('P0+P1: Pacing Tags, Local Speed Forwarding & Custom Stitcher Pauses', 
       tempDir: dir,
     });
     // 1.0s + 0.8s custom pause + 1.0s = ~2.8s (well above 2.14s default same-speaker pause)
-    assert.ok(res.durationSec >= 2.65, `expected >= 2.65s with 800ms custom pause, got ${res.durationSec}`);
+    assert.ok(
+      res.durationSec >= 2.65,
+      `expected >= 2.65s with 800ms custom pause, got ${res.durationSec}`
+    );
   });
 });

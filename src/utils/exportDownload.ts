@@ -1,8 +1,5 @@
 import type { ChapterTargetMinutes, PodcastMode, TtsEngine } from '../types';
-import {
-  buildSkillPromptPackage,
-  type SkillPromptVoicePersona,
-} from './skillProtocol';
+import { buildSkillPromptPackage, type SkillPromptVoicePersona } from './skillProtocol';
 
 export function triggerTextFileDownload(fileName: string, content: string): void {
   const safeName = fileName.replace(/[\\/:*?"<>|]/g, '_').trim() || 'commutecast-skill.md';
@@ -55,7 +52,9 @@ export async function exportSkillMarkdownBundle(
     if (options.customNote?.trim()) {
       params.set('customNote', options.customNote.trim());
     }
-    const res = await fetch(`/api/jobs/${encodeURIComponent(options.jobId)}/export?${params.toString()}`);
+    const res = await fetch(
+      `/api/jobs/${encodeURIComponent(options.jobId)}/export?${params.toString()}`
+    );
     if (res.ok) {
       return await res.text();
     }

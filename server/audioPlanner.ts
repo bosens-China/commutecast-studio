@@ -30,9 +30,7 @@ export function parseSilenceDetectOutput(stderr: string): SilenceInterval[] {
             : Number.isFinite(durParsed)
               ? Math.max(0, endSec - durParsed)
               : endSec;
-        const durationSec = Number.isFinite(durParsed)
-          ? durParsed
-          : Math.max(0, endSec - startSec);
+        const durationSec = Number.isFinite(durParsed) ? durParsed : Math.max(0, endSec - startSec);
         intervals.push({ startSec, endSec, durationSec });
       }
       pendingStart = null;

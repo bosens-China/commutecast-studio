@@ -31,7 +31,8 @@ export const WORKFLOW_PROFILE_META: Record<
 > = {
   'hybrid-free': {
     title: '免费云端精选（推荐）',
-    tagline: '免登录抓字幕 → 外部 AI / Gemini 免费改写 → 小米 MiMo 限免或 Gemini 免费 TTS，6 秒出片免下模型',
+    tagline:
+      '免登录抓字幕 → 外部 AI / Gemini 免费改写 → 小米 MiMo 限免或 Gemini 免费 TTS，6 秒出片免下模型',
     asrMode: 'cloud',
     ttsEngine: 'mimo',
   },
@@ -75,7 +76,8 @@ export function computeReadiness(
   } else if (settings.asrMode === 'local' && doctor && !localAsrOk) {
     asrDisabledReason = `本地 ASR 未连接（${settings.asrLocalBaseUrl}），请先启动 mlx_audio.server 或切换为云端 ASR`;
   } else if (settings.asrMode === 'cloud' && config && !hasGemini) {
-    asrDisabledReason = '未配置 GEMINI_API_KEY，无法使用云端音视频转写（可切本地 ASR 或用 YouTube 字幕提取）';
+    asrDisabledReason =
+      '未配置 GEMINI_API_KEY，无法使用云端音视频转写（可切本地 ASR 或用 YouTube 字幕提取）';
   }
 
   const rewriteDisabledReason =
@@ -92,10 +94,12 @@ export function computeReadiness(
       synthesizeDisabledReason = '缺少 ffmpeg，无法拼接与封装 MP3，请前往「引擎与硬件」一键安装';
     }
   } else if (settings.ttsEngine === 'mimo' && config && !hasMimo) {
-    synthesizeDisabledReason = '未配置 MIMO_API_KEY，请前往「密钥与用量」填写密钥或切换其他 TTS 引擎';
+    synthesizeDisabledReason =
+      '未配置 MIMO_API_KEY，请前往「密钥与用量」填写密钥或切换其他 TTS 引擎';
     synthesizeFixView = 'keys';
   } else if (settings.ttsEngine === 'gemini' && config && !hasGemini) {
-    synthesizeDisabledReason = '未配置 GEMINI_API_KEY，请前往「密钥与用量」填写密钥或切换其他 TTS 引擎';
+    synthesizeDisabledReason =
+      '未配置 GEMINI_API_KEY，请前往「密钥与用量」填写密钥或切换其他 TTS 引擎';
     synthesizeFixView = 'keys';
   }
 

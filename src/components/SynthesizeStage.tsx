@@ -109,10 +109,7 @@ export function SynthesizeStage({
 
   const effectiveMimoPresets = mimoPresets.length > 0 ? mimoPresets : FALLBACK_MIMO_PRESETS;
   const effectiveGeminiPresets = geminiPresets.length > 0 ? geminiPresets : FALLBACK_GEMINI_PRESETS;
-  const localPresets = useMemo(
-    () => localCapabilities?.presetVoices ?? [],
-    [localCapabilities]
-  );
+  const localPresets = useMemo(() => localCapabilities?.presetVoices ?? [], [localCapabilities]);
 
   const bindingOptions = useMemo(
     () =>
@@ -212,7 +209,11 @@ export function SynthesizeStage({
     });
 
     setSynthesizing(true);
-    setProgress({ stage: 'synthesizing', progressPct: 5, message: '正在提交多角色合成任务至后端...' });
+    setProgress({
+      stage: 'synthesizing',
+      progressPct: 5,
+      message: '正在提交多角色合成任务至后端...',
+    });
     try {
       const episode = await requestEpisodeSynthesis({
         title: podcastTitle,
@@ -224,7 +225,9 @@ export function SynthesizeStage({
         allowSingleDefaultFallback: forceSingleDefault || allowSingleFallback,
       });
       onEpisodeCreated(episode);
-      setSuccessNote('已完成自然停顿拼接与播客音量均衡，成品 MP3 已内嵌封面与标签并保存至输出目录。');
+      setSuccessNote(
+        '已完成自然停顿拼接与播客音量均衡，成品 MP3 已内嵌封面与标签并保存至输出目录。'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : '音频合成请求失败，请重试。');
     } finally {
@@ -320,7 +323,8 @@ export function SynthesizeStage({
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-xs">
             <span>
               当前本地 TTS 仅检测到 1 个默认音色，但本脚本包含{' '}
-              <strong>{speakerVoices.length}</strong> 位角色。建议前往音色库补齐声线或一键生成声线包，也可选择继续用单默认音色合成。
+              <strong>{speakerVoices.length}</strong>{' '}
+              位角色。建议前往音色库补齐声线或一键生成声线包，也可选择继续用单默认音色合成。
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <Button type="button" variant="outline" size="xs" onClick={onOpenVoiceLibrary}>

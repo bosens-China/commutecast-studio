@@ -3,7 +3,14 @@ import { AlertTriangle, BarChart3, Loader2, RefreshCw, Trash2 } from 'lucide-rea
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { UsageRange, UsageSummary } from '../../types';
 import { sharedWsClient } from '../../utils/wsClient';
@@ -83,24 +90,47 @@ export function UsageDashboardCard() {
             本地用量与费用账本（~/.commutecast/usage.json）
           </CardTitle>
           <CardDescription className="text-xs">
-            实时统计免费 Key 省下的金额、付费 Key 预估费用与拥堵/超限自动切换次数（1 USD = 7.25 CNY）。
+            实时统计免费 Key 省下的金额、付费 Key 预估费用与拥堵/超限自动切换次数（1 USD = 7.25
+            CNY）。
           </CardDescription>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           <Tabs value={range} onValueChange={(v) => setRange(v as UsageRange)}>
             <TabsList className="group-data-horizontal/tabs:h-9 sm:group-data-horizontal/tabs:h-8 grid grid-cols-3 w-full sm:w-auto sm:inline-flex">
-              <TabsTrigger value="today" className="text-xs px-2.5">今日</TabsTrigger>
-              <TabsTrigger value="month" className="text-xs px-2.5">本月</TabsTrigger>
-              <TabsTrigger value="all" className="text-xs px-2.5">全部</TabsTrigger>
+              <TabsTrigger value="today" className="text-xs px-2.5">
+                今日
+              </TabsTrigger>
+              <TabsTrigger value="month" className="text-xs px-2.5">
+                本月
+              </TabsTrigger>
+              <TabsTrigger value="all" className="text-xs px-2.5">
+                全部
+              </TabsTrigger>
             </TabsList>
           </Tabs>
           <div className="flex items-center gap-2 justify-end">
-            <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void loadUsage(range)}>
-              {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              onClick={() => void loadUsage(range)}
+            >
+              {loading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
               刷新
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={resetting} onClick={() => void handleReset()}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={resetting}
+              onClick={() => void handleReset()}
+            >
               <Trash2 className="h-3.5 w-3.5" />
               清空记录
             </Button>
@@ -114,7 +144,8 @@ export function UsageDashboardCard() {
             <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
             <AlertDescription className="text-xs">
               本月预估付费费用 <strong>{formatCny(summary.monthCostCny)}</strong> 已超过警戒线{' '}
-              <strong>{formatCny(summary.monthlyBudgetCny)}</strong>，可考虑切换为「仅用免费 Key」或本地引擎。
+              <strong>{formatCny(summary.monthlyBudgetCny)}</strong>，可考虑切换为「仅用免费
+              Key」或本地引擎。
             </AlertDescription>
           </Alert>
         )}
@@ -179,9 +210,7 @@ export function UsageDashboardCard() {
                     <span className="text-emerald-600 dark:text-emerald-400">
                       省下 {formatCny(row.savedCostCny)}
                     </span>
-                    <span className="text-foreground">
-                      付费 {formatCny(row.estimatedCostCny)}
-                    </span>
+                    <span className="text-foreground">付费 {formatCny(row.estimatedCostCny)}</span>
                   </div>
                 </div>
               ))}
@@ -203,9 +232,7 @@ export function UsageDashboardCard() {
                   {summary.byModel.map((row) => (
                     <TableRow key={`${row.provider}-${row.model}`}>
                       <TableCell className="pl-2 font-mono text-xs">{row.model}</TableCell>
-                      <TableCell className="text-right tabular-nums text-xs">
-                        {row.calls}
-                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-xs">{row.calls}</TableCell>
                       <TableCell className="text-right tabular-nums text-xs">
                         {formatTokens(row.inputTokens + row.outputTokens)}
                       </TableCell>
@@ -270,7 +297,13 @@ export function UsageDashboardCard() {
                   </div>
                   <div className="flex items-center gap-3 tabular-nums text-xs text-muted-foreground shrink-0">
                     <span>{formatTokens(rec.inputTokens + rec.outputTokens)} tok</span>
-                    <span className={rec.keyTier === 'free' ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'}>
+                    <span
+                      className={
+                        rec.keyTier === 'free'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-foreground'
+                      }
+                    >
                       {rec.keyTier === 'free'
                         ? `省 ${formatCny(rec.savedCostCny)}`
                         : formatCny(rec.estimatedCostCny)}

@@ -50,7 +50,9 @@ export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderContr
         : MediaRecorder.isTypeSupported('audio/webm')
           ? 'audio/webm'
           : '';
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       recorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {

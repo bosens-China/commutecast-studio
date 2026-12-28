@@ -1,8 +1,4 @@
-import {
-  AudioWaveform,
-  FileText,
-  Sparkles,
-} from 'lucide-react';
+import { AudioWaveform, FileText, Sparkles } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type {
   ChapterTargetMinutes,

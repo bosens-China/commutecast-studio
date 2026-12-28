@@ -46,9 +46,7 @@ export function ListenRouteView({
     return (
       <div className="py-20 text-center space-y-3">
         <h1 className="text-lg font-semibold text-foreground">找不到这期播客</h1>
-        <p className="text-sm text-muted-foreground">
-          该单集可能已被删除，或分享链接已失效。
-        </p>
+        <p className="text-sm text-muted-foreground">该单集可能已被删除，或分享链接已失效。</p>
         <Button type="button" onClick={onBackToLibrary}>
           返回播客库
         </Button>

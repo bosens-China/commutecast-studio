@@ -82,7 +82,10 @@ export function ModelDownloadCard({
       if (msg.type === 'download:progress') {
         const p = msg.payload as unknown as DownloadProgressPayload;
         if (p.kind !== 'model') return;
-        setDownloadState((prev) => ({ ...p, status: prev?.status === 'running' || !p.status ? 'running' : p.status }));
+        setDownloadState((prev) => ({
+          ...p,
+          status: prev?.status === 'running' || !p.status ? 'running' : p.status,
+        }));
       } else if (msg.type === 'download:status') {
         const p = msg.payload as unknown as DownloadProgressPayload;
         if (p.kind !== 'model') return;
@@ -166,8 +169,18 @@ export function ModelDownloadCard({
               </TabsTrigger>
             </TabsList>
           </Tabs>
-          <Button type="button" variant="outline" size="icon-sm" onClick={() => void loadModels()} disabled={loading}>
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            onClick={() => void loadModels()}
+            disabled={loading}
+          >
+            {loading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
           </Button>
         </div>
       </CardHeader>
@@ -193,11 +206,14 @@ export function ModelDownloadCard({
                 )}
                 <span className="font-mono truncate">{activeModelId}</span>
                 {downloadState.currentFile && (
-                  <span className="text-muted-foreground truncate">· {downloadState.currentFile}</span>
+                  <span className="text-muted-foreground truncate">
+                    · {downloadState.currentFile}
+                  </span>
                 )}
               </div>
               <span className="font-mono tabular-nums text-muted-foreground shrink-0">
-                {Math.round(downloadState.percent)}% · {formatFileSize(downloadState.downloadedBytes)}
+                {Math.round(downloadState.percent)}% ·{' '}
+                {formatFileSize(downloadState.downloadedBytes)}
                 {downloadState.totalBytes && downloadState.totalBytes > 0
                   ? ` / ${formatFileSize(downloadState.totalBytes)}`
                   : ''}
@@ -208,9 +224,14 @@ export function ModelDownloadCard({
             <Progress value={Math.max(0, Math.min(100, downloadState.percent))} />
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className={isStalledOrFailed ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>
+              <span
+                className={
+                  isStalledOrFailed ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'
+                }
+              >
                 {downloadState.status === 'stalled'
-                  ? downloadState.stallReason || '连续 30 秒无字节增长已自动中断，可断点续传或清空重下。'
+                  ? downloadState.stallReason ||
+                    '连续 30 秒无字节增长已自动中断，可断点续传或清空重下。'
                   : downloadState.status === 'failed'
                     ? downloadState.error || '下载失败，请重试或切换镜像源。'
                     : downloadState.status === 'completed'
@@ -222,18 +243,32 @@ export function ModelDownloadCard({
 
               <div className="flex items-center gap-1.5">
                 {isRunning && (
-                  <Button type="button" variant="destructive" size="xs" onClick={() => void cancelDownload()}>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="xs"
+                    onClick={() => void cancelDownload()}
+                  >
                     <Square className="h-3 w-3" />
                     取消下载
                   </Button>
                 )}
                 {isStalledOrFailed && activeModelId && (
                   <>
-                    <Button type="button" size="xs" onClick={() => void startDownload(activeModelId, false)}>
+                    <Button
+                      type="button"
+                      size="xs"
+                      onClick={() => void startDownload(activeModelId, false)}
+                    >
                       <RotateCcw className="h-3 w-3" />
                       从当前进度继续（断点续传）
                     </Button>
-                    <Button type="button" variant="outline" size="xs" onClick={() => void startDownload(activeModelId, true)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => void startDownload(activeModelId, true)}
+                    >
                       <Trash2 className="h-3 w-3" />
                       清空重下
                     </Button>
@@ -253,7 +288,10 @@ export function ModelDownloadCard({
             visibleModels.map((m) => {
               const isSelected = (m.role === 'tts' ? activeTtsModel : activeAsrModel) === m.id;
               return (
-                <div key={m.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div
+                  key={m.id}
+                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-medium text-foreground">{m.label}</span>

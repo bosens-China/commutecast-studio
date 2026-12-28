@@ -60,9 +60,10 @@ export function TopBar({
   const isRunning = Boolean(activeTask && activeTask.status === 'running');
   const showBackgroundPill = isRunning || queuePendingCount > 0;
   const pillPct = activeTask ? Math.round(activeTask.progressPct ?? 0) : 0;
-  const pillText = isRunning && activeTask
-    ? `后台生成中 ${pillPct}% · ${STAGE_SHORT[activeTask.stage] || activeTask.stageMessage || '处理中…'}`
-    : `后台队列待处理 ${queuePendingCount} 项`;
+  const pillText =
+    isRunning && activeTask
+      ? `后台生成中 ${pillPct}% · ${STAGE_SHORT[activeTask.stage] || activeTask.stageMessage || '处理中…'}`
+      : `后台队列待处理 ${queuePendingCount} 项`;
   const compactPillText = isRunning ? `${pillPct}%` : `队列 ${queuePendingCount}`;
 
   return (
@@ -93,8 +94,12 @@ export function TopBar({
             title="点击前往制作台查看后台进度"
           >
             <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
-            <span className="sm:hidden truncate whitespace-nowrap tabular-nums">{compactPillText}</span>
-            <span className="hidden sm:inline truncate whitespace-nowrap tabular-nums">{pillText}</span>
+            <span className="sm:hidden truncate whitespace-nowrap tabular-nums">
+              {compactPillText}
+            </span>
+            <span className="hidden sm:inline truncate whitespace-nowrap tabular-nums">
+              {pillText}
+            </span>
           </button>
         )}
 
@@ -103,7 +108,11 @@ export function TopBar({
           <button
             type="button"
             onClick={onOpenQuickSetup}
-            title={readinessMissingCount === 0 ? '环境就绪，点击查看快速配置' : `待配置 ${readinessMissingCount} 项`}
+            title={
+              readinessMissingCount === 0
+                ? '环境就绪，点击查看快速配置'
+                : `待配置 ${readinessMissingCount} 项`
+            }
             aria-label={
               readinessMissingCount === 0
                 ? '环境就绪，点击查看快速配置'

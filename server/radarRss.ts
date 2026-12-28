@@ -4,11 +4,7 @@ import { INNERTUBE_CLIENTS, fetchViaInnertube } from './youtubeClients.ts';
 const CHANNEL_ID_REGEX = /^UC[a-zA-Z0-9_-]{22}$/;
 const PLAYLIST_ID_REGEX = /^(PL|UU|FL|RD|OLAK5uy_)[a-zA-Z0-9_-]{10,}$/;
 const HANDLE_REGEX = /^@[a-zA-Z0-9._-]{2,64}$/;
-const ALLOWED_YOUTUBE_HOSTS = new Set([
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-]);
+const ALLOWED_YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com']);
 
 const NAMED_XML_ENTITIES: Record<string, string> = {
   amp: '&',
@@ -57,7 +53,9 @@ async function fetchYouTubeSafe(initialUrl: string, maxRedirects = 3): Promise<R
 
 function extractTag(block: string, tagName: string): string {
   const escaped = tagName.replace(':', '\\:');
-  const match = block.match(new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, 'i'));
+  const match = block.match(
+    new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, 'i')
+  );
   return match ? decodeXmlEntities(match[1].trim()) : '';
 }
 
@@ -69,7 +67,9 @@ function extractAttr(block: string, tagName: string, attrName: string): string {
   return attrMatch ? decodeXmlEntities(attrMatch[1].trim()) : '';
 }
 
-export function buildRadarFeedUrl(source: Pick<RadarSource, 'kind' | 'channelId' | 'playlistId'>): string {
+export function buildRadarFeedUrl(
+  source: Pick<RadarSource, 'kind' | 'channelId' | 'playlistId'>
+): string {
   if (source.kind === 'playlist' && source.playlistId) {
     return `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(source.playlistId)}`;
   }
@@ -153,7 +153,9 @@ async function fetchFeedTitle(feedUrl: string): Promise<string> {
   return extractTag(xml, 'title') || '';
 }
 
-async function resolveHandleToChannel(handle: string): Promise<{ channelId: string; name: string }> {
+async function resolveHandleToChannel(
+  handle: string
+): Promise<{ channelId: string; name: string }> {
   const normalized = handle.startsWith('@') ? handle : `@${handle}`;
   if (!HANDLE_REGEX.test(normalized)) {
     throw new Error('YouTube 频道 @handle 格式无效');
@@ -193,7 +195,9 @@ async function resolveHandleToChannel(handle: string): Promise<{ channelId: stri
   throw new Error(`未能从 ${normalized} 解析出有效的频道 ID，建议直接粘贴频道 /channel/UC... 链接`);
 }
 
-export async function resolveYouTubeRadarInput(rawInput: string): Promise<ResolvedRadarSourceInput> {
+export async function resolveYouTubeRadarInput(
+  rawInput: string
+): Promise<ResolvedRadarSourceInput> {
   const trimmed = rawInput.trim();
   if (!trimmed) {
     throw new Error('请输入 YouTube 频道 @handle、频道链接或播放列表链接');
@@ -237,7 +241,11 @@ export async function resolveYouTubeRadarInput(rawInput: string): Promise<Resolv
     const title = await fetchFeedTitle(
       `https://www.youtube.com/feeds/videos.xml?playlist_id=${listParam}`
     );
-    return { kind: 'playlist', playlistId: listParam, name: title || `播放列表 ${listParam.slice(0, 8)}` };
+    return {
+      kind: 'playlist',
+      playlistId: listParam,
+      name: title || `播放列表 ${listParam.slice(0, 8)}`,
+    };
   }
 
   const channelMatch = parsedUrl.pathname.match(/^\/channel\/(UC[a-zA-Z0-9_-]{22})(?:\/|$)/);

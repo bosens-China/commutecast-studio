@@ -223,7 +223,7 @@ class ModelDownloadManager {
             ? 100
             : totalBytes > 0
               ? Math.min(99, Math.round((finalBytes / totalBytes) * 100))
-              : this.activeTask?.percent ?? 0;
+              : (this.activeTask?.percent ?? 0);
 
         const snapshot: DownloadStatusSnapshot = {
           taskId,
@@ -295,7 +295,11 @@ class ModelDownloadManager {
   }
 
   cancelDownload(): { ok: boolean; task: DownloadStatusSnapshot | null } {
-    if (!isChildAlive(this.activeChild) || !this.activeTask || this.activeTask.status !== 'running') {
+    if (
+      !isChildAlive(this.activeChild) ||
+      !this.activeTask ||
+      this.activeTask.status !== 'running'
+    ) {
       return { ok: false, task: this.activeTask ? { ...this.activeTask } : null };
     }
     this.cancelRequested = true;

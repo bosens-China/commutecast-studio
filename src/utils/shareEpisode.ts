@@ -6,13 +6,18 @@ export interface ShareEpisodeResult {
 }
 
 export function buildEpisodeShareUrl(episodeId: string, origin?: string): string {
-  const base =
-    (origin ?? (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+  const base = (origin ?? (typeof window !== 'undefined' ? window.location.origin : '')).replace(
+    /\/+$/,
+    ''
+  );
   return `${base}/listen/${encodeURIComponent(episodeId)}`;
 }
 
 export function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const normalized = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
   return (
     normalized === 'localhost' ||
     normalized === '127.0.0.1' ||

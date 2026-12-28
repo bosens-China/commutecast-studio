@@ -6,11 +6,11 @@ services:
     container_name: commutecast-studio
     restart: unless-stopped
     ports:
-      - "${PORT:-10107}:10107"
+      - '${PORT:-10107}:10107'
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
-      PORT: "10107"
+      PORT: '10107'
       TZ: ${TZ:-Asia/Shanghai}
       COMMUTECAST_HOME: /data/commutecast
       COMMUTECAST_OUTPUT_DIR: /data/episodes

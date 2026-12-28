@@ -127,7 +127,9 @@ export function WindowPreviewList({
             外部 AI 协作整包（适配 1M 上下文）
           </CardTitle>
           <CardDescription className="text-xs">
-            直接复制完整 Skill + 原文粘贴到 ChatGPT / Claude / Gemini 即可；共 {fullTranscript.length.toLocaleString()} 字{windows.length > 0 ? `（可选切分 ${windows.length} 段）` : ''}。
+            直接复制完整 Skill + 原文粘贴到 ChatGPT / Claude / Gemini 即可；共{' '}
+            {fullTranscript.length.toLocaleString()} 字
+            {windows.length > 0 ? `（可选切分 ${windows.length} 段）` : ''}。
           </CardDescription>
         </div>
 
@@ -174,7 +176,11 @@ export function WindowPreviewList({
             className="w-full flex items-center justify-between px-4 py-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/30 transition-colors"
           >
             <span>查看分段预览（仅超长素材手动分批时需要 · 共 {windows.length} 段）</span>
-            {showWindows ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            {showWindows ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
           </button>
 
           {showWindows && (
@@ -186,9 +192,7 @@ export function WindowPreviewList({
                 >
                   <div className="min-w-0 space-y-0.5 flex-1">
                     <div className="font-medium text-foreground">{win.label}</div>
-                    <div className="text-muted-foreground truncate">
-                      {win.text.slice(0, 72)}...
-                    </div>
+                    <div className="text-muted-foreground truncate">{win.text.slice(0, 72)}...</div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <span className="font-mono tabular-nums text-muted-foreground">

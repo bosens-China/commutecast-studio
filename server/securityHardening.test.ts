@@ -8,11 +8,7 @@ import { parseCliArgs } from './cli.ts';
 import { batchQueue, pickNextQueuedTask } from './queue.ts';
 import { type RewriteModelCaller, runRewriteAgent } from './rewriteAgent.ts';
 import { normalizeRewritePayload } from './rewriteSchema.ts';
-import {
-  sanitizeLocalServiceUrl,
-  sanitizeMimoBaseUrl,
-  sanitizeUploadExt,
-} from './urlSecurity.ts';
+import { sanitizeLocalServiceUrl, sanitizeMimoBaseUrl, sanitizeUploadExt } from './urlSecurity.ts';
 
 describe('URL Security & SSRF Guards', () => {
   it('allows loopback and RFC1918 LAN addresses for local services', () => {
@@ -160,7 +156,12 @@ describe('HTTP API Security Hardening', () => {
       });
       assert.equal(patchRes.status, 200);
       const state = (await patchRes.json()) as {
-        tasks: Array<{ id: string; priority: 'high' | 'normal' | 'low'; order: number; status: 'queued' }>;
+        tasks: Array<{
+          id: string;
+          priority: 'high' | 'normal' | 'low';
+          order: number;
+          status: 'queued';
+        }>;
       };
       const next = pickNextQueuedTask(state.tasks as Parameters<typeof pickNextQueuedTask>[0]);
       assert.equal(next?.id, targetId);
@@ -261,7 +262,10 @@ describe('CLI Boolean Flags & Rewrite JSON Resilience', () => {
 
     const result = await runRewriteAgent(
       {
-        transcript: '这是一段关于前端构建工具底层架构演进的原始演讲记录，讨论冷启动、热更新与并行编译优化。'.repeat(6),
+        transcript:
+          '这是一段关于前端构建工具底层架构演进的原始演讲记录，讨论冷启动、热更新与并行编译优化。'.repeat(
+            6
+          ),
         mode: 'solo',
         targetChapterMinutes: 10,
         sourceDetectedSpeakers: 1,

@@ -21,12 +21,48 @@ function inferMatrixPresets(modelNames: string[]): {
     return {
       supportsVoiceDesign,
       presets: [
-        { id: 'Vivian', label: 'Vivian · Qwen3 明亮中文女声', engine: 'local', tone: '清晰自然，适合轻快女搭档与主讲', language: 'zh/en' },
-        { id: 'Serena', label: 'Serena · Qwen3 温和中文女声', engine: 'local', tone: '温和知性播客腔，适合晨间陪伴', language: 'zh/en' },
-        { id: 'Uncle_Fu', label: 'Uncle_Fu · Qwen3 沉稳中文男声', engine: 'local', tone: '低沉浑厚，适合技术主讲与深度总结', language: 'zh' },
-        { id: 'Dylan', label: 'Dylan · Qwen3 北京自然男声', engine: 'local', tone: '自然口语化，适合对谈追问与案例拆解', language: 'zh' },
-        { id: 'Eric', label: 'Eric · Qwen3 活络中文男声', engine: 'local', tone: '语调生动明快，适合观点交锋与互动', language: 'zh' },
-        { id: 'Ryan', label: 'Ryan · Qwen3 清晰英文男声', engine: 'local', tone: '节奏明快，适合中英混读技术播客', language: 'en/zh' },
+        {
+          id: 'Vivian',
+          label: 'Vivian · Qwen3 明亮中文女声',
+          engine: 'local',
+          tone: '清晰自然，适合轻快女搭档与主讲',
+          language: 'zh/en',
+        },
+        {
+          id: 'Serena',
+          label: 'Serena · Qwen3 温和中文女声',
+          engine: 'local',
+          tone: '温和知性播客腔，适合晨间陪伴',
+          language: 'zh/en',
+        },
+        {
+          id: 'Uncle_Fu',
+          label: 'Uncle_Fu · Qwen3 沉稳中文男声',
+          engine: 'local',
+          tone: '低沉浑厚，适合技术主讲与深度总结',
+          language: 'zh',
+        },
+        {
+          id: 'Dylan',
+          label: 'Dylan · Qwen3 北京自然男声',
+          engine: 'local',
+          tone: '自然口语化，适合对谈追问与案例拆解',
+          language: 'zh',
+        },
+        {
+          id: 'Eric',
+          label: 'Eric · Qwen3 活络中文男声',
+          engine: 'local',
+          tone: '语调生动明快，适合观点交锋与互动',
+          language: 'zh',
+        },
+        {
+          id: 'Ryan',
+          label: 'Ryan · Qwen3 清晰英文男声',
+          engine: 'local',
+          tone: '节奏明快，适合中英混读技术播客',
+          language: 'en/zh',
+        },
       ],
     };
   }
@@ -35,9 +71,27 @@ function inferMatrixPresets(modelNames: string[]): {
     return {
       supportsVoiceDesign,
       presets: [
-        { id: '中文女', label: '中文女 · CosyVoice 预置', engine: 'local', tone: '标准清晰中文女声', language: 'zh' },
-        { id: '中文男', label: '中文男 · CosyVoice 预置', engine: 'local', tone: '沉稳中文男声', language: 'zh' },
-        { id: '英文女', label: '英文女 · CosyVoice 预置', engine: 'local', tone: '自然英文女声', language: 'en' },
+        {
+          id: '中文女',
+          label: '中文女 · CosyVoice 预置',
+          engine: 'local',
+          tone: '标准清晰中文女声',
+          language: 'zh',
+        },
+        {
+          id: '中文男',
+          label: '中文男 · CosyVoice 预置',
+          engine: 'local',
+          tone: '沉稳中文男声',
+          language: 'zh',
+        },
+        {
+          id: '英文女',
+          label: '英文女 · CosyVoice 预置',
+          engine: 'local',
+          tone: '自然英文女声',
+          language: 'en',
+        },
       ],
     };
   }

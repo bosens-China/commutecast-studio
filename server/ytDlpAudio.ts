@@ -31,9 +31,8 @@ export function parseYtDlpProgressLine(line: string): {
   totalBytes?: number;
   speedBytesPerSec: number;
 } | null {
-  const pctMatch = /\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+~?\s*(\d+(?:\.\d+)?)\s*([KMG]?i?B)/i.exec(
-    line
-  );
+  const pctMatch =
+    /\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+~?\s*(\d+(?:\.\d+)?)\s*([KMG]?i?B)/i.exec(line);
   if (!pctMatch) return null;
   const percent = Math.min(100, Math.max(0, Number.parseFloat(pctMatch[1])));
   const totalBytes = parseSizeUnitToBytes(Number.parseFloat(pctMatch[2]), pctMatch[3]);

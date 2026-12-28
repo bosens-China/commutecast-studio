@@ -42,7 +42,11 @@ export interface CreatedApp {
   injectWebSocket: ReturnType<typeof createNodeWebSocket>['injectWebSocket'];
 }
 
-export function createApp(runtimeInfo?: { host?: string; port?: number; version?: string }): CreatedApp {
+export function createApp(runtimeInfo?: {
+  host?: string;
+  port?: number;
+  version?: string;
+}): CreatedApp {
   const app = new Hono();
   const { upgradeWebSocket, injectWebSocket } = createNodeWebSocket({ app });
 
@@ -169,7 +173,10 @@ export function createApp(runtimeInfo?: { host?: string; port?: number; version?
           try {
             asrLocalBaseUrl = sanitizeLocalServiceUrl(rawLocalBase);
           } catch (err) {
-            return c.json({ error: err instanceof Error ? err.message : '无效的本地服务地址' }, 400);
+            return c.json(
+              { error: err instanceof Error ? err.message : '无效的本地服务地址' },
+              400
+            );
           }
         }
         const windowMinutes = parseFiniteInt(getStr('windowMinutes'));
@@ -316,7 +323,8 @@ export function createApp(runtimeInfo?: { host?: string; port?: number; version?
     if (download) {
       const safeSlug = data.manifest.jobId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const suffix = windowParam === 'all' ? 'full' : `win${windowParam}`;
-      headers['Content-Disposition'] = `attachment; filename="commutecast-${safeSlug}-${suffix}.md"`;
+      headers['Content-Disposition'] =
+        `attachment; filename="commutecast-${safeSlug}-${suffix}.md"`;
     }
 
     return new Response(markdown, { status: 200, headers });

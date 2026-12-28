@@ -160,10 +160,12 @@ export async function executeWithGeminiPool<T>(
     const key = paidKey || freeKey;
     const tier: 'free' | 'paid' = paidKey ? 'paid' : 'free';
     const clients = createGeminiClientsForKey(key);
-    const data = await runWithRetry(
-      () => runner({ apiKey: key, keyTier: tier, ...clients }),
-      { jobId: options.jobId, label, maxRetries, baseDelayMs }
-    );
+    const data = await runWithRetry(() => runner({ apiKey: key, keyTier: tier, ...clients }), {
+      jobId: options.jobId,
+      label,
+      maxRetries,
+      baseDelayMs,
+    });
     return { data, keyTier: tier, failoverFromFree: false };
   }
 

@@ -24,9 +24,15 @@ export const REWRITE_RESPONSE_SCHEMA: Record<string, unknown> = {
         type: 'object',
         properties: {
           role: { type: 'string', description: '纯净角色名，不含〔〕括号' },
-          voiceId: { type: 'string', description: '从可用音色清单选择的 voice_id，或允许时使用 custom:<slug>' },
+          voiceId: {
+            type: 'string',
+            description: '从可用音色清单选择的 voice_id，或允许时使用 custom:<slug>',
+          },
           persona: { type: 'string', description: '一句话音色与人设风格说明' },
-          voiceDesignPrompt: { type: 'string', description: '仅当 voiceId 为 custom:<slug> 时填写声线描述' },
+          voiceDesignPrompt: {
+            type: 'string',
+            description: '仅当 voiceId 为 custom:<slug> 时填写声线描述',
+          },
         },
         required: ['role', 'voiceId', 'persona'],
       },
@@ -47,8 +53,14 @@ export const REWRITE_RESPONSE_SCHEMA: Record<string, unknown> = {
               type: 'object',
               properties: {
                 speaker: { type: 'string', description: '纯净角色名，不含〔〕括号' },
-                style: { type: 'string', description: '2–8 字语气/节奏提示（如 沉稳开场、明快追问、转折过渡）' },
-                text: { type: 'string', description: '60–240 字纯口语台词，零 Markdown/URL/视觉词/舞台动作' },
+                style: {
+                  type: 'string',
+                  description: '2–8 字语气/节奏提示（如 沉稳开场、明快追问、转折过渡）',
+                },
+                text: {
+                  type: 'string',
+                  description: '60–240 字纯口语台词，零 Markdown/URL/视觉词/舞台动作',
+                },
               },
               required: ['speaker', 'style', 'text'],
             },

@@ -19,11 +19,7 @@ export function getEnhancedPath(basePath: string = process.env.PATH || ''): stri
     }
     extras.push(path.join(os.homedir(), '.local', 'bin'));
   } else {
-    extras.push(
-      path.join(os.homedir(), '.local', 'bin'),
-      '/opt/homebrew/bin',
-      '/usr/local/bin'
-    );
+    extras.push(path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin');
   }
 
   const seen = new Set<string>();

@@ -10,7 +10,12 @@ import { createApp } from './app.ts';
 import { stitchEpisodeAudio } from './audioStitcher.ts';
 import { getCoversRootDir, saveConfig } from './config.ts';
 import { cacheCoverFromUrl, isSafeCoverUrl, resolveSafeCoverPath } from './covers.ts';
-import { appendEpisodeRecord, applySegmentTimestamps, buildDefaultBranchLabel, getEpisodeById } from './episodes.ts';
+import {
+  appendEpisodeRecord,
+  applySegmentTimestamps,
+  buildDefaultBranchLabel,
+  getEpisodeById,
+} from './episodes.ts';
 import { batchQueue } from './queue.ts';
 import { parseDirectPodcastScript, runQueuedPodcastTask } from './queueRunner.ts';
 import type { EpisodeRecord, QueueTask } from './types.ts';
@@ -24,7 +29,18 @@ function makeTinyWavBuffer(durationSec = 0.6, freq = 440): Buffer {
   const out = path.join(tempHome, `tone-${freq}-${Math.random().toString(36).slice(2)}.wav`);
   execFileSync(
     'ffmpeg',
-    ['-y', '-f', 'lavfi', '-i', `sine=frequency=${freq}:duration=${durationSec}`, '-ar', '24000', '-ac', '1', out],
+    [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `sine=frequency=${freq}:duration=${durationSec}`,
+      '-ar',
+      '24000',
+      '-ac',
+      '1',
+      out,
+    ],
     { stdio: 'ignore' }
   );
   return readFileSync(out);
@@ -72,11 +88,15 @@ describe('v3: Cover SSRF Guard, Caching & Streaming Route', () => {
       'https://2130706433/cover.jpg',
       'file:///etc/passwd',
     ];
-    for (const url of blocked) assert.equal(isSafeCoverUrl(url), false, `expected blocked URL: ${url}`);
+    for (const url of blocked)
+      assert.equal(isSafeCoverUrl(url), false, `expected blocked URL: ${url}`);
     assert.equal(isSafeCoverUrl('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'), true);
     assert.equal(isSafeCoverUrl('https://img.youtube.com/vi/abc12345678/maxresdefault.jpg'), true);
     assert.equal(resolveSafeCoverPath('/etc/passwd'), undefined);
-    assert.equal(resolveSafeCoverPath(path.join(getCoversRootDir(), '..', 'config.json')), undefined);
+    assert.equal(
+      resolveSafeCoverPath(path.join(getCoversRootDir(), '..', 'config.json')),
+      undefined
+    );
     assert.equal(
       resolveSafeCoverPath(path.join(getCoversRootDir(), 'safe-cover.jpg')),
       path.resolve(getCoversRootDir(), 'safe-cover.jpg')
@@ -93,7 +113,10 @@ describe('v3: Cover SSRF Guard, Caching & Streaming Route', () => {
       fetchCount += 1;
       const u = String(input);
       if (u.includes('redirect-ssrf')) {
-        return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/secret' } });
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://127.0.0.1/secret' },
+        });
       }
       if (u.includes('oversize')) {
         return new Response(new Uint8Array(16), {
@@ -102,7 +125,10 @@ describe('v3: Cover SSRF Guard, Caching & Streaming Route', () => {
         });
       }
       if (u.includes('html-page')) {
-        return new Response('<html>not an image</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+        return new Response('<html>not an image</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
       }
       return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
     }) as typeof fetch;
@@ -114,7 +140,10 @@ describe('v3: Cover SSRF Guard, Caching & Streaming Route', () => {
       assert.equal(await cacheCoverFromUrl('https://i.ytimg.com/oversize.png', 'r2'), null);
       assert.equal(await cacheCoverFromUrl('https://i.ytimg.com/html-page.png', 'r3'), null);
 
-      const cached = await cacheCoverFromUrl('https://i.ytimg.com/vi/demo123/hqdefault.png', 'demo_123');
+      const cached = await cacheCoverFromUrl(
+        'https://i.ytimg.com/vi/demo123/hqdefault.png',
+        'demo_123'
+      );
       assert.ok(cached);
       assert.equal(cached.mimeType, 'image/png');
       assert.ok(cached.coverPath.startsWith(getCoversRootDir()));
@@ -158,7 +187,12 @@ describe('v3: Per-Segment Timestamps & Default Branch Label', () => {
   it('computes exact single-segment and proportionally split batch timestamps with pauses', () => {
     const segments = [
       { id: 's1', speaker: '主播', style: '自然', text: '第一句十个字的内容啊' }, // 10 chars
-      { id: 's2', speaker: '搭档', style: '轻快', text: '第二句二十个字的内容用来测试字数比例分配' }, // 20 chars
+      {
+        id: 's2',
+        speaker: '搭档',
+        style: '轻快',
+        text: '第二句二十个字的内容用来测试字数比例分配',
+      }, // 20 chars
       { id: 's3', speaker: '主播', style: '总结', text: '最后一句' },
     ];
 
@@ -188,12 +222,36 @@ describe('v3: Per-Segment Timestamps & Default Branch Label', () => {
       ]),
       'MiMo · 白桦/冰糖'
     );
-    assert.equal(buildDefaultBranchLabel('gemini', [{ speaker: '主播', source: 'gemini-preset', voiceId: 'Kore' }]), 'Gemini · Kore');
-    assert.equal(buildDefaultBranchLabel('local', [{ speaker: '主播', source: 'local-default', voiceId: 'default' }]), '本地 · 默认');
     assert.equal(
-      buildDefaultBranchLabel('mimo', [{ speaker: '主播', source: 'voice-library', voiceId: 'voice-abc' }], [
-        { id: 'voice-abc', name: '陈默', referenceText: '', persona: '', source: 'upload', fileName: 'v.wav', mimeType: 'audio/wav', byteSize: 100, createdAt: 0 },
+      buildDefaultBranchLabel('gemini', [
+        { speaker: '主播', source: 'gemini-preset', voiceId: 'Kore' },
       ]),
+      'Gemini · Kore'
+    );
+    assert.equal(
+      buildDefaultBranchLabel('local', [
+        { speaker: '主播', source: 'local-default', voiceId: 'default' },
+      ]),
+      '本地 · 默认'
+    );
+    assert.equal(
+      buildDefaultBranchLabel(
+        'mimo',
+        [{ speaker: '主播', source: 'voice-library', voiceId: 'voice-abc' }],
+        [
+          {
+            id: 'voice-abc',
+            name: '陈默',
+            referenceText: '',
+            persona: '',
+            source: 'upload',
+            fileName: 'v.wav',
+            mimeType: 'audio/wav',
+            byteSize: 100,
+            createdAt: 0,
+          },
+        ]
+      ),
       'MiMo · 陈默'
     );
   });
@@ -213,11 +271,23 @@ describe('v3: MP3 ID3v2.3 Metadata & Cover Embedding with Fallback', () => {
       segments: [{ filePath: wavPath, speaker: '主播' }],
       outputPath: mp3WithCover,
       tempDir: dir,
-      metadata: { title: '深入浅出 Rust 零拷贝', artist: '技术频道', album: '晨途播客工坊', comment: 'Original: Rust', coverPath: pngPath },
+      metadata: {
+        title: '深入浅出 Rust 零拷贝',
+        artist: '技术频道',
+        album: '晨途播客工坊',
+        comment: 'Original: Rust',
+        coverPath: pngPath,
+      },
     });
 
     const { stdout: probeOut } = await execFileAsync('ffprobe', [
-      '-v', 'error', '-show_format', '-show_streams', '-of', 'json', mp3WithCover,
+      '-v',
+      'error',
+      '-show_format',
+      '-show_streams',
+      '-of',
+      'json',
+      mp3WithCover,
     ]);
     const probeJson = JSON.parse(probeOut) as {
       format: { tags?: Record<string, string> };
@@ -226,7 +296,9 @@ describe('v3: MP3 ID3v2.3 Metadata & Cover Embedding with Fallback', () => {
     assert.equal(probeJson.format.tags?.title, '深入浅出 Rust 零拷贝');
     assert.equal(probeJson.format.tags?.artist, '技术频道');
     assert.equal(probeJson.format.tags?.album, '晨途播客工坊');
-    assert.ok(probeJson.streams.some((s) => s.codec_type === 'video' && s.disposition?.attached_pic === 1));
+    assert.ok(
+      probeJson.streams.some((s) => s.codec_type === 'video' && s.disposition?.attached_pic === 1)
+    );
 
     const badCover = path.join(dir, 'corrupt.jpg');
     await fs.writeFile(badCover, 'not-a-valid-jpeg-at-all');
@@ -243,9 +315,16 @@ describe('v3: MP3 ID3v2.3 Metadata & Cover Embedding with Fallback', () => {
 describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () => {
   it('serves GET /api/skill/template and enqueues text, audio, and branch tasks', async () => {
     const { app } = createApp();
-    const tplRes = await app.request('/api/skill/template?ttsEngine=mimo&mode=dual&targetChapterMinutes=20');
+    const tplRes = await app.request(
+      '/api/skill/template?ttsEngine=mimo&mode=dual&targetChapterMinutes=20'
+    );
     assert.equal(tplRes.status, 200);
-    const tpl = (await tplRes.json()) as { markdown: string; engine: string; allowCustomVoiceProposal: boolean; voices: Array<{ id: string }> };
+    const tpl = (await tplRes.json()) as {
+      markdown: string;
+      engine: string;
+      allowCustomVoiceProposal: boolean;
+      voices: Array<{ id: string }>;
+    };
     assert.equal(tpl.engine, 'mimo');
     assert.equal(tpl.allowCustomVoiceProposal, true);
     assert.ok(tpl.markdown.includes('commutecast-v2') && tpl.voices.length > 0);
@@ -253,7 +332,12 @@ describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () 
     const textRes = await app.request('/api/queue/text-task', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: '粘贴脚本', rawText: '〔主播〕（自然）欢迎收听。', skipRewrite: true, autoStart: false }),
+      body: JSON.stringify({
+        title: '粘贴脚本',
+        rawText: '〔主播〕（自然）欢迎收听。',
+        skipRewrite: true,
+        autoStart: false,
+      }),
     });
     assert.equal(textRes.status, 201);
     const textJson = (await textRes.json()) as { task: QueueTask };
@@ -261,7 +345,12 @@ describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () 
     assert.equal(textJson.task.skipRewrite, true);
 
     const form = new FormData();
-    form.append('file', new File([new Uint8Array(makeTinyWavBuffer(0.4, 520))], 'demo-talk.wav', { type: 'audio/wav' }));
+    form.append(
+      'file',
+      new File([new Uint8Array(makeTinyWavBuffer(0.4, 520))], 'demo-talk.wav', {
+        type: 'audio/wav',
+      })
+    );
     form.append('title', '本地音频测试');
     form.append('autoStart', 'false');
     const audioRes = await app.request('/api/queue/audio-task', { method: 'POST', body: form });
@@ -318,8 +407,10 @@ describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () 
     globalThis.fetch = (async (input: unknown) =>
       String(input).includes('/v1/audio/speech')
         ? new Response(wavBytes, { status: 200, headers: { 'content-type': 'audio/wav' } })
-        : new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })
-    ) as typeof fetch;
+        : new Response(JSON.stringify({ data: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })) as typeof fetch;
 
     try {
       const branchTask: QueueTask = {
@@ -395,10 +486,15 @@ describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () 
       body: JSON.stringify({ title: '   ' }),
     });
     assert.equal(blankRes.status, 400);
-    assert.equal((await app.request('/api/episodes/ep-missing-404', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: '有效标题' }),
-    })).status, 404);
+    assert.equal(
+      (
+        await app.request('/api/episodes/ep-missing-404', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: '有效标题' }),
+        })
+      ).status,
+      404
+    );
   });
 });

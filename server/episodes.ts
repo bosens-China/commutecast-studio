@@ -241,7 +241,8 @@ export async function streamAudioFileWithRange(
 
   if (downloadFileName) {
     const safeName = downloadFileName.replace(/["\\\r\n]/g, '_');
-    baseHeaders['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+    baseHeaders['Content-Disposition'] =
+      `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`;
   }
 
   if (rangeHeader) {

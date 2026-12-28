@@ -1,6 +1,13 @@
 import { ArrowRight, Check, Copy, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -46,9 +53,7 @@ export function ScriptEditorCard({
             <span>·</span>
             <span className="tabular-nums">{totalScriptChars.toLocaleString()} 字</span>
             <span>·</span>
-            <span className="tabular-nums">
-              约 {estimateReadingMinutes(totalScriptChars)} 分钟
-            </span>
+            <span className="tabular-nums">约 {estimateReadingMinutes(totalScriptChars)} 分钟</span>
             {uniqueSpeakers.length > 0 && (
               <>
                 <span>·</span>

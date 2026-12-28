@@ -54,7 +54,10 @@ export function isSafeCoverUrl(rawUrl: string): boolean {
   if (parsed.protocol !== 'https:') return false;
   if (parsed.username || parsed.password) return false;
 
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const host = parsed.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
   if (!host) return false;
   if (
     host === 'localhost' ||
@@ -91,7 +94,10 @@ export function resolveSafeCoverPath(rawPath?: string): string | undefined {
 
 async function resolvesToSafePublicIps(rawUrl: string): Promise<boolean> {
   try {
-    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    const host = new URL(rawUrl).hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.+$/, '');
     if (!host) return false;
     const ipVersion = net.isIP(host);
     if (ipVersion === 4) return !isPrivateIpv4(host);
@@ -106,19 +112,16 @@ async function resolvesToSafePublicIps(rawUrl: string): Promise<boolean> {
   }
 }
 
-function detectImageFormat(bytes: Buffer): { ext: 'jpg' | 'png' | 'webp'; mimeType: string } | null {
+function detectImageFormat(
+  bytes: Buffer
+): { ext: 'jpg' | 'png' | 'webp'; mimeType: string } | null {
   if (bytes.length < 12) return null;
 
   // Strict magic-byte validation only (never trust remote Content-Type alone)
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return { ext: 'jpg', mimeType: 'image/jpeg' };
   }
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  ) {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
     return { ext: 'png', mimeType: 'image/png' };
   }
   if (
@@ -130,7 +133,10 @@ function detectImageFormat(bytes: Buffer): { ext: 'jpg' | 'png' | 'webp'; mimeTy
   return null;
 }
 
-async function readResponseBytesWithLimit(res: Response, limitBytes: number): Promise<Buffer | null> {
+async function readResponseBytesWithLimit(
+  res: Response,
+  limitBytes: number
+): Promise<Buffer | null> {
   const declared = Number.parseInt(res.headers.get('content-length') || '', 10);
   if (Number.isFinite(declared) && declared > limitBytes) {
     return null;

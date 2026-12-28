@@ -80,9 +80,7 @@ export function MobileBottomNav({
               aria-current={isActive ? 'page' : undefined}
               className={cn(
                 'flex flex-col items-center justify-center gap-1 min-h-[44px] rounded-lg transition-colors select-none',
-                isActive
-                  ? 'text-foreground'
-                  : 'text-muted-foreground active:text-foreground'
+                isActive ? 'text-foreground' : 'text-muted-foreground active:text-foreground'
               )}
             >
               <span

@@ -30,7 +30,12 @@ export function SpinningVinylDisc({
         <div className="absolute inset-[12%] rounded-full border border-zinc-900/[0.04] dark:border-white/[0.06]" />
         <div className="absolute inset-[16%] rounded-full overflow-hidden ring-1 ring-black/10 dark:ring-white/15 shadow-lg">
           {showCover && coverSrc ? (
-            <img src={coverSrc} alt={title} onError={onCoverError} className="h-full w-full object-cover" />
+            <img
+              src={coverSrc}
+              alt={title}
+              onError={onCoverError}
+              className="h-full w-full object-cover"
+            />
           ) : (
             <div className="h-full w-full bg-gradient-to-br from-sky-500/85 via-indigo-500/85 to-rose-400/80 dark:from-indigo-600/85 dark:via-slate-800 dark:to-emerald-700/80 flex flex-col items-center justify-center gap-2 text-white/90">
               <Headphones className={compact ? 'h-7 w-7' : 'h-16 w-16'} />

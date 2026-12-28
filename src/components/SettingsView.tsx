@@ -9,13 +9,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { EngineSettings, PublicConfig, SettingsTab, ThemePreference } from '../types';
 import { ApiKeyPoolCard } from './keys/ApiKeyPoolCard';
@@ -83,10 +77,7 @@ export function SettingsView({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <Tabs
-                value={theme}
-                onValueChange={(v) => onChangeTheme(v as ThemePreference)}
-              >
+              <Tabs value={theme} onValueChange={(v) => onChangeTheme(v as ThemePreference)}>
                 <TabsList className="h-9 w-full sm:w-fit">
                   <TabsTrigger value="system" className="px-2.5 sm:px-3.5 text-xs sm:text-sm">
                     <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
@@ -115,7 +106,10 @@ export function SettingsView({
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">
-                <FolderSync className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <FolderSync
+                  className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0"
+                  aria-hidden="true"
+                />
                 <CardTitle className="text-base">网盘同步与多端收听</CardTitle>
               </div>
               <CardDescription>
@@ -126,7 +120,8 @@ export function SettingsView({
               <p className="text-sm text-muted-foreground leading-relaxed">
                 可在「引擎与硬件 → 输出目录与密钥状态概览」中将成品输出目录（
                 <code className="font-mono text-xs text-foreground">outputDir</code>
-                ）直接指向本地网盘同步文件夹（如 iCloud 云盘、阿里云盘、百度网盘同步目录）。生成的 MP3 已内嵌封面图与 ID3 标题/作者标签，手机网盘或任意播放器都能直接美观收听。
+                ）直接指向本地网盘同步文件夹（如 iCloud 云盘、阿里云盘、百度网盘同步目录）。生成的
+                MP3 已内嵌封面图与 ID3 标题/作者标签，手机网盘或任意播放器都能直接美观收听。
               </p>
               <div>
                 <Button

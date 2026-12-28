@@ -1,8 +1,23 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, FolderCog, KeyRound, Loader2, Save, XCircle } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  FolderCog,
+  KeyRound,
+  Loader2,
+  Save,
+  XCircle,
+} from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { EngineSettings, PublicConfig } from '../../types';
@@ -118,19 +133,37 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
             <KeyRound className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
             <span className="text-muted-foreground">
               Gemini 免费：
-              <strong className={config?.hasGeminiFreeKey || config?.hasGeminiApiKey ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'}>
+              <strong
+                className={
+                  config?.hasGeminiFreeKey || config?.hasGeminiApiKey
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-foreground'
+                }
+              >
                 {config?.hasGeminiFreeKey || config?.hasGeminiApiKey ? '已配置' : '未配置'}
               </strong>
             </span>
             <span className="text-muted-foreground">
               Gemini 付费：
-              <strong className={config?.hasGeminiPaidKey ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'}>
+              <strong
+                className={
+                  config?.hasGeminiPaidKey
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-foreground'
+                }
+              >
                 {config?.hasGeminiPaidKey ? '已配置' : '未配置'}
               </strong>
             </span>
             <span className="text-muted-foreground">
               小米 MiMo：
-              <strong className={config?.hasMimoApiKey ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'}>
+              <strong
+                className={
+                  config?.hasMimoApiKey
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-foreground'
+                }
+              >
                 {config?.hasMimoApiKey ? '已配置' : '未配置'}
               </strong>
             </span>
@@ -144,10 +177,23 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
 
       <CardFooter className="justify-between gap-3">
         <span className="text-xs text-muted-foreground">
-          {config ? `服务监听：${config.host}:${config.port} · 缓存保留 ${config.cacheRetentionDays} 天` : '加载中...'}
+          {config
+            ? `服务监听：${config.host}:${config.port} · 缓存保留 ${config.cacheRetentionDays} 天`
+            : '加载中...'}
         </span>
-        <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => void handleSave()} disabled={saving}>
-          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8"
+          onClick={() => void handleSave()}
+          disabled={saving}
+        >
+          {saving ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Save className="h-3.5 w-3.5" />
+          )}
           保存输出目录
         </Button>
       </CardFooter>

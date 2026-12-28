@@ -14,7 +14,10 @@ export function mountKeysUsageRoutes(app: Hono): void {
     const body = await c.req.json().catch(() => null);
     const parsed = testKeySchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: '无效的密钥检测目标，仅支持 gemini-free / gemini-paid / mimo。' }, 400);
+      return c.json(
+        { error: '无效的密钥检测目标，仅支持 gemini-free / gemini-paid / mimo。' },
+        400
+      );
     }
     const result = await testApiKey(parsed.data.provider, parsed.data.apiKey);
     return c.json(result);

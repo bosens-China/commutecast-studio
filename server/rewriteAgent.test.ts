@@ -145,7 +145,11 @@ describe('Multi-Chapter Self-Healing Rewrite Agent', () => {
         bad.chapters[0].segments[0].text = '看屏幕左边，这是 **Markdown 加粗** 演示。';
         return { rawJson: JSON.stringify(bad), keyTier: 'free', failoverFromFree: false };
       }
-      assert.equal(turns.length, 3, 'repair turn should include initial user + model + repair user');
+      assert.equal(
+        turns.length,
+        3,
+        'repair turn should include initial user + model + repair user'
+      );
       assert.ok(turns[2].content.includes('audio_hygiene'));
       return {
         rawJson: JSON.stringify(makeHealthyDraft()),
@@ -156,7 +160,8 @@ describe('Multi-Chapter Self-Healing Rewrite Agent', () => {
 
     const result = await runRewriteAgent(
       {
-        transcript: 'ViteConf 2026 keynote transcript about Rolldown, Oxc, and Vite+ toolchain. '.repeat(20),
+        transcript:
+          'ViteConf 2026 keynote transcript about Rolldown, Oxc, and Vite+ toolchain. '.repeat(20),
         mode: 'auto',
         targetChapterMinutes: 10,
         ttsEngine: 'mimo',
@@ -183,7 +188,10 @@ describe('Multi-Chapter Self-Healing Rewrite Agent', () => {
 
     const result = await runRewriteAgent(
       {
-        transcript: 'Some long enough sample transcript text for testing max repair cap behavior. '.repeat(15),
+        transcript:
+          'Some long enough sample transcript text for testing max repair cap behavior. '.repeat(
+            15
+          ),
         mode: 'auto',
         targetChapterMinutes: 10,
         ttsEngine: 'mimo',
@@ -261,7 +269,8 @@ describe('Skill v2 Dynamic Voice Catalog, Frontmatter & On-Demand Single Voice D
   it('sends role: user (never system) for MiMo mimo-v2.5-tts-voicedesign requests', async () => {
     const prevFetch = globalThis.fetch;
     process.env.MIMO_API_KEY = 'sk-mimo-test-voicedesign';
-    let capturedBody: { model?: string; messages?: Array<{ role?: string; content?: string }> } = {};
+    let capturedBody: { model?: string; messages?: Array<{ role?: string; content?: string }> } =
+      {};
 
     globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
       capturedBody = JSON.parse(String(init?.body || '{}')) as typeof capturedBody;

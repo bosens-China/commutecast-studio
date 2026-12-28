@@ -45,7 +45,11 @@ class LocalRuntimeManager {
   };
   private readonly startingRoles = new Set<LocalRuntimeRole>();
 
-  private pushLog(role: LocalRuntimeRole, stream: LocalRuntimeLogEntry['stream'], line: string): void {
+  private pushLog(
+    role: LocalRuntimeRole,
+    stream: LocalRuntimeLogEntry['stream'],
+    line: string
+  ): void {
     const cleaned = stripVTControlCharacters(line).trimEnd();
     if (!cleaned) return;
     const entry: LocalRuntimeLogEntry = {

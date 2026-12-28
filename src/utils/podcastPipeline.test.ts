@@ -149,10 +149,7 @@ test('parseChapterPodcastScript parses canonical Markdown multi-chapter protocol
   assert.equal(ch1.timeRange, '00:00:00 - 00:42:15');
   assert.equal(ch1.title, '尤雨溪：Agent 时代的开发工具');
   assert.equal(ch1.format, '双人晨间对谈');
-  assert.deepEqual(ch1.outline, [
-    'Vite 周下载量已突破 1.5 亿',
-    'AI Agent 时代工具链速度至关重要',
-  ]);
+  assert.deepEqual(ch1.outline, ['Vite 周下载量已突破 1.5 亿', 'AI Agent 时代工具链速度至关重要']);
   assert.equal(ch1.roleHints.length, 2);
   assert.equal(ch1.segments.length, 2);
   assert.equal(ch1.segments[0].speaker, '主播');
@@ -319,7 +316,9 @@ I should keep the tone conversational and remove visual references.
   assert.equal(doc.chapters[0].segments[0].speaker, '主播');
   assert.equal(doc.chapters[0].segments[1].speaker, '搭档');
   assert.ok(
-    doc.chapters[0].segments.every((s) => s.speaker !== DEFAULT_VOICE_SPEAKER && !s.text.includes('let me think'))
+    doc.chapters[0].segments.every(
+      (s) => s.speaker !== DEFAULT_VOICE_SPEAKER && !s.text.includes('let me think')
+    )
   );
 });
 

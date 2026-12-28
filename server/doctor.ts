@@ -33,12 +33,14 @@ const INSTALL_COMMANDS: Record<
     macos: 'uv tool install --force "mlx-audio[server]"',
   },
   'local-asr': {
-    macos: 'uv tool install "mlx-audio[server]" && mlx_audio.server --host 127.0.0.1 --port 8000 --allowed-origins "*"',
+    macos:
+      'uv tool install "mlx-audio[server]" && mlx_audio.server --host 127.0.0.1 --port 8000 --allowed-origins "*"',
     windows: 'pip install -U funasr uvicorn fastapi && uvicorn local_asr_server:app --port 8000',
     linux: 'pip install -U funasr uvicorn fastapi && uvicorn local_asr_server:app --port 8000',
   },
   'local-tts': {
-    macos: 'uv tool install "mlx-audio[server]" && mlx_audio.server --host 127.0.0.1 --port 8001 --allowed-origins "*"',
+    macos:
+      'uv tool install "mlx-audio[server]" && mlx_audio.server --host 127.0.0.1 --port 8001 --allowed-origins "*"',
     windows: 'python -m fish_speech.webui --api --listen 127.0.0.1:8001',
     linux: 'python -m fish_speech.webui --api --listen 127.0.0.1:8001',
   },

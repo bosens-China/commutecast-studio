@@ -1,5 +1,13 @@
 import { useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, ClipboardPaste, Copy, Download, Upload } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ClipboardPaste,
+  Copy,
+  Download,
+  Upload,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -113,7 +121,8 @@ export function ExternalAiPanel({
           <div>
             <div className="text-sm font-medium">1. 复制完整 Skill + 原文发给外部 AI</div>
             <p className="text-xs text-muted-foreground">
-              现代大模型均支持 1M 上下文，含动态音色人设与 {sourceTranscript.length.toLocaleString()} 字原文
+              现代大模型均支持 1M 上下文，含动态音色人设与{' '}
+              {sourceTranscript.length.toLocaleString()} 字原文
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -156,7 +165,11 @@ export function ExternalAiPanel({
           className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
           onClick={() => setShowPromptPreview((v) => !v)}
         >
-          {showPromptPreview ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          {showPromptPreview ? (
+            <ChevronUp className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5" />
+          )}
           {showPromptPreview
             ? '收起提示词与原文预览'
             : `预览提示词与原文（共 ${assembledPrompt.length.toLocaleString()} 字）`}
@@ -200,7 +213,12 @@ export function ExternalAiPanel({
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               上传 .md
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => void handlePasteFromClipboard()}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handlePasteFromClipboard()}
+            >
               <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
               剪贴板
             </Button>
