@@ -1,0 +1,125 @@
+#!/bin/sh
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$repo_root"
+
+if [ -x "./node_modules/.bin/oxfmt" ]; then
+  OXFMT="./node_modules/.bin/oxfmt"
+elif command -v oxfmt >/dev/null 2>&1; then
+  OXFMT="oxfmt"
+else
+  echo "pre-commit: oxfmt not found; run 'pnpm install' first." >&2
+  exit 1
+fi
+
+if [ -x "./node_modules/.bin/oxlint" ]; then
+  OXLINT="./node_modules/.bin/oxlint"
+elif command -v oxlint >/dev/null 2>&1; then
+  OXLINT="oxlint"
+else
+  echo "pre-commit: oxlint not found; run 'pnpm install' first." >&2
+  exit 1
+fi
+
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/commutecast-precommit.XXXXXX")
+trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+
+tmp_staged="$tmp_dir/staged.list"
+tmp_orig="$tmp_dir/orig"
+tmp_fmt="$tmp_dir/fmt"
+
+git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR > "$tmp_staged"
+
+if [ ! -s "$tmp_staged" ]; then
+  exit 0
+fi
+
+is_excluded() {
+  case "$1" in
+    .agents/*|*/.agents/*) return 0 ;;
+    CHANGELOG.md|*/CHANGELOG.md) return 0 ;;
+    dist/*|node_modules/*|.playwright-cli/*) return 0 ;;
+    pnpm-lock.yaml|package-lock.json|yarn.lock|bun.lock|bun.lockb|*.lock) return 0 ;;
+    *.json) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_formattable() {
+  case "$1" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.mts|*.cts|*.css|*.scss|*.less|*.html|*.md|*.mdx|*.yml|*.yaml) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_lintable() {
+  case "$1" in
+    *.ts|*.tsx) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+failed=0
+
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
+  [ ! -L "$file" ] || continue
+  if is_excluded "$file"; then
+    continue
+  fi
+  if [ ! -f "$file" ] && ! git cat-file -e ":$file" 2>/dev/null; then
+    continue
+  fi
+
+  is_full_staged=0
+  if [ -f "$file" ] && git diff --quiet -- "$file"; then
+    is_full_staged=1
+  fi
+
+  if is_formattable "$file"; then
+    if [ "$is_full_staged" -eq 1 ]; then
+      # Fully staged: format in place and re-stage only this file if it changed.
+      if ! "$OXFMT" --no-error-on-unmatched-pattern --write "$file"; then
+        echo "pre-commit: oxfmt failed on $file" >&2
+        failed=1
+        continue
+      fi
+      if ! git diff --quiet -- "$file"; then
+        git add -- "$file"
+      fi
+    else
+      # Partially staged (or deleted in worktree): check staged blob without mutating worktree/index.
+      git show ":$file" > "$tmp_orig"
+      if ! "$OXFMT" --stdin-filepath="$file" < "$tmp_orig" > "$tmp_fmt"; then
+        echo "pre-commit: oxfmt failed on staged content of $file" >&2
+        failed=1
+      elif ! cmp -s "$tmp_orig" "$tmp_fmt"; then
+        echo "pre-commit: partially staged file needs formatting: $file" >&2
+        echo "  Format and stage the full file (or format the staged content) before committing." >&2
+        failed=1
+      fi
+    fi
+  fi
+
+  if is_lintable "$file"; then
+    if [ "$is_full_staged" -eq 1 ]; then
+      if ! "$OXLINT" "$file"; then
+        failed=1
+      fi
+    else
+      case "$file" in
+        *.tsx) tmp_lint="$tmp_dir/staged.tsx" ;;
+        *) tmp_lint="$tmp_dir/staged.ts" ;;
+      esac
+      git show ":$file" > "$tmp_lint"
+      if ! "$OXLINT" "$tmp_lint"; then
+        echo "pre-commit: oxlint failed on staged content of $file" >&2
+        failed=1
+      fi
+      rm -f "$tmp_lint"
+    fi
+  fi
+done < "$tmp_staged"
+
+exit "$failed"

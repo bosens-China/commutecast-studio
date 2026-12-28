@@ -19,7 +19,8 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "knip": "knip",
-    "test": "tsx --test src/utils/*.test.ts server/*.test.ts"
+    "test": "tsx --test src/utils/*.test.ts server/*.test.ts",
+    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config --local core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
