@@ -7,12 +7,60 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { probeAudioDuration } from './audioMedia.ts';
 import { ensureAppDirs, getVoicesRootDir } from './config.ts';
+import { getDb } from './db/database.ts';
 import type { VoiceProfile, VoiceSource } from './types.ts';
 
 const VALID_VOICE_ID = /^[a-zA-Z0-9_-]{4,64}$/;
 
-function getVoicesIndexPath(): string {
-  return path.join(getVoicesRootDir(), 'voices.json');
+interface VoiceRow {
+  id: string;
+  name: string;
+  reference_text: string;
+  persona: string;
+  source: VoiceSource;
+  file_name: string;
+  mime_type: string;
+  byte_size: number;
+  duration_sec: number | null;
+  created_at: number;
+}
+
+function mapVoiceRow(row: VoiceRow): VoiceProfile {
+  return {
+    id: row.id,
+    name: row.name,
+    referenceText: row.reference_text,
+    persona: row.persona,
+    source: row.source,
+    fileName: row.file_name,
+    mimeType: row.mime_type,
+    byteSize: Number(row.byte_size),
+    ...(row.duration_sec !== null && row.duration_sec !== undefined
+      ? { durationSec: Number(row.duration_sec) }
+      : {}),
+    createdAt: Number(row.created_at),
+  };
+}
+
+function insertVoiceProfile(profile: VoiceProfile): void {
+  const db = getDb();
+  db.prepare(`
+    INSERT OR REPLACE INTO voices (
+      id, name, reference_text, persona, source, file_name, mime_type,
+      byte_size, duration_sec, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    profile.id,
+    profile.name,
+    profile.referenceText,
+    profile.persona,
+    profile.source,
+    profile.fileName,
+    profile.mimeType,
+    profile.byteSize,
+    profile.durationSec ?? null,
+    profile.createdAt
+  );
 }
 
 function extFromMime(mimeType: string, originalName?: string): string {
@@ -37,24 +85,20 @@ function mimeFromExt(fileName: string): string {
 }
 
 export async function listCustomVoices(): Promise<VoiceProfile[]> {
-  try {
-    const raw = await fs.readFile(getVoicesIndexPath(), 'utf8');
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as VoiceProfile[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-async function saveVoiceIndex(voices: VoiceProfile[]): Promise<void> {
-  await ensureAppDirs();
-  await fs.writeFile(getVoicesIndexPath(), JSON.stringify(voices, null, 2), 'utf8');
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT * FROM voices ORDER BY created_at DESC')
+    .all() as unknown as VoiceRow[];
+  return rows.map(mapVoiceRow);
 }
 
 export async function getVoiceById(id: string): Promise<VoiceProfile | null> {
   if (!VALID_VOICE_ID.test(id)) return null;
-  const voices = await listCustomVoices();
-  return voices.find((v) => v.id === id) ?? null;
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM voices WHERE id = ?').get(id) as unknown as
+    | VoiceRow
+    | undefined;
+  return row ? mapVoiceRow(row) : null;
 }
 
 export function getVoiceClipPath(voice: VoiceProfile): string {
@@ -120,8 +164,7 @@ export async function createVoiceProfile(params: {
     createdAt: Date.now(),
   };
 
-  const existing = await listCustomVoices();
-  await saveVoiceIndex([profile, ...existing]);
+  insertVoiceProfile(profile);
   return profile;
 }
 
@@ -153,18 +196,17 @@ export async function saveGeneratedVoiceClip(params: {
     createdAt: Date.now(),
   };
 
-  const existing = await listCustomVoices();
-  await saveVoiceIndex([profile, ...existing]);
+  insertVoiceProfile(profile);
   return profile;
 }
 
 export async function deleteVoiceProfile(id: string): Promise<boolean> {
   if (!VALID_VOICE_ID.test(id)) return false;
-  const existing = await listCustomVoices();
-  const target = existing.find((v) => v.id === id);
+  const target = await getVoiceById(id);
   if (!target) return false;
 
   await fs.rm(getVoiceClipPath(target), { force: true }).catch(() => undefined);
-  await saveVoiceIndex(existing.filter((v) => v.id !== id));
-  return true;
+  const db = getDb();
+  const res = db.prepare('DELETE FROM voices WHERE id = ?').run(id);
+  return Number(res.changes) > 0;
 }

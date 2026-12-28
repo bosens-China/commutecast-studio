@@ -1,4 +1,4 @@
-import type { ChapterTargetMinutes, PodcastMode, TtsEngine } from './types.ts';
+import type { ChapterTargetMinutes, GeminiRewriteModel, PodcastMode, TtsEngine } from './types.ts';
 
 export interface TranscriptLine {
   startSec: number;
@@ -132,6 +132,9 @@ export interface EpisodeRecord {
   branchLabel?: string;
   parentEpisodeId?: string;
   sourceJobId?: string;
+  projectId?: string;
+  chapterId?: string;
+  chapterIndex?: number;
   speakerBindings?: SpeakerBinding[];
   sourceUrl: string;
   sourceAuthor: string;
@@ -149,7 +152,7 @@ export interface EpisodeRecord {
   audioUrl: string;
 }
 
-type QueueTaskKind = 'youtube' | 'audio' | 'text' | 'branch';
+type QueueTaskKind = 'youtube' | 'audio' | 'text' | 'branch' | 'chapter';
 export type QueuePriority = 'high' | 'normal' | 'low';
 type QueueTaskStatus = 'queued' | 'running' | 'completed' | 'failed';
 type QueueTaskStage =
@@ -168,6 +171,17 @@ interface QueueBranchPayload {
   sourceUrl?: string;
 }
 
+interface QueueChapterPayload {
+  projectId: string;
+  chapterId: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  startSec: number;
+  endSec: number;
+  model?: GeminiRewriteModel;
+  enableSearch?: boolean;
+}
+
 export interface QueueTask {
   id: string;
   kind?: QueueTaskKind;
@@ -180,10 +194,12 @@ export interface QueueTask {
   groupId?: string;
   branchLabel?: string;
   parentEpisodeId?: string;
+  projectId?: string;
   rawInputText?: string;
   skipRewrite?: boolean;
   targetChapterMinutes?: ChapterTargetMinutes;
   branchPayload?: QueueBranchPayload;
+  chapterPayload?: QueueChapterPayload;
   author?: string;
   videoDescription?: string;
   priority: QueuePriority;

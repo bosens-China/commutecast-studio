@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getJobsRootDir } from './appPaths.ts';
+import { getProtectedJobIds } from './db/projectsRepo.ts';
 import type { JobManifest, TranscriptLine, TranscriptWindow } from './types.ts';
 
 export function isValidJobId(jobId: string): boolean {
@@ -113,8 +114,11 @@ export async function cleanupJobCache(olderThanDays = 7): Promise<{
     return { removedJobs: 0, removedFiles: 0, freedBytes: 0 };
   }
 
+  const protectedJobIds = getProtectedJobIds();
+
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
+    if (protectedJobIds.has(entry.name)) continue;
     const jobDir = path.join(jobsRoot, entry.name);
     const stat = await fs.stat(jobDir).catch(() => null);
     if (!stat) continue;

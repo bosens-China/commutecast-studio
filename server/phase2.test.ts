@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { createApp } from './app.ts';
 import { stitchEpisodeAudio } from './audioStitcher.ts';
 import { saveConfig } from './config.ts';
+import { closeDb, getDb } from './db/database.ts';
 import { parseConciseCliVersion, runDoctor } from './doctor.ts';
 import { appendEpisodeRecord, deleteEpisodeRecord, listEpisodes } from './episodes.ts';
 import { batchQueue, pickNextQueuedTask } from './queue.ts';
@@ -51,6 +52,8 @@ before(async () => {
 });
 
 after(async () => {
+  closeDb(tempHome);
+  batchQueue.resetLoadedCache();
   if (originalHome === undefined) delete process.env.COMMUTECAST_HOME;
   else process.env.COMMUTECAST_HOME = originalHome;
 
@@ -262,16 +265,16 @@ describe('Phase 2: Persistent Backend Batch Queue', () => {
     const next = pickNextQueuedTask(patchedState.tasks);
     assert.equal(next?.id, secondId);
 
-    // Verify queue.json was persisted on disk and recovers interrupted running tasks on reload
-    const queuePath = path.join(tempHome, 'queue.json');
-    const queueRaw = await fs.readFile(queuePath, 'utf8');
-    const savedTasks = JSON.parse(queueRaw) as QueueTask[];
-    assert.equal(savedTasks.length, 2);
-    assert.equal(savedTasks.find((t) => t.id === secondId)?.priority, 'high');
+    // Verify queue_tasks was persisted in SQLite and recovers interrupted running tasks on reload
+    const db = getDb();
+    const savedRows = db
+      .prepare('SELECT id, priority, status FROM queue_tasks ORDER BY sort_order ASC')
+      .all() as unknown as Array<{ id: string; priority: string; status: string }>;
+    assert.equal(savedRows.length, 2);
+    assert.equal(savedRows.find((t) => t.id === secondId)?.priority, 'high');
 
     // Simulate interrupted running task persisted before restart
-    savedTasks[0].status = 'running';
-    await fs.writeFile(queuePath, JSON.stringify(savedTasks, null, 2), 'utf8');
+    db.prepare("UPDATE queue_tasks SET status = 'running' WHERE id = ?").run(savedRows[0].id);
     batchQueue.resetLoadedCache();
     const reloaded = await batchQueue.getState();
     assert.equal(reloaded.tasks.length, 2);
