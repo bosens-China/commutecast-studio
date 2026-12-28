@@ -26,7 +26,7 @@ import { createLocalProxyRoutes } from './routes/localProxy.ts';
 import { mountKeysUsageRoutes } from './routes/keysUsageRoutes.ts';
 import { mountP0P1Routes } from './routes/p0p1Routes.ts';
 import { mountPhase2Routes } from './routes/phase2Routes.ts';
-import { buildSkillExportMarkdown } from './skillExport.ts';
+import { buildSkillExportMarkdown, buildSkillTemplateMarkdown } from './skillExport.ts';
 import { DownloadStalledError } from './stallWatchdog.ts';
 import { synthesizeCloudTts } from './tts.ts';
 import type { ChapterTargetMinutes, CookiesBrowser, PodcastMode, TtsEngine } from './types.ts';
@@ -319,6 +319,30 @@ export function createApp(runtimeInfo?: { host?: string; port?: number; version?
     }
 
     return new Response(markdown, { status: 200, headers });
+  });
+
+  app.get('/api/skill/template', async (c) => {
+    const config = await loadConfig();
+    const rawEngine = (c.req.query('ttsEngine') || '').trim();
+    const ttsEngine: TtsEngine =
+      rawEngine === 'mimo' || rawEngine === 'local' || rawEngine === 'gemini'
+        ? rawEngine
+        : config.ttsEngine;
+    const modeRaw = (c.req.query('mode') || 'auto').trim();
+    const mode: PodcastMode = MODE_ENUM.safeParse(modeRaw).success
+      ? (modeRaw as PodcastMode)
+      : 'auto';
+    const targetMinRaw = parseFiniteInt(c.req.query('targetChapterMinutes'));
+    const targetChapterMinutes: ChapterTargetMinutes =
+      targetMinRaw === 10 || targetMinRaw === 20 || targetMinRaw === 30
+        ? targetMinRaw
+        : config.defaultChapterTargetMinutes;
+    const template = await buildSkillTemplateMarkdown({
+      ttsEngine,
+      mode,
+      targetChapterMinutes,
+    });
+    return c.json(template);
   });
 
   app.post('/api/script/optimize', async (c) => {

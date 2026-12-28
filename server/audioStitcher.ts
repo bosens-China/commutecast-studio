@@ -13,12 +13,21 @@ export interface StitchSegmentInput {
   pauseAfterMs?: number;
 }
 
+interface StitchEpisodeMetadata {
+  title?: string;
+  artist?: string;
+  album?: string;
+  comment?: string;
+  coverPath?: string;
+}
+
 export interface StitchEpisodeOptions {
   segments: StitchSegmentInput[];
   outputPath: string;
   speakerChangePauseMs?: number;
   sameSpeakerPauseMs?: number;
   tempDir?: string;
+  metadata?: StitchEpisodeMetadata;
 }
 
 export interface StitchEpisodeResult {
@@ -30,6 +39,46 @@ export interface StitchEpisodeResult {
 
 const LOUDNORM_FILTER = 'loudnorm=I=-16:TP=-1.5:LRA=11';
 
+async function isReadableFile(filePath?: string): Promise<boolean> {
+  if (!filePath) return false;
+  try {
+    const st = await fs.stat(filePath);
+    return st.isFile() && st.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+function appendMp3MetadataArgs(
+  args: string[],
+  metadata: StitchEpisodeMetadata | undefined,
+  coverInputIndex: number | null
+): void {
+  args.push('-id3v2_version', '3');
+  if (metadata?.title?.trim()) args.push('-metadata', `title=${metadata.title.trim()}`);
+  if (metadata?.artist?.trim()) args.push('-metadata', `artist=${metadata.artist.trim()}`);
+  args.push('-metadata', `album=${metadata?.album?.trim() || '晨途播客工坊'}`);
+  if (metadata?.comment?.trim()) args.push('-metadata', `comment=${metadata.comment.trim()}`);
+
+  if (coverInputIndex !== null && metadata?.coverPath) {
+    const ext = path.extname(metadata.coverPath).toLowerCase();
+    // ID3v2.3 APIC supports MJPEG/PNG directly; transcode WebP to MJPEG for universal player compatibility
+    const videoCodec = ext === '.webp' ? 'mjpeg' : 'copy';
+    args.push(
+      '-map',
+      `${coverInputIndex}:v`,
+      '-c:v',
+      videoCodec,
+      '-disposition:v:0',
+      'attached_pic',
+      '-metadata:s:v',
+      'title=Album cover',
+      '-metadata:s:v',
+      'comment=Cover (front)'
+    );
+  }
+}
+
 async function runBatchStitch(
   segments: StitchSegmentInput[],
   outputPath: string,
@@ -38,18 +87,33 @@ async function runBatchStitch(
     sameSpeakerPauseMs: number;
     applyLoudnorm: boolean;
     format: 'mp3' | 'wav';
+    metadata?: StitchEpisodeMetadata;
+    includeCover?: boolean;
   }
 ): Promise<void> {
   const args: string[] = ['-y'];
+  const attachCover =
+    options.format === 'mp3' &&
+    Boolean(options.includeCover) &&
+    (await isReadableFile(options.metadata?.coverPath));
 
   if (segments.length === 1) {
     args.push('-i', segments[0].filePath);
+    if (attachCover && options.metadata?.coverPath) {
+      args.push('-i', options.metadata.coverPath);
+    }
     const filters = ['aresample=24000,aformat=sample_fmts=fltp:channel_layouts=mono'];
     if (options.applyLoudnorm) filters.push(LOUDNORM_FILTER);
+    if (attachCover) {
+      args.push('-map', '0:a');
+    }
     args.push('-af', filters.join(','));
   } else {
     for (const seg of segments) {
       args.push('-i', seg.filePath);
+    }
+    if (attachCover && options.metadata?.coverPath) {
+      args.push('-i', options.metadata.coverPath);
     }
 
     const filterParts: string[] = [];
@@ -88,7 +152,9 @@ async function runBatchStitch(
   }
 
   if (options.format === 'mp3') {
-    args.push('-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '24000', '-ac', '1', outputPath);
+    args.push('-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '24000', '-ac', '1');
+    appendMp3MetadataArgs(args, options.metadata, attachCover ? segments.length : null);
+    args.push(outputPath);
   } else {
     args.push('-c:a', 'pcm_s16le', '-ar', '24000', '-ac', '1', outputPath);
   }
@@ -98,6 +164,44 @@ async function runBatchStitch(
     maxBuffer: 20 * 1024 * 1024,
     env: getEnhancedEnv(),
   });
+}
+
+async function runFinalMp3StitchWithCoverFallback(
+  segments: StitchSegmentInput[],
+  outputPath: string,
+  options: {
+    speakerChangePauseMs: number;
+    sameSpeakerPauseMs: number;
+    metadata?: StitchEpisodeMetadata;
+  }
+): Promise<void> {
+  const hasCover = await isReadableFile(options.metadata?.coverPath);
+  if (!hasCover) {
+    await runBatchStitch(segments, outputPath, {
+      ...options,
+      applyLoudnorm: true,
+      format: 'mp3',
+      includeCover: false,
+    });
+    return;
+  }
+
+  try {
+    await runBatchStitch(segments, outputPath, {
+      ...options,
+      applyLoudnorm: true,
+      format: 'mp3',
+      includeCover: true,
+    });
+  } catch {
+    // Graceful fallback: malformed/corrupt cover image should never abort MP3 synthesis
+    await runBatchStitch(segments, outputPath, {
+      ...options,
+      applyLoudnorm: true,
+      format: 'mp3',
+      includeCover: false,
+    });
+  }
 }
 
 /**
@@ -118,11 +222,10 @@ export async function stitchEpisodeAudio(
 
   const MAX_FILTER_INPUTS = 30;
   if (options.segments.length <= MAX_FILTER_INPUTS) {
-    await runBatchStitch(options.segments, options.outputPath, {
+    await runFinalMp3StitchWithCoverFallback(options.segments, options.outputPath, {
       speakerChangePauseMs,
       sameSpeakerPauseMs,
-      applyLoudnorm: true,
-      format: 'mp3',
+      metadata: options.metadata,
     });
   } else {
     // Stage-batch intermediate WAVs so large episodes never exceed CLI arg limits
@@ -144,11 +247,10 @@ export async function stitchEpisodeAudio(
     }
 
     try {
-      await runBatchStitch(intermediates, options.outputPath, {
+      await runFinalMp3StitchWithCoverFallback(intermediates, options.outputPath, {
         speakerChangePauseMs,
         sameSpeakerPauseMs,
-        applyLoudnorm: true,
-        format: 'mp3',
+        metadata: options.metadata,
       });
     } finally {
       await Promise.all(

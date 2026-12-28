@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { ensureJobDir, writeJobArtifacts } from './config.ts';
+import { cacheCoverFromUrl } from './covers.ts';
+import { maybeTranslateTitleToChinese } from './titleTranslate.ts';
 import type {
   CaptionTrackInfo,
   CookiesBrowser,
@@ -119,6 +121,20 @@ export async function extractYouTubeTranscript(
     thumbnailUrl: oembed.thumbnailUrl,
     description: mergedDetails.description,
   };
+
+  const [cachedCover, translatedTitle] = await Promise.all([
+    meta.thumbnailUrl ? cacheCoverFromUrl(meta.thumbnailUrl, videoId) : Promise.resolve(null),
+    meta.title
+      ? maybeTranslateTitleToChinese(meta.title, { jobId })
+      : Promise.resolve<{ title: string; originalTitle?: string }>({ title: meta.title }),
+  ]);
+  if (cachedCover?.coverPath) {
+    meta.coverPath = cachedCover.coverPath;
+  }
+  if (translatedTitle.originalTitle && translatedTitle.title) {
+    meta.title = translatedTitle.title;
+    meta.originalTitle = translatedTitle.originalTitle;
+  }
 
   const safeTracks = mergedDetails.tracks.filter(
     (t) => typeof t.baseUrl === 'string' && isSafeCaptionUrl(t.baseUrl)

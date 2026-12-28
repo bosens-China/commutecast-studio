@@ -55,7 +55,13 @@ export function getVoicesRootDir(): string {
   return path.join(getCommuteCastHome(), 'voices');
 }
 
+export function getCoversRootDir(): string {
+  return path.join(getCommuteCastHome(), 'covers');
+}
+
 export function getDefaultOutputDir(platform: NodeJS.Platform = process.platform): string {
+  const override = process.env.COMMUTECAST_OUTPUT_DIR?.trim();
+  if (override) return path.resolve(override);
   const home = os.homedir();
   if (platform === 'win32') {
     const userProfile = process.env.USERPROFILE || home;
@@ -101,6 +107,7 @@ export async function ensureAppDirs(outputDir?: string): Promise<void> {
   await fs.mkdir(getCommuteCastHome(), { recursive: true });
   await fs.mkdir(getJobsRootDir(), { recursive: true });
   await fs.mkdir(getVoicesRootDir(), { recursive: true });
+  await fs.mkdir(getCoversRootDir(), { recursive: true });
   const targetOutput = outputDir || getDefaultOutputDir();
   try {
     await fs.mkdir(targetOutput, { recursive: true });

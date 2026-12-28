@@ -1,29 +1,35 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { probeAudioDuration } from './audioMedia.ts';
 import { stitchEpisodeAudio, type StitchSegmentInput } from './audioStitcher.ts';
 import { ensureAppDirs, ensureJobDir, loadConfig } from './config.ts';
-import { appendEpisodeRecord } from './episodes.ts';
+import { cacheCoverFromUrl, resolveSafeCoverPath } from './covers.ts';
+import {
+  appendEpisodeRecord,
+  applySegmentTimestamps,
+  buildDefaultBranchLabel,
+  type ClipTimingEntry,
+} from './episodes.ts';
 import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES, synthesizeWithMimo } from './mimoTts.ts';
 import { resolveSegmentPacing } from './pacing.ts';
-import {
-  batchSegmentsForGemini,
-  synthesizeCloudTts,
-  synthesizeSegmentViaLocalProxy,
-} from './tts.ts';
-import type {
-  EpisodeRecord,
-  ScriptSegment,
-  SpeakerBinding,
-  TtsEngine,
-} from './types.ts';
+import { batchSegmentsForGemini, synthesizeCloudTts, synthesizeSegmentViaLocalProxy } from './tts.ts';
+import type { ChapterTargetMinutes, EpisodeRecord, ScriptSegment, SpeakerBinding, TtsEngine } from './types.ts';
 import { estimateTextTokens, recordUsage } from './usage.ts';
 import { detectLocalTtsCapabilities } from './voiceCapabilities.ts';
-import { readVoiceClipBase64 } from './voices.ts';
+import { listCustomVoices, readVoiceClipBase64 } from './voices.ts';
 import { wsHub } from './ws.ts';
 
 export interface SynthesizeEpisodeInput {
   title: string;
+  originalTitle?: string;
+  coverPath?: string;
+  coverUrl?: string;
+  groupId?: string;
+  branchLabel?: string;
+  parentEpisodeId?: string;
+  sourceJobId?: string;
+  targetChapterMinutes?: ChapterTargetMinutes;
   sourceUrl?: string;
   sourceAuthor?: string;
   outline?: string[];
@@ -94,6 +100,9 @@ export async function synthesizeEpisode(
   const bindingsMap = new Map<string, SpeakerBinding>(
     (input.speakerBindings ?? []).map((b) => [b.speaker, b])
   );
+  const resolvedSpeakerBindings: SpeakerBinding[] = uniqueSpeakers.map((spk, idx) =>
+    resolveBindingForSpeaker(spk, idx, engine, bindingsMap)
+  );
 
   // Local 3-level fallback guard for multi-speaker scripts
   if (engine === 'local' && uniqueSpeakers.length > 1) {
@@ -120,6 +129,7 @@ export async function synthesizeEpisode(
   await fs.mkdir(segDir, { recursive: true });
 
   const stitchInputs: StitchSegmentInput[] = [];
+  const clipTimings: ClipTimingEntry[] = [];
   const voiceClipCache = new Map<
     string,
     { base64: string; mimeType: string; referenceText: string }
@@ -129,14 +139,8 @@ export async function synthesizeEpisode(
     const cached = voiceClipCache.get(voiceId);
     if (cached) return cached;
     const loaded = await readVoiceClipBase64(voiceId);
-    if (!loaded) {
-      throw new Error(`音色库中未找到绑定的音色 ID：${voiceId}`);
-    }
-    const entry = {
-      base64: loaded.base64,
-      mimeType: loaded.mimeType,
-      referenceText: loaded.voice.referenceText,
-    };
+    if (!loaded) throw new Error(`音色库中未找到绑定的音色 ID：${voiceId}`);
+    const entry = { base64: loaded.base64, mimeType: loaded.mimeType, referenceText: loaded.voice.referenceText };
     voiceClipCache.set(voiceId, entry);
     return entry;
   };
@@ -155,6 +159,7 @@ export async function synthesizeEpisode(
       };
     });
 
+    let segOffset = 0;
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i];
       wsHub.emitProgress(jobId, {
@@ -164,18 +169,20 @@ export async function synthesizeEpisode(
         totalChunks: batches.length,
         message: `正在用 Gemini TTS 合成第 ${i + 1}/${batches.length} 批（约 ${batch.reduce((a, b) => a + b.text.length, 0)} 字）...`,
       });
-      const res = await synthesizeCloudTts({
-        segments: batch,
-        speakerVoices,
-        jobId,
-      });
+      const res = await synthesizeCloudTts({ segments: batch, speakerVoices, jobId });
       const ext = res.mimeType.includes('mp3') || res.mimeType.includes('mpeg') ? '.mp3' : '.wav';
       const segPath = path.join(segDir, `batch-${String(i).padStart(3, '0')}${ext}`);
       await fs.writeFile(segPath, Buffer.from(res.audioBase64, 'base64'));
-      stitchInputs.push({
-        filePath: segPath,
-        speaker: batch[batch.length - 1].speaker,
-      });
+      const lastSpk = batch[batch.length - 1].speaker;
+      const nextBatchFirstSpk = batches[i + 1]?.[0]?.speaker;
+      const pauseAfterMs =
+        i < batches.length - 1 ? (nextBatchFirstSpk && nextBatchFirstSpk !== lastSpk ? 300 : 140) : 0;
+      const batchDur = await probeAudioDuration(segPath).catch(() =>
+        Math.max(1, batch.reduce((a, b) => a + b.text.length, 0) / 4.5)
+      );
+      clipTimings.push({ segmentIndices: batch.map((_, k) => segOffset + k), durationSec: batchDur, pauseAfterMs });
+      segOffset += batch.length;
+      stitchInputs.push({ filePath: segPath, speaker: lastSpk });
     }
   } else if (engine === 'mimo') {
     engineLabel = `小米 MiMo-V2.5 (${config.mimoModel})`;
@@ -223,6 +230,8 @@ export async function synthesizeEpisode(
       await fs.writeFile(segPath, audioBytes);
       const nextSeg = cleanSegments[i + 1];
       const pacing = resolveSegmentPacing(seg.style, Boolean(nextSeg && nextSeg.speaker !== seg.speaker));
+      const clipDur = await probeAudioDuration(segPath).catch(() => Math.max(1, seg.text.length / 4.5));
+      clipTimings.push({ segmentIndices: [i], durationSec: clipDur, pauseAfterMs: i < cleanSegments.length - 1 ? pacing.pauseAfterMs : 0 });
       stitchInputs.push({ filePath: segPath, speaker: seg.speaker, pauseAfterMs: pacing.pauseAfterMs });
     }
   } else {
@@ -268,6 +277,8 @@ export async function synthesizeEpisode(
 
       const segPath = path.join(segDir, `seg-${String(i).padStart(3, '0')}${res.ext}`);
       await fs.writeFile(segPath, res.audioBytes);
+      const clipDur = await probeAudioDuration(segPath).catch(() => Math.max(1, seg.text.length / 4.5));
+      clipTimings.push({ segmentIndices: [i], durationSec: clipDur, pauseAfterMs: i < cleanSegments.length - 1 ? pacing.pauseAfterMs : 0 });
       stitchInputs.push({ filePath: segPath, speaker: seg.speaker, pauseAfterMs: pacing.pauseAfterMs });
     }
   }
@@ -280,7 +291,15 @@ export async function synthesizeEpisode(
 
   await ensureAppDirs(config.outputDir);
   const episodeId = `ep-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
-  const fileName = `${sanitizeFileSlug(input.title)}-${episodeId}.mp3`;
+  const episodeTitle = input.title.trim() || '晨途播客';
+  const episodeAuthor = input.sourceAuthor?.trim() || 'CommuteCast Studio';
+  let resolvedCoverPath = resolveSafeCoverPath(input.coverPath);
+  if (!resolvedCoverPath && input.coverUrl && /^https:\/\//i.test(input.coverUrl.trim())) {
+    const cached = await cacheCoverFromUrl(input.coverUrl.trim(), episodeId);
+    if (cached) resolvedCoverPath = cached.coverPath;
+  }
+
+  const fileName = `${sanitizeFileSlug(episodeTitle)}-${episodeId}.mp3`;
   const outputPath = path.join(config.outputDir, fileName);
 
   const stitched = await stitchEpisodeAudio({
@@ -289,20 +308,44 @@ export async function synthesizeEpisode(
     speakerChangePauseMs: 300,
     sameSpeakerPauseMs: 140,
     tempDir: segDir,
+    metadata: {
+      title: episodeTitle,
+      artist: episodeAuthor,
+      album: '晨途播客工坊',
+      comment: input.originalTitle?.trim() ? `Original: ${input.originalTitle.trim()}` : undefined,
+      coverPath: resolvedCoverPath,
+    },
   });
+
+  const timedSegments = applySegmentTimestamps(cleanSegments, clipTimings, stitched.durationSec);
+  const customVoices = resolvedSpeakerBindings.some((b) => b.source === 'voice-library')
+    ? await listCustomVoices()
+    : [];
+  const branchLabel =
+    input.branchLabel?.trim() ||
+    buildDefaultBranchLabel(engine, resolvedSpeakerBindings, customVoices);
 
   const episode: EpisodeRecord = {
     id: episodeId,
-    title: input.title.trim() || '晨途通勤播客',
+    title: episodeTitle,
+    ...(input.originalTitle?.trim() ? { originalTitle: input.originalTitle.trim() } : {}),
+    ...(resolvedCoverPath
+      ? { coverPath: resolvedCoverPath, coverUrl: `/api/episodes/${episodeId}/cover` }
+      : {}),
+    groupId: input.groupId?.trim() || episodeId,
+    branchLabel,
+    ...(input.parentEpisodeId?.trim() ? { parentEpisodeId: input.parentEpisodeId.trim() } : {}),
+    ...(input.sourceJobId?.trim() ? { sourceJobId: input.sourceJobId.trim() } : {}),
+    speakerBindings: resolvedSpeakerBindings,
     sourceUrl: input.sourceUrl?.trim() || '',
-    sourceAuthor: input.sourceAuthor?.trim() || 'CommuteCast Studio',
+    sourceAuthor: episodeAuthor,
     createdAt: Date.now(),
     durationSec: stitched.durationSec,
     engineLabel,
     ttsEngine: engine,
     speakers: uniqueSpeakers,
     outline: (input.outline ?? []).filter((item) => item.trim().length > 0),
-    segments: cleanSegments,
+    segments: timedSegments,
     fileName,
     filePath: stitched.filePath,
     audioMimeType: stitched.mimeType,

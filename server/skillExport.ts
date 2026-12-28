@@ -113,7 +113,7 @@ export async function loadCanonicalSkillMarkdown(): Promise<string> {
     return [
       '# CommuteCast Studio 播客改写协作 Skill 与脚本协议（v2）',
       '',
-      '请将素材改写为纯听觉友好的中文通勤播客脚本，顶部输出 `---` YAML Frontmatter（`protocol: commutecast-v2`、`title`、`mode`、`mode_reason`、`engine_hint`、`target_minutes`、`cast[]`），正文按 `## 章节 XX` 与 `〔角色名〕（语气指导）台词正文` 输出。',
+      '请将素材改写为适合开车通勤、做家务、散步、睡前等不看屏幕也能听懂的中文播客脚本，顶部输出 `---` YAML Frontmatter（`protocol: commutecast-v2`、`title`、`mode`、`mode_reason`、`engine_hint`、`target_minutes`、`cast[]`），正文按 `## 章节 XX` 与 `〔角色名〕（语气指导）台词正文` 输出。',
     ].join('\n');
   }
 }
@@ -131,12 +131,73 @@ export interface ExportSkillOptions {
   customNote?: string;
 }
 
+export interface SkillTemplateResult {
+  markdown: string;
+  engine: TtsEngine;
+  allowCustomVoiceProposal: boolean;
+  voices: Array<{ id: string; label: string; kind: 'preset' | 'library'; tone?: string }>;
+}
+
 const MODE_LABELS: Record<PodcastMode, string> = {
   auto: 'AI 内容驱动判断（单人素材默认单人精讲 solo，信息密集/适合碰撞时可升级双人对谈 dual 并写明 mode_reason；严禁将单人演讲编造为多人圆桌 multi！）',
   solo: '单人电台精讲（严格 1 角色：主播）',
-  dual: '双人晨间对谈（严格 2 角色：主播 + 搭档）',
+  dual: '双人深度对谈（严格 2 角色：主播 + 搭档）',
   multi: '多人圆桌访谈（2–4 角色：主持人 + 嘉宾）',
 };
+
+const TECH_LISTENING_GUIDANCE =
+  '- **硬核技术视频听觉增强**：代码演示讲「输入→转换→解决的痛点」；架构图按「数据从入口到出口」顺次口播；性能图表转为「快了多少倍 + 体感类比」；首次出现冷门术语/缩写（如 AST、零拷贝、RAG、eBPF、Rolldown）顺嘴用 1 句大白话交代背景与作用；海外价格、单位与产品梗转为中文听众秒懂的参照，避免让 TTS 读劈叉的符号堆叠。';
+
+export async function buildSkillTemplateMarkdown(options?: {
+  ttsEngine?: TtsEngine;
+  mode?: PodcastMode;
+  targetChapterMinutes?: ChapterTargetMinutes;
+}): Promise<SkillTemplateResult> {
+  const [skillDoc, catalog] = await Promise.all([
+    loadCanonicalSkillMarkdown(),
+    buildDynamicVoiceCatalog({ ttsEngine: options?.ttsEngine }),
+  ]);
+  const mode: PodcastMode = options?.mode ?? 'auto';
+  const targetMinutes: ChapterTargetMinutes = options?.targetChapterMinutes ?? 20;
+
+  const contextLines: string[] = [
+    '## 运行时动态补充栏（CommuteCast Studio Skill v2 实时模板）',
+    '',
+    `- **收听场景**：开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉中文播客`,
+    `- **期望播客形式**：${MODE_LABELS[mode]}`,
+    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes)}`,
+    TECH_LISTENING_GUIDANCE,
+    `- **顶部 YAML Frontmatter 规范**：请务必以 \`---\` 包裹输出 \`protocol: commutecast-v2\`、\`title\`、\`mode\`、\`mode_reason\`、\`engine_hint: ${catalog.engine}\`、\`target_minutes: ${targetMinutes}\` 与 \`cast\`（含 \`role\`、\`voice_id\`、\`persona\`${catalog.allowCustomVoiceProposal ? '，按需含 `voice_design_prompt`' : ''}）。`,
+    '',
+    catalog.catalogMarkdown,
+    '',
+    '## 使用说明',
+    '',
+    '请把要改写的文章、字幕或转写正文粘贴在下方，然后直接按 Skill v2 协议输出完整播客脚本（无需再发额外解释）。',
+  ];
+
+  const voices: SkillTemplateResult['voices'] = [
+    ...catalog.presets.map((p) => ({
+      id: p.id,
+      label: p.label,
+      kind: 'preset' as const,
+      tone: p.tone,
+    })),
+    ...catalog.customVoices.map((v) => ({
+      id: `library:${v.id}`,
+      label: v.name,
+      kind: 'library' as const,
+      tone: v.persona || undefined,
+    })),
+  ];
+
+  return {
+    markdown: [skillDoc.trim(), '---', contextLines.join('\n'), ''].join('\n\n'),
+    engine: catalog.engine,
+    allowCustomVoiceProposal: catalog.allowCustomVoiceProposal,
+    voices,
+  };
+}
 
 export async function buildSkillExportMarkdown(options: ExportSkillOptions): Promise<string> {
   const [skillDoc, catalog] = await Promise.all([
@@ -151,10 +212,12 @@ export async function buildSkillExportMarkdown(options: ExportSkillOptions): Pro
   const contextLines: string[] = [
     '## 运行时动态补充栏（CommuteCast Studio Skill v2 自动注入）',
     '',
+    '- **收听场景**：开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉中文播客',
     `- **期望播客形式**：${MODE_LABELS[mode]}`,
     '- **多人模式红线**：仅当原始素材本身包含 ≥ 2 位真实发言人（访谈、对谈、圆桌）或用户显式指定时，才允许使用 `multi`；单人演讲/单人文章严禁虚构 3+ 人圆桌。',
     `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes)}`,
     '- **分章铁律（区分输入分窗与输出章节）**：45 分钟「输入分窗」仅用于安全投喂长字幕；输出章节以最终音频时长为基准——若原素材仅 20–30 分钟且目标为 20–30 分钟一章，请保留丰富细节与案例合并为 **1 个饱满深度章**，不要硬拆成多个 7 分钟碎章；超长大会则按主题合并演讲以凑足目标时长。',
+    TECH_LISTENING_GUIDANCE,
     `- **顶部 YAML Frontmatter 规范**：请务必以 \`---\` 包裹输出 \`protocol: commutecast-v2\`、\`title\`、\`mode\`、\`mode_reason\`、\`engine_hint: ${catalog.engine}\`、\`target_minutes: ${targetMinutes}\` 与 \`cast\`（含 \`role\`、\`voice_id\`、\`persona\`${catalog.allowCustomVoiceProposal ? '，按需含 `voice_design_prompt`' : ''}）。`,
   ];
 

@@ -108,15 +108,8 @@ export interface InstallTaskSnapshot {
 }
 
 type DoctorCheckId =
-  | 'ffmpeg'
-  | 'yt-dlp'
-  | 'python3'
-  | 'mlx-audio'
-  | 'local-asr'
-  | 'local-tts'
-  | 'disk-cache'
-  | 'disk-output';
-
+  | 'ffmpeg' | 'yt-dlp' | 'python3' | 'mlx-audio'
+  | 'local-asr' | 'local-tts' | 'disk-cache' | 'disk-output';
 type DoctorStatus = 'ok' | 'warn' | 'missing' | 'error';
 
 export interface DoctorInstallCommands {
@@ -147,21 +140,10 @@ export interface DoctorReport {
 }
 
 export type WsEventType =
-  | 'job:progress'
-  | 'job:chunk'
-  | 'job:complete'
-  | 'job:error'
-  | 'doctor:status'
-  | 'episode:created'
-  | 'queue:updated'
-  | 'install:log'
-  | 'install:status'
-  | 'usage:failover'
-  | 'usage:recorded'
-  | 'download:progress'
-  | 'download:status'
-  | 'runtime:status'
-  | 'runtime:log';
+  | 'job:progress' | 'job:chunk' | 'job:complete' | 'job:error'
+  | 'doctor:status' | 'episode:created' | 'queue:updated'
+  | 'install:log' | 'install:status' | 'usage:failover' | 'usage:recorded'
+  | 'download:progress' | 'download:status' | 'runtime:status' | 'runtime:log';
 
 export interface WsServerEvent {
   type: WsEventType;
@@ -189,9 +171,12 @@ export interface VideoMeta {
   url: string;
   videoId: string;
   title: string;
+  originalTitle?: string;
   author: string;
   durationSec?: number;
   thumbnailUrl?: string;
+  coverPath?: string;
+  coverUrl?: string;
   description?: string;
 }
 
@@ -228,6 +213,8 @@ export interface ScriptSegment {
   speaker: string;
   style: string;
   text: string;
+  startSec?: number;
+  endSec?: number;
 }
 
 export interface SpeakerVoiceInput {
@@ -290,6 +277,14 @@ export interface SpeakerBinding {
 export interface EpisodeRecord {
   id: string;
   title: string;
+  originalTitle?: string;
+  coverPath?: string;
+  coverUrl?: string;
+  groupId?: string;
+  branchLabel?: string;
+  parentEpisodeId?: string;
+  sourceJobId?: string;
+  speakerBindings?: SpeakerBinding[];
   sourceUrl: string;
   sourceAuthor: string;
   createdAt: number;
@@ -306,21 +301,35 @@ export interface EpisodeRecord {
   audioUrl: string;
 }
 
+type QueueTaskKind = 'youtube' | 'audio' | 'text' | 'branch';
 export type QueuePriority = 'high' | 'normal' | 'low';
 type QueueTaskStatus = 'queued' | 'running' | 'completed' | 'failed';
-type QueueTaskStage =
-  | 'idle'
-  | 'extracting'
-  | 'transcribing'
-  | 'rewriting'
-  | 'synthesizing'
-  | 'done';
+type QueueTaskStage = 'idle' | 'extracting' | 'transcribing' | 'rewriting' | 'synthesizing' | 'done';
+
+interface QueueBranchPayload {
+  outline: string[];
+  segments: ScriptSegment[];
+  speakerBindings: SpeakerBinding[];
+  sourceAuthor?: string;
+  sourceUrl?: string;
+}
 
 export interface QueueTask {
   id: string;
+  kind?: QueueTaskKind;
   url: string;
   videoId: string;
   title: string;
+  originalTitle?: string;
+  coverPath?: string;
+  coverUrl?: string;
+  groupId?: string;
+  branchLabel?: string;
+  parentEpisodeId?: string;
+  rawInputText?: string;
+  skipRewrite?: boolean;
+  targetChapterMinutes?: ChapterTargetMinutes;
+  branchPayload?: QueueBranchPayload;
   author?: string;
   videoDescription?: string;
   priority: QueuePriority;
