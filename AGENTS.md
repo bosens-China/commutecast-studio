@@ -22,3 +22,6 @@
 - **MiMo VoiceDesign 协议约束**：调用 `mimo-v2.5-tts-voicedesign` 时禁止传 `messages[0].role === 'system'`（直接 400）；音色描述放 `role: 'user'`，待朗读正文放 `role: 'assistant'`。
 - **本地 `mlx-audio` 约束**：服务端安装用 `mlx-audio[server]`，跨域参数为 `--allowed-origins`（非 `--cors-origins`）；传入 `ref_audio` + `ref_text` 克隆时**严禁**同时传 `voice` 或 `instruct`。
 - **Gemini 计费与请求安全边界**：绑定结算的项目从第 1 个 Token 即计费，须保持「免费项目 Key 优先 + 429 切付费项目 Key、联网搜索直走付费 Key」的隔离策略；本地探测/代理仅放行 loopback 与私网并拦截云元数据网段，带云端 API Key 的可配置 Base URL 强制 HTTPS 官方域名白名单。
+- **快速向导弹窗与默认音色试听**：快速向导固定以独立居中 `Dialog` 弹窗呈现（不混入 `/radar` 或 `/studio` 页面流、打开时不强制跳转路由），自动弹出须避开 `/listen/:episodeId` 分享播放页但允许主动点击打开；默认预置音色须在向导弹窗（选模式后）、音色库、制作台第 3 步绑定与编辑分支抽屉支持一键试听，并经 `resolveSafeVoicePreviewPath` 缓存至 `~/.commutecast/voice-previews/`；前端试听统一由 `useVoicePreview` 管理，须在组件卸载与弹窗/抽屉 `open === false` 时通过 `AbortController` 立即中止在途请求并停播。
+- **代码门禁与 400 行红线**：仓库通过 `.githooks/pre-commit`（自动格式化完整暂存文件、对部分暂存文件按 `git show ":$file"` 校验格式与 `oxlint`）与 GitHub Actions（`lint`、`format:check`、`knip`、`test`、`build`）守门；新增或修改的非测试源码保持严格 `< 400` 行，不得遗留未使用的 `export`。
+- **真实音频播放验收**：改动 TTS 合成、试听或播放器后，除单测与双端 UI 走查外，须做真实音频验收——用 `ffprobe` 与 `ffmpeg`（`volumedetect` / `silencedetect`）检查封装、响度与无异常冷场，实际听取音频核对流畅度与音色，并在浏览器验证 `<audio>` `readyState >= 2`、`currentTime` 匀速推进且无 `stalled` / `error`。
