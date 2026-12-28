@@ -1,8 +1,6 @@
 import type { BatchTask, TaskPriority } from '../types';
 import { extractYouTubeVideoId } from './podcastPipeline';
 
-const BATCH_QUEUE_KEY = 'commutecast.batchQueue.v1';
-
 const PRIORITY_WEIGHT: Record<TaskPriority, number> = {
   high: 0,
   normal: 1,
@@ -222,26 +220,6 @@ export function recoverInterruptedTasks(tasks: BatchTask[]): BatchTask[] {
         }
       : t
   );
-}
-
-export function loadBatchTasks(): BatchTask[] {
-  try {
-    const raw = localStorage.getItem(BATCH_QUEUE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as BatchTask[];
-    if (!Array.isArray(parsed)) return [];
-    return recoverInterruptedTasks(parsed);
-  } catch {
-    return [];
-  }
-}
-
-export function saveBatchTasks(tasks: BatchTask[]): void {
-  try {
-    localStorage.setItem(BATCH_QUEUE_KEY, JSON.stringify(tasks));
-  } catch {
-    // Ignore storage quota errors
-  }
 }
 
 export function summarizeQueueCounts(tasks: BatchTask[]): {

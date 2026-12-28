@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { FileText, Headphones, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { FileText, FolderOpen, Headphones, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -25,6 +25,20 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(episodes[0]?.id ?? null);
   const [showScript, setShowScript] = useState(false);
+  const [outputDir, setOutputDir] = useState<string>('~/Music/CommuteCast');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { outputDir?: string } | null) => {
+        if (!cancelled && data?.outputDir) setOutputDir(data.outputDir);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -42,13 +56,18 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
     return filtered.find((e) => e.id === selectedId) ?? filtered[0];
   }, [filtered, selectedId]);
 
-  const formatDate = (ts: number) => {
-    return new Intl.DateTimeFormat('zh-CN', {
+  const formatDate = (ts: number) =>
+    new Intl.DateTimeFormat('zh-CN', {
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
     }).format(new Date(ts));
+
+  const handleReveal = (id: string) => {
+    void fetch(`/api/episodes/${encodeURIComponent(id)}/reveal`, { method: 'POST' }).catch(
+      () => {}
+    );
   };
 
   return (
@@ -57,7 +76,8 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight">车载音频库</h1>
           <p className="text-sm text-muted-foreground">
-            所有合成好的 WAV 音频均离线保存在浏览器 IndexedDB 中，随时播放或导出。
+            成品 MP3 持久化保存至系统目录{' '}
+            <code className="text-foreground font-mono text-xs">{outputDir}</code>，支持拖动进度条与断点续播。
           </p>
         </div>
 
@@ -86,7 +106,7 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
             <div className="space-y-1">
               <h2 className="text-base font-medium">音频库里还没有播客</h2>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                在工作流或批量队列中合成第一期通勤播客后，会自动保存在这里供随时收听或下载。
+                在工作流或批量队列中合成第一期通勤播客后，会自动写入 {outputDir} 并显示在这里。
               </p>
             </div>
             <Button type="button" onClick={onGoCreateNew}>
@@ -99,30 +119,34 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
           {activeEpisode && (
             <div className="space-y-2.5">
               <CommutePlayer episode={activeEpisode} />
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setShowScript((v) => !v)}
-                >
-                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                  {showScript ? '收起完整台词' : '查看完整台词'}
-                </Button>
-              </div>
-              {showScript && (
-                <Card>
-                  <CardContent className="pt-4 space-y-2 max-h-72 overflow-y-auto">
-                    {activeEpisode.segments.map((seg) => (
-                      <p key={seg.id} className="text-sm leading-relaxed text-foreground/90">
-                        <span className="font-medium text-foreground mr-1.5">
-                          〔{seg.speaker}〕
-                        </span>
-                        {seg.text}
-                      </p>
-                    ))}
-                  </CardContent>
-                </Card>
+              {activeEpisode.segments.length > 0 && (
+                <>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => setShowScript((v) => !v)}
+                    >
+                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                      {showScript ? '收起完整台词' : '查看完整台词'}
+                    </Button>
+                  </div>
+                  {showScript && (
+                    <Card>
+                      <CardContent className="pt-4 space-y-2 max-h-72 overflow-y-auto">
+                        {activeEpisode.segments.map((seg) => (
+                          <p key={seg.id} className="text-sm leading-relaxed text-foreground/90">
+                            <span className="font-medium text-foreground mr-1.5">
+                              〔{seg.speaker}〕
+                            </span>
+                            {seg.text}
+                          </p>
+                        ))}
+                      </CardContent>
+                    </Card>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -152,9 +176,7 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
                         >
                           {ep.title}
                         </button>
-                        <div className="text-xs text-muted-foreground mt-0.5">
-                          {ep.sourceAuthor}
-                        </div>
+                        <div className="text-xs text-muted-foreground mt-0.5">{ep.sourceAuthor}</div>
                       </TableCell>
                       <TableCell className="text-xs whitespace-normal">
                         <div>{ep.speakers.join('、')}</div>
@@ -169,12 +191,21 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
                       <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
                         {formatDate(ep.createdAt)}
                       </TableCell>
-                      <TableCell className="text-right pr-4">
+                      <TableCell className="text-right pr-4 whitespace-nowrap">
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          onClick={() => onDeleteEpisode(ep.id)}
+                          onClick={() => handleReveal(ep.id)}
+                          aria-label={`在文件夹中显示「${ep.title}」`}
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => void onDeleteEpisode(ep.id)}
                           aria-label={`删除播客「${ep.title}」`}
                           className="text-muted-foreground hover:text-destructive"
                         >

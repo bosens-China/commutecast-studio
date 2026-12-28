@@ -1,8 +1,10 @@
-import type { EngineSettings, HardwareProfile } from '../types';
+import type { HardwareProfile } from '../types';
 
 export interface LocalPingResult {
   ok: boolean;
   latencyMs: number;
+  status?: number;
+  models?: string[];
   message: string;
 }
 
@@ -44,24 +46,24 @@ export const HARDWARE_GUIDES: Record<HardwareProfile, HardwareGuide> = {
       },
       {
         stage: '语音合成 / 克隆 (TTS)',
-        model: 'Qwen3-TTS-1.7B (MLX) 或 Fish Speech',
-        memoryUsage: '~4 – 6 GB',
-        note: '支持 3 秒参考音色克隆，长播客自然度极佳',
+        model: 'Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit (MLX)',
+        memoryUsage: '~1 – 3 GB',
+        note: '内置 Vivian / Serena / Uncle_Fu / Dylan / Eric / Ryan 等中英音色，支持 VoiceDesign 与克隆',
       },
     ],
-    asrCommand: `# 安装 mlx-audio 并启动 OpenAI 兼容 ASR 服务（开启浏览器 CORS）
-pip install -U mlx-audio fastapi uvicorn
-mlx_audio.server --host 127.0.0.1 --port 8000 --cors-origins "*"`,
-    ttsCommand: `# 使用 mlx-audio 或 Qwen3-TTS 本地 OpenAI 兼容服务（端口 8001）
+    asrCommand: `# 安装 mlx-audio[server] 并启动 OpenAI 兼容 ASR 服务
+uv tool install "mlx-audio[server]"
+mlx_audio.server --host 127.0.0.1 --port 8000 --allowed-origins "*"`,
+    ttsCommand: `# 启动本地 TTS OpenAI 兼容服务（端口 8001）
 # 若与 ASR 共用同一个 mlx_audio.server，把 TTS 地址也填 http://127.0.0.1:8000 即可
-mlx_audio.server --host 127.0.0.1 --port 8001 --cors-origins "*"`,
-    ytDlpCommand: `# 仅下载 YouTube 纯音频轨（m4a）后拖入工作台实验 (b)
+mlx_audio.server --host 127.0.0.1 --port 8001 --allowed-origins "*"`,
+    ytDlpCommand: `# 安装依赖工具（或由本机 Hono 服务自动调用）
 brew install yt-dlp ffmpeg
 yt-dlp -f "bestaudio[ext=m4a]/bestaudio" -x --audio-format mp3 "YOUR_YOUTUBE_URL"`,
     tips: [
       'M1 Pro 上优先选 MLX 生态（mlx-audio），内存带宽利用率远高于 PyTorch MPS。',
       '因为工作流是「先转文字 → 改写 → 再合成音频」，ASR 和 TTS 串行调用即可，16GB 统一内存即可流畅跑完 1.7B 精度版本。',
-      '浏览器直接访问 http://127.0.0.1 端口，请确保启动命令带有 CORS 允许参数。',
+      '所有本地 API 请求已由本机 Hono 后端统一代理，无需再为浏览器手动配置 CORS。',
     ],
   },
   'rx-7700xt': {
@@ -90,24 +92,22 @@ yt-dlp -f "bestaudio[ext=m4a]/bestaudio" -x --audio-format mp3 "YOUR_YOUTUBE_URL
       },
     ],
     asrCommand: `# Linux / WSL2 (ROCm 6.x) 启动本地 ASR OpenAI 兼容服务（端口 8000）
-# Windows 用户建议使用 FunASR + ONNX Runtime DirectML 避免 ROCm 折腾
 export HSA_OVERRIDE_GFX_VERSION=11.0.1
 uvicorn local_asr_server:app --host 127.0.0.1 --port 8000`,
     ttsCommand: `# 串行显存策略：转写结束后再加载 TTS 服务（端口 8001，释放 ASR 显存）
-# 兼容 OpenAI /v1/audio/speech 协议（支持 CosyVoice2 / Fish Speech / Qwen3-TTS 封装）
-python -m fish_speech.webui --api --listen 127.0.0.1:8001 --cors`,
-    ytDlpCommand: `# Windows PowerShell 一键只下载音频轨
+python -m fish_speech.webui --api --listen 127.0.0.1:8001`,
+    ytDlpCommand: `# Windows PowerShell 一键安装依赖
 winget install yt-dlp.yt-dlp Gyan.FFmpeg
 yt-dlp -x --audio-format mp3 "YOUR_YOUTUBE_URL"`,
     tips: [
       'RX 7700 XT 拥有 12GB 显存，单跑 Qwen3-ASR-1.7B（~5GB）或 CosyVoice 2 / Qwen3-TTS-1.7B（~8GB）都很轻松，但切忌两个模型同时常驻显存。',
-      '如果你同时拥有 M1 Pro 和 7700 XT，日常最省事的组合是：把 M1 Pro 当作常驻本地语音盒子（MLX 生态开箱即用），7700 XT 留给游戏或 Linux ROCm 批处理。',
-      '本地服务需返回 Access-Control-Allow-Origin 响应头，以便浏览器直接通信。',
+      '如果你同时拥有 M1 Pro 和 7700 XT，日常最省事的组合是：把 M1 Pro 当作常驻本地语音盒子，7700 XT 留给批处理。',
+      '所有本地 API 请求已由本机 Hono 后端统一代理，浏览器不直接请求 127.0.0.1。',
     ],
   },
 };
 
-function sanitizeLocalUrl(raw: string): string {
+function normalizeBaseUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   const parsed = new URL(trimmed);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -116,115 +116,41 @@ function sanitizeLocalUrl(raw: string): string {
   return parsed.toString().replace(/\/+$/, '');
 }
 
-export async function pingLocalEndpoint(baseUrl: string): Promise<LocalPingResult> {
-  const started = performance.now();
+/**
+ * Tests connectivity to a local OpenAI-compatible ASR/TTS endpoint via the Hono backend proxy.
+ */
+export async function pingLocalEndpoint(
+  baseUrl: string,
+  kind: 'asr' | 'tts' = 'asr'
+): Promise<LocalPingResult> {
   try {
-    const clean = sanitizeLocalUrl(baseUrl);
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`${clean}/v1/models`, {
-      method: 'GET',
-      signal: controller.signal,
+    const clean = normalizeBaseUrl(baseUrl);
+    const res = await fetch('/api/local/ping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseUrl: clean, kind }),
     });
-    window.clearTimeout(timer);
-    const latencyMs = Math.round(performance.now() - started);
-    if (res.ok) {
+    const data = (await res.json()) as Partial<LocalPingResult> & { error?: string };
+    if (!res.ok) {
       return {
-        ok: true,
-        latencyMs,
-        message: `连接成功（HTTP ${res.status} · ${latencyMs} ms）`,
+        ok: false,
+        latencyMs: data.latencyMs ?? 0,
+        message: data.error || data.message || `代理探测失败（HTTP ${res.status}）`,
       };
     }
     return {
-      ok: false,
-      latencyMs,
-      message: `服务已响应但状态为 HTTP ${res.status}，请确认兼容 OpenAI 接口路径`,
+      ok: Boolean(data.ok),
+      latencyMs: data.latencyMs ?? 0,
+      status: data.status,
+      models: data.models,
+      message: data.message || (data.ok ? '连接成功' : '无法连接本地服务'),
     };
   } catch (err) {
-    const latencyMs = Math.round(performance.now() - started);
     const detail = err instanceof Error ? err.message : '网络不可达';
     return {
       ok: false,
-      latencyMs,
-      message: `无法直连本机服务（${detail}）。请确认服务已启动并允许跨域 CORS。`,
+      latencyMs: 0,
+      message: `无法通过本机后端代理连接服务（${detail}）。`,
     };
   }
-}
-
-/**
- * Calls a browser-reachable local OpenAI-compatible transcription endpoint (/v1/audio/transcriptions).
- */
-export async function transcribeWithLocalAsr(
-  file: File,
-  settings: EngineSettings
-): Promise<{ text: string; elapsedMs: number }> {
-  const clean = sanitizeLocalUrl(settings.asrLocalBaseUrl);
-  const started = performance.now();
-  const form = new FormData();
-  form.append('file', file);
-  form.append('model', settings.asrLocalModel || 'Qwen/Qwen3-ASR-1.7B');
-
-  const res = await fetch(`${clean}/v1/audio/transcriptions`, {
-    method: 'POST',
-    body: form,
-  });
-
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`本地 ASR 接口返回 HTTP ${res.status}${body ? `: ${body.slice(0, 160)}` : ''}`);
-  }
-
-  const contentType = res.headers.get('content-type') || '';
-  let text = '';
-  if (contentType.includes('application/json')) {
-    const data = (await res.json()) as { text?: string; transcript?: string };
-    text = (data.text ?? data.transcript ?? '').trim();
-  } else {
-    text = (await res.text()).trim();
-  }
-
-  if (!text) {
-    throw new Error('本地 ASR 接口返回了空文本');
-  }
-
-  return {
-    text,
-    elapsedMs: Math.round(performance.now() - started),
-  };
-}
-
-/**
- * Calls a browser-reachable local OpenAI-compatible speech endpoint (/v1/audio/speech).
- * Requests WAV format so the client stitcher can merge chunks seamlessly.
- */
-export async function synthesizeChunkWithLocalTts(
-  text: string,
-  voice: string,
-  settings: EngineSettings
-): Promise<Uint8Array> {
-  const clean = sanitizeLocalUrl(settings.ttsLocalBaseUrl);
-  const payload: Record<string, unknown> = {
-    model: settings.ttsLocalModel || 'Qwen/Qwen3-TTS-1.7B',
-    input: text,
-    voice: voice || 'zh-host-warm',
-    response_format: 'wav',
-  };
-
-  if (settings.ttsReferenceClipBase64) {
-    payload.reference_audio_base64 = settings.ttsReferenceClipBase64;
-  }
-
-  const res = await fetch(`${clean}/v1/audio/speech`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`本地 TTS 接口返回 HTTP ${res.status}${body ? `: ${body.slice(0, 160)}` : ''}`);
-  }
-
-  const arrayBuffer = await res.arrayBuffer();
-  return new Uint8Array(arrayBuffer);
 }

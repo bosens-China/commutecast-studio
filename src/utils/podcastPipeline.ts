@@ -2,31 +2,36 @@ import type {
   PromptPreset,
   ScriptSegment,
   SpeakerVoiceConfig,
-  TranscriptLine,
   TtsChunkPlan,
 } from '../types';
+import { DEFAULT_VOICE_SPEAKER } from './skillProtocol';
 
-const ALLOWED_YOUTUBE_HOSTS = new Set([
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-  'music.youtube.com',
-  'youtu.be',
-]);
+export {
+  createWavFromPcm,
+  estimateReadingMinutes,
+  estimateSpeechMinutes,
+  formatFileSize,
+  mergeWavBuffers,
+  parseWavBuffer,
+} from './audioWav';
+export {
+  extractShortDescriptionFromHtml,
+  extractYouTubeVideoId,
+  formatTimestamp,
+  formatTranscriptLines,
+  isValidYouTubeUrl,
+  parseYouTubeCaptionXml,
+} from './youtube';
+export {
+  CHAPTER_TARGET_OPTIONS,
+  DEFAULT_VOICE_SPEAKER,
+  PODCAST_MODE_LABELS,
+  buildSkillPromptPackage,
+  parseChapterPodcastScript,
+  splitTranscriptIntoWindows,
+} from './skillProtocol';
 
-export const CLOUD_VOICES: Array<{
-  id: SpeakerVoiceConfig['cloudVoice'];
-  label: string;
-  tone: string;
-}> = [
-  { id: 'Kore', label: 'Kore · 知性主播', tone: '清晰沉稳，适合主讲与节奏把控' },
-  { id: 'Puck', label: 'Puck · 活力搭档', tone: '轻快自然，适合提问互动与举例子' },
-  { id: 'Charon', label: 'Charon · 深度评论', tone: '低沉有质感，适合技术剖析与总结' },
-  { id: 'Fenrir', label: 'Fenrir · 锐利嘉宾', tone: '干练直接，适合观点交锋与追问' },
-  { id: 'Zephyr', label: 'Zephyr · 温和讲述', tone: '柔和舒缓，适合晨间长途放松收听' },
-];
-
-export const DEFAULT_VOICE_SPEAKER = '默认音色';
+import { parseChapterPodcastScript } from './scriptParser';
 
 export const BUILTIN_PROMPT_PRESETS: PromptPreset[] = [
   {
@@ -96,193 +101,6 @@ export const BUILTIN_PROMPT_PRESETS: PromptPreset[] = [
 ];
 
 /**
- * Validates and extracts an 11-character YouTube video ID from standard YouTube URLs.
- * Enforces https: scheme and strict official YouTube host allowlist.
- */
-export function extractYouTubeVideoId(rawUrl: string): string | null {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return null;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    return null;
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (!ALLOWED_YOUTUBE_HOSTS.has(host)) {
-    return null;
-  }
-
-  let candidate: string | null = null;
-  if (host === 'youtu.be') {
-    candidate = parsed.pathname.split('/').filter(Boolean)[0] ?? null;
-  } else if (parsed.pathname === '/watch') {
-    candidate = parsed.searchParams.get('v');
-  } else if (
-    parsed.pathname.startsWith('/shorts/') ||
-    parsed.pathname.startsWith('/embed/') ||
-    parsed.pathname.startsWith('/live/')
-  ) {
-    candidate = parsed.pathname.split('/').filter(Boolean)[1] ?? null;
-  }
-
-  if (!candidate || !/^[a-zA-Z0-9_-]{11}$/.test(candidate)) {
-    return null;
-  }
-
-  return candidate;
-}
-
-export function isValidYouTubeUrl(rawUrl: string): boolean {
-  return extractYouTubeVideoId(rawUrl) !== null;
-}
-
-function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, num: string) => {
-      const code = Number.parseInt(num, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    });
-}
-
-/**
- * Parses YouTube timedtext XML (<text start="1.23" dur="2.0">...</text> or <p t="1230">...</p>)
- * into clean deduplicated transcript lines.
- */
-export function parseYouTubeCaptionXml(xml: string): TranscriptLine[] {
-  const lines: TranscriptLine[] = [];
-
-  const textTagRegex = /<text\b[^>]*start="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = textTagRegex.exec(xml)) !== null) {
-    const startSec = Number.parseFloat(match[1]) || 0;
-    const raw = decodeHtmlEntities(match[2].replace(/<[^>]+>/g, ' '))
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (raw) {
-      lines.push({ startSec, text: raw });
-    }
-  }
-
-  if (lines.length === 0) {
-    const pTagRegex = /<p\b[^>]*t="(\d+)"[^>]*>([\s\S]*?)<\/p>/gi;
-    while ((match = pTagRegex.exec(xml)) !== null) {
-      const startSec = (Number.parseInt(match[1], 10) || 0) / 1000;
-      const raw = decodeHtmlEntities(match[2].replace(/<[^>]+>/g, ' '))
-        .replace(/\s+/g, ' ')
-        .trim();
-      if (raw) {
-        lines.push({ startSec, text: raw });
-      }
-    }
-  }
-
-  // Deduplicate immediate rolling auto-caption repeats
-  const deduped: TranscriptLine[] = [];
-  for (const line of lines) {
-    const prev = deduped[deduped.length - 1];
-    if (prev && prev.text === line.text) continue;
-    deduped.push(line);
-  }
-  return deduped;
-}
-
-/**
- * Safely extracts the YouTube `shortDescription` JSON string from watch page HTML.
- */
-export function extractShortDescriptionFromHtml(html: string): string | undefined {
-  const marker = '"shortDescription":"';
-  const start = html.indexOf(marker);
-  if (start === -1) return undefined;
-
-  let cursor = start + marker.length;
-  let escaped = false;
-  while (cursor < html.length) {
-    const ch = html[cursor];
-    if (escaped) {
-      escaped = false;
-      cursor++;
-      continue;
-    }
-    if (ch === '\\') {
-      escaped = true;
-      cursor++;
-      continue;
-    }
-    if (ch === '"') {
-      break;
-    }
-    cursor++;
-  }
-
-  if (cursor >= html.length) return undefined;
-  const jsonStringLiteral = html.slice(start + marker.length - 1, cursor + 1);
-  try {
-    const decoded = JSON.parse(jsonStringLiteral) as string;
-    const trimmed = decoded.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function formatTimestamp(seconds: number): string {
-  const safe = Math.max(0, Math.floor(seconds));
-  const hrs = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hrs > 0) {
-    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
-
-export function formatTranscriptLines(lines: TranscriptLine[]): {
-  cleanText: string;
-  timestampedText: string;
-} {
-  const timestampedText = lines
-    .map((line) => `[${formatTimestamp(line.startSec)}] ${line.text}`)
-    .join('\n');
-
-  // Group into readable paragraphs every ~4 lines
-  const paragraphs: string[] = [];
-  let buffer: string[] = [];
-  for (const line of lines) {
-    buffer.push(line.text);
-    const joined = buffer.join(' ');
-    if (buffer.length >= 4 || joined.length >= 180 || /[。！？.!?]$/.test(line.text)) {
-      paragraphs.push(joined);
-      buffer = [];
-    }
-  }
-  if (buffer.length > 0) {
-    paragraphs.push(buffer.join(' '));
-  }
-
-  return {
-    cleanText: paragraphs.join('\n\n'),
-    timestampedText,
-  };
-}
-
-/**
  * Assembles the copy-ready prompt + video description + source transcript payload for external AI tools.
  */
 export function buildOptimizationPrompt(
@@ -310,103 +128,17 @@ export function buildOptimizationPrompt(
 }
 
 /**
- * Parses raw pasted AI text or plain text into structured ScriptSegments.
- * Prioritizes the canonical fixed prefix format:
- *   〔小明〕 xxxx
- *   〔小李〕xxxx
- * Also accepts common fallbacks like "[小明] ...", "【小明】 ...", "<小明> ...", or "小明: ...".
- * When a line (or entire plain-text input) has no explicit speaker tag, it falls back cleanly
- * to `DEFAULT_VOICE_SPEAKER` ("默认音色") so TTS synthesizes using the default single voice.
+ * Parses raw pasted AI text or plain text into flat ScriptSegments.
+ * Delegates to the canonical chapter parser so legacy and v1 Markdown inputs share one code path.
  */
 export function parsePodcastScript(rawText: string): ScriptSegment[] {
-  const normalized = rawText.replace(/\r\n/g, '\n').trim();
-  if (!normalized) return [];
-
-  const lines = normalized
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !/^[-=]{3,}$/.test(l) && !/^#+\s/.test(l));
-
-  const segments: ScriptSegment[] = [];
-
-  // Primary fixed prefix: 〔角色名〕 内容 (optional whitespace, optional stray colon)
-  const canonicalPrefixPattern = /^〔\s*([^〕\n]{1,20}?)\s*〕\s*[:：]?\s*(.+)$/;
-  // Bracket / XML-like fallbacks: 【角色】 内容, [角色] 内容, <角色> 内容
-  const bracketPrefixPattern =
-    /^(?:【([^】\n]{1,20}?)】|\[([^\]\n]{1,20}?)\]|<([^>\n]{1,20}?)>)\s*[:：]?\s*(.+)$/;
-  // Colon fallback: 角色名: 内容 / **角色名**：内容 (reject URLs like https://)
-  const colonPrefixPattern = /^(?:\*\*)?([^\s:：\]】〕*<>]{1,16})(?:\*\*)?\s*[:：]\s*(.+)$/;
-
-  let idx = 1;
-  for (const line of lines) {
-    const cleanedLine = line.replace(/^[-*•]\s+/, '').trim();
-    if (!cleanedLine) continue;
-
-    let speaker: string | null = null;
-    let content = '';
-
-    const canonicalMatch = canonicalPrefixPattern.exec(cleanedLine);
-    if (canonicalMatch) {
-      speaker = canonicalMatch[1].trim();
-      content = canonicalMatch[2];
-    } else {
-      const bracketMatch = bracketPrefixPattern.exec(cleanedLine);
-      if (bracketMatch) {
-        const candidate = (bracketMatch[1] || bracketMatch[2] || bracketMatch[3] || '').trim();
-        // Avoid misinterpreting timestamps like [00:12] as a speaker name
-        if (candidate && !/^\d{1,2}:\d{2}(?::\d{2})?$/.test(candidate)) {
-          speaker = candidate;
-          content = bracketMatch[4];
-        }
-      }
-      if (!speaker) {
-        const colonMatch = colonPrefixPattern.exec(cleanedLine);
-        if (colonMatch) {
-          const candidate = colonMatch[1].trim();
-          const rest = colonMatch[2];
-          if (
-            candidate &&
-            !/^https?$/i.test(candidate) &&
-            !rest.startsWith('//') &&
-            !/^\d+$/.test(candidate)
-          ) {
-            speaker = candidate;
-            content = rest;
-          }
-        }
-      }
-    }
-
-    if (speaker) {
-      const text = content.replace(/\*\*/g, '').trim();
-      if (text) {
-        segments.push({
-          id: `seg-${idx++}`,
-          speaker,
-          style: defaultStyleForSpeaker(speaker, segments.length),
-          text,
-        });
-      }
-    } else {
-      const text = cleanedLine.replace(/\*\*/g, '').trim();
-      if (text) {
-        segments.push({
-          id: `seg-${idx++}`,
-          speaker: DEFAULT_VOICE_SPEAKER,
-          style: defaultStyleForSpeaker(DEFAULT_VOICE_SPEAKER, segments.length),
-          text,
-        });
-      }
-    }
-  }
-
-  return segments;
+  const doc = parseChapterPodcastScript(rawText);
+  return doc.chapters.flatMap((ch) => ch.segments);
 }
 
 /**
  * Formats structured ScriptSegments back into the canonical text representation:
  *   〔角色名〕 台词内容
- * Plain-text segments assigned to `DEFAULT_VOICE_SPEAKER` emit bare text so re-parsing stays lossless.
  */
 export function formatScriptAsTaggedText(segments: ScriptSegment[]): string {
   return segments
@@ -420,23 +152,6 @@ export function formatScriptAsTaggedText(segments: ScriptSegment[]): string {
       return `〔${spk}〕 ${text}`;
     })
     .join('\n');
-}
-
-function defaultStyleForSpeaker(speaker: string, index: number): string {
-  if (speaker === DEFAULT_VOICE_SPEAKER) {
-    return '清晰自然、适合通勤收听的默认主播音色';
-  }
-  const lower = speaker.toLowerCase();
-  if (lower.includes('主播') || lower.includes('host') || lower.includes('主持')) {
-    return '沉稳清晰、节奏感强的播客主讲';
-  }
-  if (lower.includes('搭档') || lower.includes('co-host') || lower.includes('副')) {
-    return '轻松好奇、自然互动的对话搭档';
-  }
-  if (lower.includes('嘉宾') || lower.includes('guest')) {
-    return '专业干练、逻辑清晰的受邀嘉宾';
-  }
-  return index % 2 === 0 ? '自然清晰、有亲和力的播客主播' : '好奇敏锐、语调生动的对谈搭档';
 }
 
 export function extractUniqueSpeakers(segments: ScriptSegment[]): string[] {
@@ -472,26 +187,27 @@ export function syncSpeakerVoiceConfigs(
       return {
         speaker,
         cloudVoice: 'Kore',
-        style: defaultStyleForSpeaker(speaker, 0),
+        style: '清晰自然、适合通勤收听的默认主播音色',
         localVoice: 'default',
       };
     }
     return {
       speaker,
       cloudVoice: voiceRotation[idx % voiceRotation.length],
-      style: defaultStyleForSpeaker(speaker, idx),
+      style:
+        idx === 0 ? '沉稳清晰、节奏感强的播客主讲' : '轻松好奇、自然互动的对话搭档',
       localVoice: idx === 0 ? 'zh-host-warm' : `zh-guest-${idx}`,
     };
   });
 }
 
 /**
- * Splits a long podcast script into safe TTS batches (default max ~420 chars per batch)
+ * Splits a long podcast script into safe TTS batches (default max ~1500 chars for cloud TTS)
  * while keeping multi-speaker dialogue intact and splitting overly long individual turns at punctuation.
  */
 export function chunkScriptForTts(
   segments: ScriptSegment[],
-  maxCharsPerChunk = 420
+  maxCharsPerChunk = 1500
 ): TtsChunkPlan[] {
   const normalizedSegments: ScriptSegment[] = [];
 
@@ -501,7 +217,6 @@ export function chunkScriptForTts(
     if (text.length <= maxCharsPerChunk) {
       normalizedSegments.push({ ...seg, text });
     } else {
-      // Split long single turn cleanly by sentence punctuation
       const sentences = text.match(/[^。！？.!?\n]+[。！？.!?\n]*/g) ?? [text];
       let current = '';
       let subIdx = 1;
@@ -557,154 +272,4 @@ export function chunkScriptForTts(
   }
 
   return plans;
-}
-
-export interface ParsedWav {
-  sampleRate: number;
-  numChannels: number;
-  bitsPerSample: number;
-  pcmData: Uint8Array;
-}
-
-/**
- * Parses a standard RIFF/WAVE buffer (scanning chunks cleanly rather than assuming fixed 44-byte offset).
- */
-export function parseWavBuffer(bytes: Uint8Array): ParsedWav {
-  if (bytes.byteLength < 44) {
-    throw new Error('WAV 数据长度不足，无法解析');
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-  const wave = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
-  if (riff !== 'RIFF' || wave !== 'WAVE') {
-    throw new Error('音频数据不是有效的 RIFF/WAVE 格式');
-  }
-
-  let sampleRate = 24000;
-  let numChannels = 1;
-  let bitsPerSample = 16;
-  let pcmData: Uint8Array | null = null;
-
-  let offset = 12;
-  while (offset + 8 <= bytes.byteLength) {
-    const chunkId = String.fromCharCode(
-      bytes[offset],
-      bytes[offset + 1],
-      bytes[offset + 2],
-      bytes[offset + 3]
-    );
-    const chunkSize = view.getUint32(offset + 4, true);
-    const dataStart = offset + 8;
-
-    if (chunkId === 'fmt ' && chunkSize >= 16 && dataStart + 16 <= bytes.byteLength) {
-      numChannels = view.getUint16(dataStart + 2, true);
-      sampleRate = view.getUint32(dataStart + 4, true);
-      bitsPerSample = view.getUint16(dataStart + 14, true);
-    } else if (chunkId === 'data') {
-      const end = Math.min(bytes.byteLength, dataStart + chunkSize);
-      pcmData = bytes.slice(dataStart, end);
-      break;
-    }
-
-    offset = dataStart + chunkSize + (chunkSize % 2);
-  }
-
-  if (!pcmData) {
-    throw new Error('WAV 文件中未找到音频 data 块');
-  }
-
-  return { sampleRate, numChannels, bitsPerSample, pcmData };
-}
-
-/**
- * Creates a valid RIFF/WAVE binary buffer from raw little-endian PCM bytes.
- */
-export function createWavFromPcm(
-  pcmData: Uint8Array,
-  sampleRate = 24000,
-  numChannels = 1,
-  bitsPerSample = 16
-): Uint8Array {
-  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
-  const blockAlign = (numChannels * bitsPerSample) / 8;
-  const headerSize = 44;
-  const out = new Uint8Array(headerSize + pcmData.byteLength);
-  const view = new DataView(out.buffer);
-
-  const writeStr = (off: number, str: string) => {
-    for (let i = 0; i < str.length; i++) {
-      out[off + i] = str.charCodeAt(i);
-    }
-  };
-
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + pcmData.byteLength, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM fmt chunk size
-  view.setUint16(20, 1, true); // PCM format = 1
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, byteRate, true);
-  view.setUint16(32, blockAlign, true);
-  view.setUint16(34, bitsPerSample, true);
-  writeStr(36, 'data');
-  view.setUint32(40, pcmData.byteLength, true);
-  out.set(pcmData, headerSize);
-
-  return out;
-}
-
-/**
- * Seamlessly stitches multiple WAV buffers into one continuous WAV buffer,
- * inserting a subtle natural breath pause (default 280ms silence) between chunks.
- */
-export function mergeWavBuffers(
-  wavBuffers: Uint8Array[],
-  gapMs = 280
-): { wavBytes: Uint8Array; durationSec: number; sampleRate: number } {
-  if (wavBuffers.length === 0) {
-    throw new Error('没有可拼接的音频片段');
-  }
-
-  const parsed = wavBuffers.map(parseWavBuffer);
-  const { sampleRate, numChannels, bitsPerSample } = parsed[0];
-  const bytesPerSample = (numChannels * bitsPerSample) / 8;
-  const gapFrames = Math.max(0, Math.round((sampleRate * gapMs) / 1000));
-  const gapByteLength = gapFrames * bytesPerSample;
-
-  let totalPcmBytes = 0;
-  for (let i = 0; i < parsed.length; i++) {
-    totalPcmBytes += parsed[i].pcmData.byteLength;
-    if (i < parsed.length - 1) {
-      totalPcmBytes += gapByteLength;
-    }
-  }
-
-  const mergedPcm = new Uint8Array(totalPcmBytes);
-  let cursor = 0;
-  for (let i = 0; i < parsed.length; i++) {
-    mergedPcm.set(parsed[i].pcmData, cursor);
-    cursor += parsed[i].pcmData.byteLength;
-    if (i < parsed.length - 1) {
-      // Zero-filled silence gap
-      cursor += gapByteLength;
-    }
-  }
-
-  const wavBytes = createWavFromPcm(mergedPcm, sampleRate, numChannels, bitsPerSample);
-  const durationSec = totalPcmBytes / (sampleRate * bytesPerSample);
-  return { wavBytes, durationSec, sampleRate };
-}
-
-export function estimateReadingMinutes(charCount: number): number {
-  if (charCount <= 0) return 0;
-  // ~240 Chinese chars / min comfortable podcast pace
-  return Math.max(1, Math.round(charCount / 240));
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }

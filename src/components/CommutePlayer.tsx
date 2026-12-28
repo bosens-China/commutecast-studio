@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
+import {
+  Download,
+  FolderOpen,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -17,7 +26,7 @@ interface CommutePlayerProps {
   compact?: boolean;
 }
 
-const SPEED_OPTIONS = [1, 1.25, 1.5, 2] as const;
+const SPEED_OPTIONS = [0.8, 1, 1.25, 1.5, 2] as const;
 
 export function CommutePlayer({ episode, compact = false }: CommutePlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -26,29 +35,44 @@ export function CommutePlayer({ episode, compact = false }: CommutePlayerProps) 
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(episode.durationSec || 0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [volume, setVolume] = useState<number>(1);
+  const [muted, setMuted] = useState(false);
+  const [revealNote, setRevealNote] = useState<string | null>(null);
 
   if (episode.id !== prevEpisodeId) {
     setPrevEpisodeId(episode.id);
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(episode.durationSec || 0);
+    setRevealNote(null);
   }
 
-  const audioUrl = useMemo(() => {
+  const blobUrl = useMemo(() => {
+    if (episode.audioUrl) return null;
+    if (!episode.audioBlob) return null;
     return URL.createObjectURL(episode.audioBlob);
-  }, [episode.audioBlob]);
+  }, [episode.audioUrl, episode.audioBlob]);
+
+  const audioSrc = episode.audioUrl || blobUrl || `/api/episodes/${encodeURIComponent(episode.id)}/audio`;
 
   useEffect(() => {
     return () => {
-      URL.revokeObjectURL(audioUrl);
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [audioUrl]);
+  }, [blobUrl]);
 
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.playbackRate = playbackRate;
     }
   }, [playbackRate]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = muted ? 0 : volume;
+      audioRef.current.muted = muted;
+    }
+  }, [volume, muted]);
 
   const togglePlay = async () => {
     const el = audioRef.current;
@@ -88,23 +112,45 @@ export function CommutePlayer({ episode, compact = false }: CommutePlayerProps) 
   };
 
   const handleDownload = () => {
+    const isMp3 = episode.audioMimeType.includes('mpeg') || episode.audioMimeType.includes('mp3');
+    const ext = isMp3 ? 'mp3' : 'wav';
     const safeTitle = episode.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 48);
     const link = document.createElement('a');
-    link.href = audioUrl;
-    link.download = `${safeTitle || 'commutecast-episode'}.wav`;
+    link.href = audioSrc;
+    link.download = `${safeTitle || 'commutecast-episode'}.${ext}`;
     document.body.appendChild(link);
     link.click();
     link.remove();
   };
 
+  const handleRevealInFolder = async () => {
+    setRevealNote(null);
+    try {
+      const res = await fetch(`/api/episodes/${encodeURIComponent(episode.id)}/reveal`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setRevealNote(data.error || '无法在系统中定位文件');
+        return;
+      }
+      setRevealNote('已在系统文件管理器中定位');
+      window.setTimeout(() => setRevealNote(null), 2500);
+    } catch {
+      setRevealNote('无法在系统中定位文件');
+    }
+  };
+
   const safeDuration = Math.max(duration, 0.1);
   const progressPct = Math.min(100, (currentTime / safeDuration) * 100);
+  const formatExt = episode.audioMimeType.includes('mpeg') || episode.audioMimeType.includes('mp3') ? 'MP3' : 'WAV';
 
   return (
     <Card>
       <audio
         ref={audioRef}
-        src={audioUrl}
+        src={audioSrc}
+        preload="metadata"
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => {
           if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
@@ -123,17 +169,28 @@ export function CommutePlayer({ episode, compact = false }: CommutePlayerProps) 
             <span>角色：{episode.speakers.join('、')}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">{formatFileSize(episode.byteSize)}</span>
+            {revealNote && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-emerald-600">{revealNote}</span>
+              </>
+            )}
           </CardDescription>
         </div>
 
-        <Button type="button" variant="outline" size="sm" onClick={handleDownload}>
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          下载 WAV
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={() => void handleRevealInFolder()}>
+            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            在文件夹中显示
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={handleDownload}>
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            下载 {formatExt}
+          </Button>
+        </div>
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {/* Scrubber */}
         <div className="space-y-1.5">
           <input
             type="range"
@@ -156,7 +213,6 @@ export function CommutePlayer({ episode, compact = false }: CommutePlayerProps) 
           </div>
         </div>
 
-        {/* Driving-friendly controls */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"
@@ -182,7 +238,7 @@ export function CommutePlayer({ episode, compact = false }: CommutePlayerProps) 
 
             <Button
               type="button"
-              onClick={togglePlay}
+              onClick={() => void togglePlay()}
               aria-label={isPlaying ? '暂停播放' : '开始播放'}
               className="h-11 px-5"
             >
@@ -211,9 +267,38 @@ export function CommutePlayer({ episode, compact = false }: CommutePlayerProps) 
             </Button>
           </div>
 
-          <span className="hidden sm:inline text-xs text-muted-foreground">
-            支持 CarPlay / 蓝牙
-          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setMuted((m) => !m)}
+              aria-label={muted ? '取消静音' : '静音'}
+            >
+              {muted || volume === 0 ? (
+                <VolumeX className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              )}
+            </Button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={muted ? 0 : volume}
+              aria-label="音量调节"
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setVolume(next);
+                if (next > 0 && muted) setMuted(false);
+              }}
+              className="w-20 studio-range"
+            />
+            <span className="text-xs font-mono tabular-nums text-muted-foreground w-9 text-right shrink-0">
+              {muted || volume === 0 ? '静音' : `${Math.round(volume * 100)}%`}
+            </span>
+          </div>
         </div>
       </CardContent>
 

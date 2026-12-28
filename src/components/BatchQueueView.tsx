@@ -77,7 +77,7 @@ const STAGE_LABELS: Record<BatchTask['stage'], string> = {
   extracting: '提取字幕',
   transcribing: '音轨转写',
   rewriting: 'AI 车载改写',
-  synthesizing: '分段合成 WAV',
+  synthesizing: '合成并封装 MP3',
   done: '已完成',
 };
 
@@ -166,7 +166,7 @@ export function BatchQueueView({
     onAddBatchTasks(
       [
         {
-          url: 'https://www.youtube.com/watch?v=commuteDemo1',
+          url: 'https://www.youtube.com/watch?v=FpC35eggY6Y',
           videoId: `demo-${Date.now().toString().slice(-4)}a`,
           title: '端侧语音模型实战圆桌：Qwen3-ASR 与零样本播客克隆（示例）',
           isDemoTask: true,
@@ -205,7 +205,7 @@ export function BatchQueueView({
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight">批量任务队列</h1>
           <p className="text-sm text-muted-foreground">
-            批量粘贴 YouTube 链接，按优先级后台顺序完成提取、改写与合成，切页不中断。
+            批量粘贴 YouTube 链接，由后端持久化队列顺序执行，关闭或刷新浏览器不中断。
           </p>
         </div>
 
@@ -243,7 +243,12 @@ export function BatchQueueView({
           <div className="p-4">
             <div className="text-xs text-muted-foreground">进行中</div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+              <span
+                className={cn(
+                  'text-2xl font-semibold font-mono tabular-nums',
+                  counts.running > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'
+                )}
+              >
                 {counts.running}
               </span>
               <span className="text-xs text-muted-foreground">
@@ -254,14 +259,28 @@ export function BatchQueueView({
           <div className="p-4">
             <div className="text-xs text-muted-foreground">排队中</div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold font-mono tabular-nums">{counts.queued}</span>
+              <span
+                className={cn(
+                  'text-2xl font-semibold font-mono tabular-nums',
+                  counts.queued > 0 ? 'text-foreground' : 'text-muted-foreground'
+                )}
+              >
+                {counts.queued}
+              </span>
               <span className="text-xs text-muted-foreground">按优先级调度</span>
             </div>
           </div>
           <div className="p-4">
             <div className="text-xs text-muted-foreground">已完成</div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+              <span
+                className={cn(
+                  'text-2xl font-semibold font-mono tabular-nums',
+                  counts.completed > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-muted-foreground'
+                )}
+              >
                 {counts.completed}
               </span>
               <span className="text-xs text-muted-foreground">已存入音频库</span>
@@ -270,7 +289,12 @@ export function BatchQueueView({
           <div className="p-4">
             <div className="text-xs text-muted-foreground">失败（可重启）</div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold font-mono tabular-nums text-destructive">
+              <span
+                className={cn(
+                  'text-2xl font-semibold font-mono tabular-nums',
+                  counts.failed > 0 ? 'text-destructive' : 'text-muted-foreground'
+                )}
+              >
                 {counts.failed}
               </span>
               <span className="text-xs text-muted-foreground">支持单条重试</span>
@@ -285,10 +309,12 @@ export function BatchQueueView({
           <div className="space-y-0.5">
             <CardTitle className="text-sm">批量添加 YouTube 链接</CardTitle>
             <CardDescription className="text-xs">
-              每行一条链接，自动提取并去重 · 当前引擎：
-              {engineSettings.ttsMode === 'local'
-                ? `本地 ${engineSettings.ttsLocalModel}`
-                : '云端 Gemini'}
+              每行一条链接，自动提取并去重 · 当前 TTS：
+              {engineSettings.ttsEngine === 'mimo'
+                ? '小米 MiMo-V2.5'
+                : engineSettings.ttsEngine === 'local'
+                  ? `本地 ${engineSettings.ttsLocalModel}`
+                  : 'Gemini TTS'}
             </CardDescription>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={handleAddDemoBatch}>

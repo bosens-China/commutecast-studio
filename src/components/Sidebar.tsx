@@ -3,12 +3,14 @@ import {
   Check,
   Cpu,
   Headphones,
+  KeyRound,
   ListOrdered,
   Mic,
   Moon,
   Radio,
   Sparkles,
   Sun,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -22,14 +24,18 @@ interface SidebarProps {
   hasTranscript: boolean;
   hasScript: boolean;
   episodeCount: number;
+  voiceCount: number;
   queuePendingCount: number;
   queueRunning: boolean;
+  readinessLoading: boolean;
+  readinessMissingCount: number;
   engineSettings: EngineSettings;
   theme: 'light' | 'dark';
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onSelectView: (view: AppView) => void;
   onSelectStep: (step: WorkflowStep) => void;
+  onOpenQuickSetup: () => void;
   onToggleTheme: () => void;
 }
 
@@ -39,14 +45,18 @@ export function Sidebar({
   hasTranscript,
   hasScript,
   episodeCount,
+  voiceCount,
   queuePendingCount,
   queueRunning,
+  readinessLoading,
+  readinessMissingCount,
   engineSettings,
   theme,
   mobileOpen,
   onCloseMobile,
   onSelectView,
   onSelectStep,
+  onOpenQuickSetup,
   onToggleTheme,
 }: SidebarProps) {
   const steps: Array<{
@@ -165,6 +175,41 @@ export function Sidebar({
 
           <button
             type="button"
+            onClick={() => handleViewClick('voices')}
+            className={cn(
+              'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
+              activeView === 'voices'
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
+                : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
+            )}
+          >
+            <span className="flex items-center gap-2.5 whitespace-nowrap">
+              <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+              音色库
+            </span>
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {voiceCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleViewClick('keys')}
+            className={cn(
+              'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
+              activeView === 'keys'
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
+                : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
+            )}
+          >
+            <span className="flex items-center gap-2.5 whitespace-nowrap">
+              <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+              密钥与用量
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => handleViewClick('engines')}
             className={cn(
               'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
@@ -188,13 +233,40 @@ export function Sidebar({
 
       {/* Footer */}
       <div className="p-3 border-t border-sidebar-border space-y-2.5">
-        <div className="px-1.5 text-xs text-muted-foreground flex items-center justify-between">
-          <span>当前引擎</span>
-          <span className="font-mono text-foreground">
-            {engineSettings.asrMode === 'local' ? '本地' : '云端'} /{' '}
-            {engineSettings.ttsMode === 'local' ? '本地' : '云端'}
+        <button
+          type="button"
+          onClick={() => {
+            onOpenQuickSetup();
+            onCloseMobile();
+          }}
+          className={cn(
+            'w-full flex items-center justify-between gap-2 px-2.5 h-8 rounded-md border text-xs transition-colors',
+            readinessLoading
+              ? 'border-border bg-muted/40 text-muted-foreground'
+              : readinessMissingCount === 0
+                ? 'border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15'
+                : 'border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15'
+          )}
+        >
+          <span className="font-medium whitespace-nowrap truncate">
+            {readinessLoading
+              ? '检测环境中…'
+              : readinessMissingCount === 0
+                ? `环境就绪 · ${
+                    engineSettings.ttsEngine === 'mimo'
+                      ? 'MiMo'
+                      : engineSettings.ttsEngine === 'local'
+                        ? '本地'
+                        : 'Gemini'
+                  } / ${engineSettings.asrMode === 'local' ? '本地' : '云端'}`
+                : `待配置 ${readinessMissingCount} 项`}
           </span>
-        </div>
+          {!readinessLoading && (
+            <span className="text-[11px] opacity-80 whitespace-nowrap shrink-0">
+              {readinessMissingCount === 0 ? '设置' : '去检查'}
+            </span>
+          )}
+        </button>
 
         <Button
           type="button"
