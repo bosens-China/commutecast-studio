@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <defs>
+    <linearGradient id="cc-amber" x1="16" y1="6" x2="16" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7.5" fill="#18181b" stroke="#27272a" stroke-width="1" />
+  <rect x="5" y="13" width="3" height="6" rx="1.5" fill="#d4d4d8" />
+  <rect x="9.75" y="9" width="3" height="14" rx="1.5" fill="#fafafa" />
+  <rect x="14.5" y="6" width="3" height="20" rx="1.5" fill="url(#cc-amber)" />
+  <rect x="19.25" y="10" width="3" height="12" rx="1.5" fill="#fafafa" />
+  <rect x="24" y="12.5" width="3" height="7" rx="1.5" fill="#d4d4d8" />
+</svg>

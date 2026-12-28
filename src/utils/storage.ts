@@ -11,6 +11,7 @@ import type {
   RewriteQualityReport,
   ScriptSegment,
   SpeakerVoiceConfig,
+  ThemePreference,
   VideoMeta,
   WorkflowStep,
 } from '../types';
@@ -81,17 +82,17 @@ export function saveEngineSettings(settings: EngineSettings): void {
   }
 }
 
-export function loadThemePreference(): 'light' | 'dark' {
+export function loadThemePreference(): ThemePreference {
   try {
     const saved = localStorage.getItem(THEME_KEY);
-    if (saved === 'dark' || saved === 'light') return saved;
+    if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
   } catch {
     // ignore
   }
-  return 'light';
+  return 'system';
 }
 
-export function saveThemePreference(theme: 'light' | 'dark'): void {
+export function saveThemePreference(theme: ThemePreference): void {
   try {
     localStorage.setItem(THEME_KEY, theme);
   } catch {
@@ -99,8 +100,17 @@ export function saveThemePreference(theme: 'light' | 'dark'): void {
   }
 }
 
-const VALID_APP_VIEWS = new Set<AppView>(['workflow', 'queue', 'library', 'voices', 'keys', 'engines']);
+const VALID_APP_VIEWS = new Set<AppView>(['studio', 'library', 'voices', 'settings']);
 const VALID_WORKFLOW_STEPS = new Set<WorkflowStep>([1, 2, 3]);
+
+function migrateActiveView(rawView: unknown): AppView {
+  if (typeof rawView === 'string') {
+    if (VALID_APP_VIEWS.has(rawView as AppView)) return rawView as AppView;
+    if (rawView === 'workflow' || rawView === 'queue') return 'studio';
+    if (rawView === 'keys' || rawView === 'engines') return 'settings';
+  }
+  return 'studio';
+}
 
 export function loadSessionDraft(): SessionDraft | null {
   try {
@@ -108,8 +118,7 @@ export function loadSessionDraft(): SessionDraft | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SessionDraft>;
     if (!parsed || typeof parsed !== 'object') return null;
-    const activeView: AppView =
-      parsed.activeView && VALID_APP_VIEWS.has(parsed.activeView) ? parsed.activeView : 'workflow';
+    const activeView = migrateActiveView(parsed.activeView);
     const workflowStep: WorkflowStep =
       parsed.workflowStep && VALID_WORKFLOW_STEPS.has(parsed.workflowStep)
         ? parsed.workflowStep

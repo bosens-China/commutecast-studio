@@ -1,31 +1,60 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, FolderOpen, Headphones, Search, Trash2 } from 'lucide-react';
+import { CheckCircle2, Headphones, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import type { PodcastEpisode } from '../types';
-import { formatFileSize, formatTimestamp } from '../utils/podcastPipeline';
-import { CommutePlayer } from './CommutePlayer';
+import { EpisodeBranchCard } from './library/EpisodeBranchCard';
+import { RenameEpisodeDialog } from './library/RenameEpisodeDialog';
 
 interface LibraryViewProps {
   episodes: PodcastEpisode[];
+  playingEpisodeId: string | null;
+  isPlaying: boolean;
+  branchNotice?: string | null;
+  onDismissBranchNotice?: () => void;
+  onPlayEpisode: (ep: PodcastEpisode) => void;
+  onTogglePlay: () => void;
+  onOpenImmersive: (ep: PodcastEpisode) => void;
+  onEditBranch: (ep: PodcastEpisode) => void;
+  onRenameEpisode?: (id: string, patch: { title: string; branchLabel?: string }) => Promise<void>;
   onDeleteEpisode: (id: string) => Promise<void>;
   onGoCreateNew: () => void;
 }
 
-export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: LibraryViewProps) {
+export function LibraryView({
+  episodes,
+  playingEpisodeId,
+  isPlaying,
+  branchNotice,
+  onDismissBranchNotice,
+  onPlayEpisode,
+  onTogglePlay,
+  onOpenImmersive,
+  onEditBranch,
+  onRenameEpisode,
+  onDeleteEpisode,
+  onGoCreateNew,
+}: LibraryViewProps) {
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(episodes[0]?.id ?? null);
-  const [showScript, setShowScript] = useState(false);
   const [outputDir, setOutputDir] = useState<string>('~/Music/CommuteCast');
+  const [renamingEpisode, setRenamingEpisode] = useState<PodcastEpisode | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { mode: 'audio'; episode: PodcastEpisode }
+    | { mode: 'branch'; episode: PodcastEpisode; siblingCount: number }
+    | { mode: 'group'; branches: PodcastEpisode[] }
+    | null
+  >(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,42 +75,107 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
     return episodes.filter(
       (ep) =>
         ep.title.toLowerCase().includes(q) ||
+        (ep.originalTitle?.toLowerCase().includes(q) ?? false) ||
         ep.sourceAuthor.toLowerCase().includes(q) ||
+        (ep.branchLabel?.toLowerCase().includes(q) ?? false) ||
+        ep.engineLabel.toLowerCase().includes(q) ||
         ep.speakers.some((s) => s.toLowerCase().includes(q))
     );
   }, [episodes, search]);
 
-  const activeEpisode = useMemo(() => {
-    if (filtered.length === 0) return null;
-    return filtered.find((e) => e.id === selectedId) ?? filtered[0];
-  }, [filtered, selectedId]);
+  const groupedEpisodes = useMemo(() => {
+    const groupMap = new Map<string, PodcastEpisode[]>();
+    for (const ep of filtered) {
+      const key = ep.groupId || ep.id;
+      const list = groupMap.get(key);
+      if (list) list.push(ep);
+      else groupMap.set(key, [ep]);
+    }
+    const groups = Array.from(groupMap.entries()).map(([groupId, list]) => {
+      const sorted = [...list].sort((a, b) => b.createdAt - a.createdAt);
+      return {
+        groupId,
+        latestCreatedAt: sorted[0]?.createdAt ?? 0,
+        branches: sorted,
+      };
+    });
+    groups.sort((a, b) => b.latestCreatedAt - a.latestCreatedAt);
+    return groups;
+  }, [filtered]);
 
-  const formatDate = (ts: number) =>
-    new Intl.DateTimeFormat('zh-CN', {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(ts));
-
-  const handleReveal = (id: string) => {
-    void fetch(`/api/episodes/${encodeURIComponent(id)}/reveal`, { method: 'POST' }).catch(
+  const handleReveal = (ep: PodcastEpisode) => {
+    void fetch(`/api/episodes/${encodeURIComponent(ep.id)}/reveal`, { method: 'POST' }).catch(
       () => {}
     );
+  };
+
+  const handleDownload = (ep: PodcastEpisode) => {
+    const isMp3 = ep.audioMimeType.includes('mpeg') || ep.audioMimeType.includes('mp3');
+    const ext = isMp3 ? 'mp3' : 'wav';
+    const safeTitle = ep.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 48);
+    const link = document.createElement('a');
+    link.href = ep.audioUrl || `/api/episodes/${encodeURIComponent(ep.id)}/audio`;
+    link.download = `${safeTitle || 'commutecast-episode'}.${ext}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const handleConfirmRename = async (patch: { title: string; branchLabel?: string }) => {
+    if (!renamingEpisode) return;
+    if (onRenameEpisode) {
+      await onRenameEpisode(renamingEpisode.id, patch);
+      return;
+    }
+    const res = await fetch(`/api/episodes/${encodeURIComponent(renamingEpisode.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      throw new Error('重命名接口暂不可用，请刷新页面或检查服务状态');
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      if (deleteTarget.mode === 'group') {
+        for (const ep of deleteTarget.branches) {
+          await onDeleteEpisode(ep.id);
+        }
+      } else {
+        await onDeleteEpisode(deleteTarget.episode.id);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : '删除失败，请稍后重试');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">车载音频库</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight">播客库</h1>
+            {episodes.length > 0 && (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+                {groupedEpisodes.length} 组 · {episodes.length} 期
+              </span>
+            )}
+          </div>
           <p className="text-sm text-muted-foreground">
-            成品 MP3 持久化保存至系统目录{' '}
-            <code className="text-foreground font-mono text-xs">{outputDir}</code>，支持拖动进度条与断点续播。
+            成品 MP3 已持久化至 <code className="text-foreground text-xs">{outputDir}</code>
+            ，支持右键卡片快速重命名、打开文件夹或删除。
           </p>
         </div>
 
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full sm:w-72">
           <Search
             className="h-4 w-4 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
@@ -90,12 +184,31 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            aria-label="搜索已保存播客"
-            placeholder="搜索标题、频道或角色..."
+            aria-label="搜索播客库"
+            placeholder="搜索标题、英文原题、作者、角色或版本..."
             className="pl-8"
           />
         </div>
       </div>
+
+      {branchNotice && (
+        <div className="rounded-lg border border-emerald-600/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span className="truncate">{branchNotice}</span>
+          </div>
+          {onDismissBranchNotice && (
+            <button
+              type="button"
+              onClick={onDismissBranchNotice}
+              aria-label="关闭提示"
+              className="opacity-70 hover:opacity-100 shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {episodes.length === 0 ? (
         <Card className="py-12 text-center">
@@ -104,9 +217,10 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
               <Headphones className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-base font-medium">音频库里还没有播客</h2>
+              <h2 className="text-base font-medium">播客库里还没有单集</h2>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                在工作流或批量队列中合成第一期通勤播客后，会自动写入 {outputDir} 并显示在这里。
+                在制作台粘贴 YouTube 链接、上传音视频或文本，一键生成后会自动保存至 {outputDir}{' '}
+                并展示在这里。
               </p>
             </div>
             <Button type="button" onClick={onGoCreateNew}>
@@ -114,112 +228,110 @@ export function LibraryView({ episodes, onDeleteEpisode, onGoCreateNew }: Librar
             </Button>
           </CardContent>
         </Card>
+      ) : groupedEpisodes.length === 0 ? (
+        <Card className="py-10 text-center">
+          <CardContent className="space-y-2">
+            <p className="text-sm font-medium">未找到匹配「{search}」的播客</p>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setSearch('')}>
+              清空搜索关键词
+            </Button>
+          </CardContent>
+        </Card>
       ) : (
-        <div className="space-y-6">
-          {activeEpisode && (
-            <div className="space-y-2.5">
-              <CommutePlayer episode={activeEpisode} />
-              {activeEpisode.segments.length > 0 && (
-                <>
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => setShowScript((v) => !v)}
-                    >
-                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                      {showScript ? '收起完整台词' : '查看完整台词'}
-                    </Button>
-                  </div>
-                  {showScript && (
-                    <Card>
-                      <CardContent className="pt-4 space-y-2 max-h-72 overflow-y-auto">
-                        {activeEpisode.segments.map((seg) => (
-                          <p key={seg.id} className="text-sm leading-relaxed text-foreground/90">
-                            <span className="font-medium text-foreground mr-1.5">
-                              〔{seg.speaker}〕
-                            </span>
-                            {seg.text}
-                          </p>
-                        ))}
-                      </CardContent>
-                    </Card>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-
-          <Card className="py-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="pl-4">播客单集</TableHead>
-                  <TableHead>角色与引擎</TableHead>
-                  <TableHead className="text-right">时长</TableHead>
-                  <TableHead className="text-right">体积</TableHead>
-                  <TableHead className="text-right">生成时间</TableHead>
-                  <TableHead className="text-right pr-4">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((ep) => {
-                  const selected = activeEpisode?.id === ep.id;
-                  return (
-                    <TableRow key={ep.id} data-state={selected ? 'selected' : undefined}>
-                      <TableCell className="pl-4 whitespace-normal">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedId(ep.id)}
-                          className="text-left font-medium text-foreground hover:underline underline-offset-4"
-                        >
-                          {ep.title}
-                        </button>
-                        <div className="text-xs text-muted-foreground mt-0.5">{ep.sourceAuthor}</div>
-                      </TableCell>
-                      <TableCell className="text-xs whitespace-normal">
-                        <div>{ep.speakers.join('、')}</div>
-                        <div className="text-muted-foreground mt-0.5">{ep.engineLabel}</div>
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {formatTimestamp(ep.durationSec)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
-                        {formatFileSize(ep.byteSize)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
-                        {formatDate(ep.createdAt)}
-                      </TableCell>
-                      <TableCell className="text-right pr-4 whitespace-nowrap">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => handleReveal(ep.id)}
-                          aria-label={`在文件夹中显示「${ep.title}」`}
-                        >
-                          <FolderOpen className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => void onDeleteEpisode(ep.id)}
-                          aria-label={`删除播客「${ep.title}」`}
-                          className="text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </Card>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
+          {groupedEpisodes.map((group) => (
+            <EpisodeBranchCard
+              key={group.groupId}
+              branches={group.branches}
+              playingEpisodeId={playingEpisodeId}
+              isPlaying={isPlaying}
+              onPlay={onPlayEpisode}
+              onTogglePlay={onTogglePlay}
+              onOpenImmersive={onOpenImmersive}
+              onEditBranch={onEditBranch}
+              onRequestRename={(ep) => setRenamingEpisode(ep)}
+              onReveal={handleReveal}
+              onDownload={handleDownload}
+              onDeleteEpisode={(ep, isMultiBranch) => {
+                setDeleteError(null);
+                setDeleteTarget(
+                  isMultiBranch
+                    ? { mode: 'branch', episode: ep, siblingCount: group.branches.length - 1 }
+                    : { mode: 'audio', episode: ep }
+                );
+              }}
+              onDeleteAllBranches={(branches) => {
+                setDeleteError(null);
+                setDeleteTarget({ mode: 'group', branches });
+              }}
+            />
+          ))}
         </div>
       )}
+
+      <RenameEpisodeDialog
+        open={Boolean(renamingEpisode)}
+        episode={renamingEpisode}
+        onOpenChange={(open) => {
+          if (!open) setRenamingEpisode(null);
+        }}
+        onConfirm={handleConfirmRename}
+      />
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {deleteTarget?.mode === 'group'
+                ? '删除整组音频'
+                : deleteTarget?.mode === 'branch'
+                  ? '删除当前分支'
+                  : '删除音频'}
+            </DialogTitle>
+            <DialogDescription>
+              {deleteTarget?.mode === 'group'
+                ? `确定要删除「${deleteTarget.branches[0]?.title}」及其全部 ${deleteTarget.branches.length} 个分支吗？对应的本地音频文件都会被永久移除，且无法撤销。`
+                : deleteTarget?.mode === 'branch'
+                  ? `确定要删除分支「${deleteTarget.episode.branchLabel || deleteTarget.episode.title}」吗？该分支的本地音频文件将被移除，其余 ${deleteTarget.siblingCount} 个分支会保留。`
+                  : `确定要删除音频「${deleteTarget?.episode.title}」吗？此操作会移除该期播客及本地音频文件，且无法撤销。`}
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError && (
+            <p role="alert" className="text-xs text-destructive">
+              {deleteError}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDeleting}
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteError(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isDeleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {isDeleting ? '删除中...' : '确认删除'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

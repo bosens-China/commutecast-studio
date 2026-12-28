@@ -119,7 +119,7 @@ export function SourceComparisonAndPreview({
                 </Button>
               )}
               <Button type="button" size="sm" onClick={onProceedToRewrite}>
-                进入 AI 车载改写
+                进入 AI 播客改写
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             </div>

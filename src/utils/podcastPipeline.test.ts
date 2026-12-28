@@ -95,7 +95,7 @@ test('buildSkillPromptPackage injects dynamic context and switches to 2-step flo
     durationSec: 1800,
   });
 
-  assert.ok(shortPkg.includes('双人晨间对谈'));
+  assert.ok(shortPkg.includes('双人深度对谈'));
   assert.ok(shortPkg.includes('6–8 分钟'));
   assert.ok(shortPkg.includes('保留内存对比数据'));
   assert.ok(shortPkg.includes('可用音色数量：2'));
@@ -268,7 +268,8 @@ test('buildOptimizationPrompt includes preset instructions, custom note, title, 
     '测试视频标题',
     '这是视频简介章节：00:00 开场与 Qwen3-ASR 实测'
   );
-  assert.ok(out.includes('〔小明〕'));
+  assert.ok(out.includes('〔主播〕'));
+  assert.ok(out.includes('代码/架构图/对比图听觉转译'));
   assert.ok(out.includes('多讲一点显卡显存细节'));
   assert.ok(out.includes('测试视频标题'));
   assert.ok(out.includes('00:00 开场与 Qwen3-ASR 实测'));

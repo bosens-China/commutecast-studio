@@ -7,12 +7,6 @@ const PRIORITY_WEIGHT: Record<TaskPriority, number> = {
   low: 2,
 };
 
-export const PRIORITY_LABELS: Record<TaskPriority, string> = {
-  high: '高优先级',
-  normal: '普通',
-  low: '低优先级',
-};
-
 export interface ParsedBatchUrls {
   validItems: Array<{ url: string; videoId: string }>;
   duplicateCount: number;

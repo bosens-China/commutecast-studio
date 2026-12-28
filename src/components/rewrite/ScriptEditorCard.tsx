@@ -92,7 +92,7 @@ export function ScriptEditorCard({
             id="podcast-episode-title"
             value={podcastTitle}
             onChange={(e) => onChangePodcastTitle(e.target.value)}
-            placeholder="输入本期车载播客标题"
+            placeholder="输入本期中文播客标题"
           />
         </div>
 

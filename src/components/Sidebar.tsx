@@ -1,109 +1,138 @@
-import {
-  AudioWaveform,
-  Check,
-  Cpu,
-  Headphones,
-  KeyRound,
-  ListOrdered,
-  Mic,
-  Moon,
-  Radio,
-  Sparkles,
-  Sun,
-  Users,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { useId } from 'react';
+import { Link } from '@tanstack/react-router';
+import { Headphones, Settings, Sparkles, Users } from 'lucide-react';
 import { cn } from 'cn';
-import type { AppView, EngineSettings, WorkflowStep } from '../types';
+import type { AppView, EngineSettings } from '../types';
 
-interface SidebarProps {
+export interface SidebarProps {
   activeView: AppView;
-  workflowStep: WorkflowStep;
-  hasTranscript: boolean;
-  hasScript: boolean;
   episodeCount: number;
+  episodeGroupCount?: number;
   voiceCount: number;
   queuePendingCount: number;
   queueRunning: boolean;
   readinessLoading: boolean;
   readinessMissingCount: number;
   engineSettings: EngineSettings;
-  theme: 'light' | 'dark';
-  mobileOpen: boolean;
-  onCloseMobile: () => void;
-  onSelectView: (view: AppView) => void;
-  onSelectStep: (step: WorkflowStep) => void;
   onOpenQuickSetup: () => void;
-  onToggleTheme: () => void;
 }
+
+export function BrandWaveformIcon({ className }: { className?: string }) {
+  const gradId = useId();
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      className={cn('h-7 w-7 shrink-0 rounded-lg shadow-xs', className)}
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="16" y1="6" x2="16" y2="26" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fbbf24" />
+          <stop offset="100%" stopColor="#f59e0b" />
+        </linearGradient>
+      </defs>
+      <rect
+        x="0.5"
+        y="0.5"
+        width="31"
+        height="31"
+        rx="7.5"
+        fill="#18181b"
+        stroke="#27272a"
+        strokeWidth="1"
+      />
+      <rect x="5" y="13" width="3" height="6" rx="1.5" fill="#d4d4d8" />
+      <rect x="9.75" y="9" width="3" height="14" rx="1.5" fill="#fafafa" />
+      <rect x="14.5" y="6" width="3" height="20" rx="1.5" fill={`url(#${gradId})`} />
+      <rect x="19.25" y="10" width="3" height="12" rx="1.5" fill="#fafafa" />
+      <rect x="24" y="12.5" width="3" height="7" rx="1.5" fill="#d4d4d8" />
+    </svg>
+  );
+}
+
+type NavRoutePath = '/studio' | '/library' | '/voices' | '/settings';
 
 export function Sidebar({
   activeView,
-  workflowStep,
-  hasTranscript,
-  hasScript,
   episodeCount,
+  episodeGroupCount,
   voiceCount,
   queuePendingCount,
   queueRunning,
   readinessLoading,
   readinessMissingCount,
   engineSettings,
-  theme,
-  mobileOpen,
-  onCloseMobile,
-  onSelectView,
-  onSelectStep,
   onOpenQuickSetup,
-  onToggleTheme,
 }: SidebarProps) {
-  const steps: Array<{
-    step: WorkflowStep;
-    title: string;
-    icon: typeof Mic;
-    done: boolean;
+  const libraryBadge =
+    episodeGroupCount !== undefined && episodeGroupCount !== episodeCount
+      ? `${episodeGroupCount}/${episodeCount}`
+      : String(episodeGroupCount ?? episodeCount);
+
+  const navItems: Array<{
+    view: AppView;
+    to: NavRoutePath;
+    label: string;
+    icon: typeof Sparkles;
+    badge?: string;
+    highlightBadge?: boolean;
   }> = [
-    { step: 1, title: '1. 素材输入', icon: Mic, done: hasTranscript },
-    { step: 2, title: '2. AI 改写', icon: Sparkles, done: hasScript },
-    { step: 3, title: '3. 音频合成', icon: AudioWaveform, done: false },
+    {
+      view: 'studio',
+      to: '/studio',
+      label: '制作台',
+      icon: Sparkles,
+      badge:
+        queueRunning || queuePendingCount > 0
+          ? queueRunning
+            ? `运行 · ${queuePendingCount}`
+            : String(queuePendingCount)
+          : undefined,
+      highlightBadge: queueRunning,
+    },
+    {
+      view: 'library',
+      to: '/library',
+      label: '播客库',
+      icon: Headphones,
+      badge: libraryBadge,
+    },
+    {
+      view: 'voices',
+      to: '/voices',
+      label: '音色库',
+      icon: Users,
+      badge: String(voiceCount),
+    },
   ];
 
-  const handleStepClick = (step: WorkflowStep) => {
-    onSelectView('workflow');
-    onSelectStep(step);
-    onCloseMobile();
-  };
+  const isSettingsActive = activeView === 'settings';
+  const settingsModeLabel =
+    engineSettings.asrMode === 'local' || engineSettings.ttsMode === 'local' ? '本地' : '云端';
 
-  const handleViewClick = (view: AppView) => {
-    onSelectView(view);
-    onCloseMobile();
-  };
+  return (
+    <aside className="hidden lg:block w-60 shrink-0 h-screen sticky top-0 border-r border-sidebar-border">
+      <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+        {/* Brand */}
+        <Link
+          to="/studio"
+          className="flex h-14 items-center gap-2.5 px-4 border-b border-sidebar-border hover:bg-sidebar-accent/40 transition-colors"
+        >
+          <BrandWaveformIcon />
+          <span className="font-semibold text-sm tracking-tight whitespace-nowrap truncate">
+            晨途播客工坊
+          </span>
+        </Link>
 
-  const navContent = (
-    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      {/* Brand */}
-      <div className="flex h-14 items-center gap-2.5 px-4 border-b border-sidebar-border">
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-          <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-        </div>
-        <span className="font-semibold text-sm tracking-tight whitespace-nowrap truncate">
-          晨途播客工坊
-        </span>
-      </div>
-
-      {/* Navigation */}
-      <nav aria-label="主工作台导航" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        <div className="space-y-1">
-          <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">制作工作流</p>
-          {steps.map(({ step, title, icon: Icon, done }) => {
-            const isActive = activeView === 'workflow' && workflowStep === step;
+        {/* Primary Navigation */}
+        <nav aria-label="主工作台导航" className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          {navItems.map(({ view, to, label, icon: Icon, badge, highlightBadge }) => {
+            const isActive = activeView === view;
             return (
-              <button
-                key={step}
-                type="button"
-                onClick={() => handleStepClick(step)}
+              <Link
+                key={view}
+                to={to}
                 className={cn(
                   'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
                   isActive
@@ -111,201 +140,80 @@ export function Sidebar({
                     : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
                 )}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
+                <span className="flex items-center gap-2.5 whitespace-nowrap min-w-0">
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate whitespace-nowrap">{title}</span>
+                  <span className="truncate">{label}</span>
                 </span>
-                {done && (
-                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                {badge !== undefined && (
+                  <span
+                    className={cn(
+                      'font-mono text-xs tabular-nums whitespace-nowrap shrink-0',
+                      highlightBadge
+                        ? 'text-amber-600 dark:text-amber-400 font-medium'
+                        : 'text-muted-foreground'
+                    )}
+                  >
+                    {badge}
+                  </span>
                 )}
-              </button>
+              </Link>
             );
           })}
-        </div>
+        </nav>
 
-        <Separator />
-
-        <div className="space-y-1">
-          <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">队列与资源</p>
-
-          <button
-            type="button"
-            onClick={() => handleViewClick('queue')}
+        {/* Footer: Settings + Environment Readiness */}
+        <div className="p-3 border-t border-sidebar-border space-y-2">
+          <Link
+            to="/settings"
             className={cn(
               'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
-              activeView === 'queue'
+              isSettingsActive
                 ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
                 : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
             )}
           >
-            <span className="flex items-center gap-2.5 whitespace-nowrap">
-              <ListOrdered className="h-4 w-4 shrink-0" aria-hidden="true" />
-              批量任务队列
+            <span className="flex items-center gap-2.5 whitespace-nowrap min-w-0">
+              <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">设置</span>
             </span>
-            <span
-              className={cn(
-                'font-mono text-xs tabular-nums whitespace-nowrap',
-                queueRunning
-                  ? 'text-amber-600 dark:text-amber-400 font-medium'
-                  : 'text-muted-foreground'
-              )}
-            >
-              {queueRunning ? `运行 · ${queuePendingCount}` : queuePendingCount}
+            <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0">
+              {settingsModeLabel}
             </span>
-          </button>
+          </Link>
 
           <button
             type="button"
-            onClick={() => handleViewClick('library')}
+            onClick={onOpenQuickSetup}
             className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
-              activeView === 'library'
-                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
+              'w-full flex items-center justify-between gap-2 px-2.5 h-8 rounded-md border text-xs transition-colors',
+              readinessLoading
+                ? 'border-border bg-muted/40 text-muted-foreground'
+                : readinessMissingCount === 0
+                  ? 'border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15'
+                  : 'border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15'
             )}
           >
-            <span className="flex items-center gap-2.5 whitespace-nowrap">
-              <Headphones className="h-4 w-4 shrink-0" aria-hidden="true" />
-              车载音频库
+            <span className="font-medium whitespace-nowrap truncate">
+              {readinessLoading
+                ? '检测环境中…'
+                : readinessMissingCount === 0
+                  ? `环境就绪 · ${
+                      engineSettings.ttsEngine === 'mimo'
+                        ? 'MiMo'
+                        : engineSettings.ttsEngine === 'local'
+                          ? '本地'
+                          : 'Gemini'
+                    } / ${engineSettings.asrMode === 'local' ? '本地' : '云端'}`
+                  : `待配置 ${readinessMissingCount} 项`}
             </span>
-            <span className="font-mono text-xs tabular-nums text-muted-foreground">
-              {episodeCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleViewClick('voices')}
-            className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
-              activeView === 'voices'
-                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
+            {!readinessLoading && (
+              <span className="text-[11px] opacity-80 whitespace-nowrap shrink-0">
+                {readinessMissingCount === 0 ? '设置' : '去检查'}
+              </span>
             )}
-          >
-            <span className="flex items-center gap-2.5 whitespace-nowrap">
-              <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
-              音色库
-            </span>
-            <span className="font-mono text-xs tabular-nums text-muted-foreground">
-              {voiceCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleViewClick('keys')}
-            className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
-              activeView === 'keys'
-                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
-            )}
-          >
-            <span className="flex items-center gap-2.5 whitespace-nowrap">
-              <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
-              密钥与用量
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleViewClick('engines')}
-            className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
-              activeView === 'engines'
-                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
-            )}
-          >
-            <span className="flex items-center gap-2.5 whitespace-nowrap">
-              <Cpu className="h-4 w-4 shrink-0" aria-hidden="true" />
-              引擎与硬件
-            </span>
-            <span className="text-xs text-muted-foreground whitespace-nowrap">
-              {engineSettings.asrMode === 'local' || engineSettings.ttsMode === 'local'
-                ? '本地'
-                : '云端'}
-            </span>
           </button>
         </div>
-      </nav>
-
-      {/* Footer */}
-      <div className="p-3 border-t border-sidebar-border space-y-2.5">
-        <button
-          type="button"
-          onClick={() => {
-            onOpenQuickSetup();
-            onCloseMobile();
-          }}
-          className={cn(
-            'w-full flex items-center justify-between gap-2 px-2.5 h-8 rounded-md border text-xs transition-colors',
-            readinessLoading
-              ? 'border-border bg-muted/40 text-muted-foreground'
-              : readinessMissingCount === 0
-                ? 'border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15'
-                : 'border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15'
-          )}
-        >
-          <span className="font-medium whitespace-nowrap truncate">
-            {readinessLoading
-              ? '检测环境中…'
-              : readinessMissingCount === 0
-                ? `环境就绪 · ${
-                    engineSettings.ttsEngine === 'mimo'
-                      ? 'MiMo'
-                      : engineSettings.ttsEngine === 'local'
-                        ? '本地'
-                        : 'Gemini'
-                  } / ${engineSettings.asrMode === 'local' ? '本地' : '云端'}`
-                : `待配置 ${readinessMissingCount} 项`}
-          </span>
-          {!readinessLoading && (
-            <span className="text-[11px] opacity-80 whitespace-nowrap shrink-0">
-              {readinessMissingCount === 0 ? '设置' : '去检查'}
-            </span>
-          )}
-        </button>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onToggleTheme}
-          className="w-full justify-center"
-        >
-          {theme === 'dark' ? (
-            <>
-              <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-              浅色外观
-            </>
-          ) : (
-            <>
-              <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-              深色外观
-            </>
-          )}
-        </Button>
       </div>
-    </div>
-  );
-
-  return (
-    <>
-      <aside className="hidden lg:block w-60 shrink-0 h-screen sticky top-0 border-r border-sidebar-border">
-        {navContent}
-      </aside>
-
-      <Sheet open={mobileOpen} onOpenChange={(open) => !open && onCloseMobile()}>
-        <SheetContent side="left" className="w-64 p-0" showCloseButton={false}>
-          <SheetTitle className="sr-only">主工作台导航</SheetTitle>
-          <SheetDescription className="sr-only">
-            切换制作步骤、批量队列、音频库或引擎设置
-          </SheetDescription>
-          {navContent}
-        </SheetContent>
-      </Sheet>
-    </>
+    </aside>
   );
 }

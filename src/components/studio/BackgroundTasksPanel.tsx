@@ -1,0 +1,315 @@
+import { useMemo, useRef } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Eraser,
+  Headphones,
+  Loader2,
+  Maximize2,
+  Pause,
+  Play,
+  RotateCcw,
+  Square,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
+import { cn } from 'cn';
+import type { BatchTask, PodcastEpisode } from '../../types';
+import { sortTasksForDisplay, summarizeQueueCounts } from '../../utils/batchQueue';
+import { ActionTooltip } from '../ui/action-tooltip';
+
+export interface BackgroundTasksPanelProps {
+  tasks: BatchTask[];
+  episodes: PodcastEpisode[];
+  queueEnabled: boolean;
+  onToggleQueueEnabled: () => void;
+  onCancelRunningTask: () => void;
+  onRestartTask: (taskId: string) => void;
+  onRestartAllFailed: () => void;
+  onAttachAudioAndRetry: (taskId: string, file: File) => void;
+  onDeleteTask: (taskId: string) => void;
+  onClearCompletedHistory: () => void;
+  onPlayEpisode?: (episode: PodcastEpisode) => void;
+  onOpenImmersive?: (episode: PodcastEpisode) => void;
+}
+
+const STAGE_LABELS: Record<BatchTask['stage'], string> = {
+  idle: '等待调度',
+  extracting: '提取字幕',
+  transcribing: '音轨转写',
+  rewriting: 'AI 播客脚本改写',
+  synthesizing: '合成并封装 MP3',
+  done: '已完成',
+};
+
+const KIND_BADGE: Record<NonNullable<BatchTask['kind']>, string> = {
+  youtube: 'YouTube',
+  audio: '音视频',
+  text: '文本',
+  branch: '分支',
+};
+
+export function BackgroundTasksPanel({
+  tasks,
+  episodes,
+  queueEnabled,
+  onToggleQueueEnabled,
+  onCancelRunningTask,
+  onRestartTask,
+  onRestartAllFailed,
+  onAttachAudioAndRetry,
+  onDeleteTask,
+  onClearCompletedHistory,
+  onPlayEpisode,
+  onOpenImmersive,
+}: BackgroundTasksPanelProps) {
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const attachTaskIdRef = useRef<string | null>(null);
+
+  const counts = useMemo(() => summarizeQueueCounts(tasks), [tasks]);
+  const sortedTasks = useMemo(() => sortTasksForDisplay(tasks), [tasks]);
+  const episodeMap = useMemo(() => new Map(episodes.map((ep) => [ep.id, ep])), [episodes]);
+
+  if (tasks.length === 0) return null;
+
+  return (
+    <Card>
+      <input
+        ref={attachInputRef}
+        type="file"
+        accept="audio/*,video/*,.mp3,.m4a,.wav,.webm,.ogg,.flac,.mp4,.mov,.mkv"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          const taskId = attachTaskIdRef.current;
+          if (file && taskId) {
+            onAttachAudioAndRetry(taskId, file);
+          }
+          if (attachInputRef.current) attachInputRef.current.value = '';
+          attachTaskIdRef.current = null;
+        }}
+      />
+
+      <CardHeader className="px-4 sm:px-6 flex flex-row flex-wrap items-center justify-between gap-2.5 border-b pb-3.5">
+        <div className="space-y-0.5 min-w-0">
+          <CardTitle className="text-sm flex flex-wrap items-center gap-2">
+            <span>后台生成任务</span>
+            <span className="text-xs font-normal text-muted-foreground tabular-nums">
+              进行中 {counts.running} · 排队 {counts.queued} · 完成 {counts.completed}
+            </span>
+            {counts.failed > 0 && (
+              <Badge variant="destructive" className="tabular-nums">
+                失败 {counts.failed}
+              </Badge>
+            )}
+          </CardTitle>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={onToggleQueueEnabled}>
+            {queueEnabled ? (
+              <>
+                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                暂停
+              </>
+            ) : (
+              <>
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                继续
+              </>
+            )}
+          </Button>
+          {counts.failed > 0 && (
+            <Button type="button" variant="outline" size="sm" onClick={onRestartAllFailed}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              重试失败
+            </Button>
+          )}
+          {counts.running > 0 && (
+            <ActionTooltip tip="取消当前任务">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="取消当前任务"
+                onClick={onCancelRunningTask}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Square className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </ActionTooltip>
+          )}
+          {counts.completed > 0 && (
+            <ActionTooltip tip="清空已完成">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="清空已完成"
+                onClick={onClearCompletedHistory}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </ActionTooltip>
+          )}
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-0 divide-y divide-border">
+        {sortedTasks.map((task) => {
+          const ep = task.episodeId ? episodeMap.get(task.episodeId) : undefined;
+          const kind = task.kind ?? 'youtube';
+          return (
+            <div key={task.id} className="p-4 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  {task.coverUrl && (
+                    <img
+                      src={task.coverUrl}
+                      alt=""
+                      className="h-11 w-16 rounded object-cover shrink-0 border border-border bg-muted"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="secondary">{KIND_BADGE[kind]}</Badge>
+                      {task.branchLabel && (
+                        <Badge
+                          variant="outline"
+                          className="border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                        >
+                          {task.branchLabel}
+                        </Badge>
+                      )}
+                      <span className="text-sm font-medium text-foreground truncate max-w-full">
+                        {task.title || task.url || '未命名任务'}
+                      </span>
+                    </div>
+                    {task.originalTitle && task.originalTitle !== task.title && (
+                      <p className="text-xs text-muted-foreground truncate">
+                        原题：{task.originalTitle}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
+                      {task.status === 'running' && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600 shrink-0" />
+                      )}
+                      {task.status === 'queued' && <Clock className="h-3.5 w-3.5 shrink-0" />}
+                      {task.status === 'completed' && (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                      )}
+                      {task.status === 'failed' && (
+                        <AlertCircle className="h-3.5 w-3.5 text-destructive shrink-0" />
+                      )}
+                      <span
+                        className={cn(
+                          'truncate',
+                          task.status === 'failed' && 'text-destructive',
+                          task.status === 'running' && 'text-foreground font-medium'
+                        )}
+                      >
+                        {task.status === 'failed'
+                          ? task.errorMessage || task.stageMessage || '任务失败'
+                          : task.stageMessage || STAGE_LABELS[task.stage]}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end sm:self-start">
+                  {task.status === 'completed' && ep && (
+                    <>
+                      {onPlayEpisode && (
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          onClick={() => onPlayEpisode(ep)}
+                        >
+                          <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+                          收听
+                        </Button>
+                      )}
+                      {onOpenImmersive && (
+                        <ActionTooltip tip="沉浸播放">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="沉浸播放"
+                            onClick={() => onOpenImmersive(ep)}
+                            className="text-muted-foreground hover:text-foreground"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Button>
+                        </ActionTooltip>
+                      )}
+                    </>
+                  )}
+                  {task.status === 'failed' && (
+                    <>
+                      {kind === 'youtube' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            attachTaskIdRef.current = task.id;
+                            attachInputRef.current?.click();
+                          }}
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          补传音轨
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onRestartTask(task.id)}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        重试
+                      </Button>
+                    </>
+                  )}
+                  {task.status !== 'running' && (
+                    <ActionTooltip tip="移除任务">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="移除任务"
+                        onClick={() => onDeleteTask(task.id)}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </ActionTooltip>
+                  )}
+                </div>
+              </div>
+
+              {task.status === 'running' && (
+                <div className="space-y-1">
+                  <Progress value={Math.max(2, Math.min(100, task.progressPct ?? 0))} />
+                  <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                    <span>{STAGE_LABELS[task.stage]}</span>
+                    <span>{Math.round(task.progressPct ?? 0)}%</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}

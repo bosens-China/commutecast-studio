@@ -57,7 +57,7 @@ export function ExternalAiPanel({
       setCopiedPrompt(true);
       window.setTimeout(() => setCopiedPrompt(false), 2000);
     } catch {
-      onSetPasteNotice('浏览器未授予剪贴板写入权限，请手动全选文本框复制。');
+      onSetPasteNotice('浏览器未授予剪贴板写入权限，请手动全选文本框复制或点击导出 .md 附件。');
     }
   };
 
@@ -111,17 +111,19 @@ export function ExternalAiPanel({
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-sm font-medium">1. 导出或复制 Skill + 原文</div>
+            <div className="text-sm font-medium">1. 复制完整 Skill + 原文发给外部 AI</div>
             <p className="text-xs text-muted-foreground">
-              含动态音色上下文与 {sourceTranscript.length.toLocaleString()} 字原文
+              现代大模型均支持 1M 上下文，含动态音色人设与 {sourceTranscript.length.toLocaleString()} 字原文
             </p>
           </div>
-          <div className="flex items-center gap-1.5">
-            <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => void handleDownloadSkillMd()}>
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              导出附件
-            </Button>
-            <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => void handleCopyPrompt()}>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              className="h-8"
+              onClick={() => void handleCopyPrompt()}
+            >
               {copiedPrompt ? (
                 <>
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -130,9 +132,19 @@ export function ExternalAiPanel({
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  复制全文
+                  复制完整 Skill + 原文
                 </>
               )}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8"
+              onClick={() => void handleDownloadSkillMd()}
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              导出 .md 附件
             </Button>
           </div>
         </div>

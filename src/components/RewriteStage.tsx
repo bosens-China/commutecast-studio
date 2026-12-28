@@ -1,9 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { AlertCircle, Info, Loader2, Sparkles } from 'lucide-react';
+import { AlertCircle, Info } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -26,15 +25,16 @@ import type {
 import {
   CHAPTER_TARGET_OPTIONS,
   DEFAULT_VOICE_SPEAKER,
-  PODCAST_MODE_LABELS,
   buildSkillPromptPackage,
   extractUniqueSpeakers,
   formatScriptAsTaggedText,
   parseChapterPodcastScript,
 } from '../utils/podcastPipeline';
-import { ActionTooltip } from './ui/action-tooltip';
 import { ChapterSelectorList } from './rewrite/ChapterSelectorList';
 import { ExternalAiPanel } from './rewrite/ExternalAiPanel';
+import { InAppRewritePanel } from './rewrite/InAppRewritePanel';
+import { QualityReportAlert } from './rewrite/QualityReportAlert';
+import { requestInAppRewrite } from './rewrite/rewriteApi';
 import { ScriptEditorCard } from './rewrite/ScriptEditorCard';
 
 interface RewriteStageProps {
@@ -87,37 +87,18 @@ interface RewriteStageProps {
   onOpenKeysView: () => void;
 }
 
-const MODEL_OPTIONS: Array<{ value: RewriteModel; label: string }> = [
-  { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite（快且省 · 默认）' },
-  { value: 'gemini-helium', label: 'gemini-helium（高质量改写）' },
-];
-
 export function RewriteStage(props: RewriteStageProps) {
   const {
     sourceTranscript,
-    jobId,
     videoTitle,
-    videoAuthor,
     videoDescription,
-    durationSec,
-    sourceDetectedSpeakers,
-    selectedPresetId,
     podcastMode,
     chapterTargetMinutes,
-    rewriteModel,
-    enableSearch,
     customPromptNote,
     podcastTitle,
-    modeReason,
-    qualityReport,
-    outline,
     segments,
-    chapters,
-    activeChapterId,
     engineSettings,
     voiceNames,
-    hasGeminiPaidKey,
-    localFallbackIsSingleDefault = false,
     rewriteDisabledReason,
   } = props;
 
@@ -125,7 +106,6 @@ export function RewriteStage(props: RewriteStageProps) {
   const [modeTab, setModeTab] = useState<'in-app' | 'external'>(
     rewriteDisabledReason ? 'external' : 'in-app'
   );
-  const [showQualityDetails, setShowQualityDetails] = useState(false);
   const [copiedScriptText, setCopiedScriptText] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -133,16 +113,16 @@ export function RewriteStage(props: RewriteStageProps) {
   const [searchInfo, setSearchInfo] = useState<string | null>(null);
 
   const hasSingleDefaultLocalVoice =
-    engineSettings.ttsEngine === 'local' && localFallbackIsSingleDefault;
+    engineSettings.ttsEngine === 'local' && Boolean(props.localFallbackIsSingleDefault);
 
   const assembledPrompt = useMemo(
     () =>
       buildSkillPromptPackage({
         transcript: sourceTranscript,
         videoTitle,
-        videoAuthor,
+        videoAuthor: props.videoAuthor,
         videoDescription,
-        durationSec,
+        durationSec: props.durationSec,
         mode: podcastMode,
         targetChapterMinutes: chapterTargetMinutes,
         engineHint: engineSettings.ttsEngine,
@@ -151,10 +131,24 @@ export function RewriteStage(props: RewriteStageProps) {
         availableVoiceCount: Math.max(1, voiceNames.length),
         voicePersonas: voiceNames.map((name) => ({ name })),
       }),
-    [sourceTranscript, videoTitle, videoAuthor, videoDescription, durationSec, podcastMode, chapterTargetMinutes, engineSettings.ttsEngine, customPromptNote, voiceNames]
+    [
+      sourceTranscript,
+      videoTitle,
+      props.videoAuthor,
+      videoDescription,
+      props.durationSec,
+      podcastMode,
+      chapterTargetMinutes,
+      engineSettings.ttsEngine,
+      customPromptNote,
+      voiceNames,
+    ]
   );
 
-  const totalScriptChars = useMemo(() => segments.reduce((sum, s) => sum + s.text.length, 0), [segments]);
+  const totalScriptChars = useMemo(
+    () => segments.reduce((sum, s) => sum + s.text.length, 0),
+    [segments]
+  );
   const uniqueSpeakers = useMemo(() => extractUniqueSpeakers(segments), [segments]);
 
   const applyParsedMarkdown = (raw: string) => {
@@ -164,7 +158,8 @@ export function RewriteStage(props: RewriteStageProps) {
       return;
     }
     const first = doc.chapters[0];
-    const resolvedTitle = doc.podcastTitle || podcastTitle.trim() || videoTitle.trim() || '晨途精选播客';
+    const resolvedTitle =
+      doc.podcastTitle || podcastTitle.trim() || videoTitle.trim() || '晨途精选播客';
     setSearchInfo(null);
     setGenerateError(null);
     props.onApplyChapters(resolvedTitle, doc.chapters, first.id, {
@@ -194,92 +189,32 @@ export function RewriteStage(props: RewriteStageProps) {
 
     setGenerating(true);
     try {
-      const res = await fetch('/api/script/optimize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          transcript: sourceTranscript,
-          presetId: selectedPresetId,
-          mode: podcastMode,
-          targetChapterMinutes: chapterTargetMinutes,
-          model: rewriteModel,
-          enableSearch,
-          customNote: customPromptNote,
-          videoTitle,
-          videoDescription,
-          durationSec,
-          sourceDetectedSpeakers,
-          ttsEngine: engineSettings.ttsEngine,
-          voiceCount: Math.max(1, voiceNames.length),
-          voices: voiceNames,
-          jobId,
-        }),
+      const result = await requestInAppRewrite({
+        transcript: sourceTranscript,
+        presetId: props.selectedPresetId,
+        mode: podcastMode,
+        targetChapterMinutes: chapterTargetMinutes,
+        model: props.rewriteModel,
+        enableSearch: props.enableSearch,
+        customNote: customPromptNote,
+        videoTitle,
+        videoDescription,
+        durationSec: props.durationSec,
+        sourceDetectedSpeakers: props.sourceDetectedSpeakers,
+        ttsEngine: engineSettings.ttsEngine,
+        voiceNames,
+        jobId: props.jobId,
       });
-      const data = await res.json();
-      if (!res.ok) return setGenerateError(data.error || '站内 AI 改写失败，请重试。');
-
-      const meta = {
-        modeReason: typeof data.modeReason === 'string' ? data.modeReason : undefined,
-        qualityReport: data.qualityReport as RewriteQualityReport | undefined,
-        cast: Array.isArray(data.cast) ? (data.cast as PodcastCastMember[]) : undefined,
-      };
-
-      if (Array.isArray(data.chapters) && data.chapters.length > 0) {
-        const mappedChapters: PodcastChapter[] = data.chapters.map(
-          (ch: {
-            id?: string;
-            index?: number;
-            title?: string;
-            timeRange?: string;
-            format?: string;
-            outline?: string[];
-            roleHints?: Record<string, string>;
-            segments?: ScriptSegment[];
-          }, idx: number) => ({
-            id: ch.id || `ch-${idx + 1}`,
-            index: ch.index ?? idx + 1,
-            title: ch.title || `章节 ${idx + 1}`,
-            timeRange: ch.timeRange,
-            format: ch.format,
-            outline: Array.isArray(ch.outline) ? ch.outline : [],
-            roleHints: ch.roleHints
-              ? Object.entries(ch.roleHints).map(([speaker, style]) => ({ speaker, style }))
-              : [],
-            segments: Array.isArray(ch.segments) ? ch.segments : [],
-          })
-        );
-        props.onApplyChapters(data.title || videoTitle || '晨途精选播客', mappedChapters, mappedChapters[0].id, meta);
-      } else if (typeof data.markdown === 'string' && data.markdown.trim()) {
-        const doc = parseChapterPodcastScript(data.markdown);
-        if (doc.chapters.length > 0) {
-          props.onApplyChapters(doc.podcastTitle || data.title || videoTitle || '晨途精选播客', doc.chapters, doc.chapters[0].id, {
-            modeReason: meta.modeReason || doc.modeReason,
-            qualityReport: meta.qualityReport,
-            cast: meta.cast || doc.cast,
-          });
-        }
-      } else {
-        const fallbackSegments: ScriptSegment[] = Array.isArray(data.segments) ? data.segments : [];
-        const singleChapter: PodcastChapter = {
-          id: 'ch-1',
-          index: 1,
-          title: data.title || videoTitle || '晨途精选播客',
-          format: PODCAST_MODE_LABELS[podcastMode].label,
-          outline: Array.isArray(data.outline) ? data.outline : [],
-          roleHints: [],
-          segments: fallbackSegments,
-        };
-        props.onApplyChapters(singleChapter.title, [singleChapter], singleChapter.id, meta);
-      }
+      props.onApplyChapters(
+        result.title,
+        result.chapters,
+        result.chapters[0]?.id ?? null,
+        result.meta
+      );
+      if (result.searchInfo) setSearchInfo(result.searchInfo);
       window.setTimeout(() => {
         chapterListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }, 0);
-
-      if (data.searchGrounded) {
-        setSearchInfo(`已使用 ${data.modelUsed || rewriteModel} 并开启联网核实人名与专有名词`);
-      } else if (data.modelUsed) {
-        setSearchInfo(`已使用 ${data.modelUsed} 完成改写`);
-      }
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : '网络请求失败');
     } finally {
@@ -305,9 +240,13 @@ export function RewriteStage(props: RewriteStageProps) {
         <CardContent className="space-y-4">
           <div className="space-y-1">
             <h1 className="text-base font-semibold">需要先准备原始素材</h1>
-            <p className="text-sm text-muted-foreground max-w-md mx-auto">请先在第 1 步提取字幕、转写音视频或输入文本。</p>
+            <p className="text-sm text-muted-foreground max-w-md mx-auto">
+              请先在第 1 步提取字幕、转写音视频或输入文本。
+            </p>
           </div>
-          <Button type="button" onClick={props.onBackToExtract}>返回第一步准备素材</Button>
+          <Button type="button" onClick={props.onBackToExtract}>
+            返回第一步准备素材
+          </Button>
         </CardContent>
       </Card>
     );
@@ -316,7 +255,7 @@ export function RewriteStage(props: RewriteStageProps) {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">02. AI 车载播客改写</h1>
+        <h1 className="text-xl font-semibold tracking-tight">02. AI 播客脚本改写</h1>
         <p className="text-sm text-muted-foreground">
           支持站内 Gemini 改写与外部 AI 多章节稿件导入，点击任意章节即可送入语音合成。
         </p>
@@ -327,61 +266,35 @@ export function RewriteStage(props: RewriteStageProps) {
           <Info className="h-4 w-4" aria-hidden="true" />
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span>检测到当前本地 TTS 仅配置了 1 个默认音色，建议先用「单人电台精讲」模式获得最稳听感。</span>
-            <Button type="button" variant="outline" size="xs" onClick={() => props.onChangePodcastMode('solo')}>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => props.onChangePodcastMode('solo')}
+            >
               切换为单人精讲
             </Button>
           </AlertDescription>
         </Alert>
       )}
 
-      {generateError && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertDescription>{generateError}</AlertDescription></Alert>}
-      {(searchInfo || modeReason || qualityReport) && (
-        <Alert>
-          <Sparkles className="h-4 w-4 text-emerald-600" />
-          <AlertDescription className="text-xs space-y-2 w-full">
-            <div className="flex flex-wrap items-center gap-2">
-              {qualityReport && (
-                <span
-                  className={`rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${
-                    qualityReport.passed
-                      ? 'border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 dark:bg-emerald-500/15'
-                      : 'border-amber-600/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 dark:bg-amber-500/15'
-                  }`}
-                >
-                  {qualityReport.passed
-                    ? qualityReport.attempts <= 1
-                      ? '质检通过 · 1 轮直出'
-                      : `经 ${qualityReport.attempts - 1} 轮自动修复通过`
-                    : `已修复 ${qualityReport.attempts - 1} 轮（剩余 ${qualityReport.remainingIssues.length} 项提示）`}
-                </span>
-              )}
-              {modeReason && <span>形式依据：{modeReason}</span>}
-              {searchInfo && <span className="text-muted-foreground">· {searchInfo}</span>}
-              {qualityReport && qualityReport.remainingIssues.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowQualityDetails((v) => !v)}
-                  className="underline underline-offset-2 text-amber-800 dark:text-amber-300 font-medium"
-                >
-                  {showQualityDetails ? '收起提示详情' : '查看提示详情'}
-                </button>
-              )}
-            </div>
-            {showQualityDetails && qualityReport && qualityReport.remainingIssues.length > 0 && (
-              <ul className="list-disc list-inside space-y-1 text-amber-900 dark:text-amber-200 bg-amber-500/10 dark:bg-amber-500/15 rounded-md px-3 py-2">
-                {qualityReport.remainingIssues.map((issue, idx) => (
-                  <li key={`${issue.rule}-${idx}`}>{issue.message}</li>
-                ))}
-              </ul>
-            )}
-          </AlertDescription>
+      {generateError && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{generateError}</AlertDescription>
         </Alert>
       )}
 
+      <QualityReportAlert
+        searchInfo={searchInfo}
+        modeReason={props.modeReason}
+        qualityReport={props.qualityReport}
+      />
+
       <div ref={chapterListRef}>
         <ChapterSelectorList
-          chapters={chapters}
-          activeChapterId={activeChapterId}
+          chapters={props.chapters}
+          activeChapterId={props.activeChapterId}
           onSelectChapter={props.onSelectChapter}
           onSendChapterToSynthesize={(id) => {
             props.onSelectChapter(id);
@@ -390,8 +303,8 @@ export function RewriteStage(props: RewriteStageProps) {
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <Card className="lg:col-span-5">
+      <div className="flex flex-col gap-6">
+        <Card>
           <Tabs value={modeTab} onValueChange={(v) => setModeTab(v as 'in-app' | 'external')}>
             <CardHeader className="border-b pb-4 space-y-3">
               <TabsList className="w-full h-9">
@@ -407,18 +320,12 @@ export function RewriteStage(props: RewriteStageProps) {
                   value={String(chapterTargetMinutes)}
                   onValueChange={(v) => v && props.onChangeChapterTargetMinutes(Number(v) as ChapterTargetMinutes)}
                 >
-                  <SelectTrigger
-                    id="chapter-target-select"
-                    aria-label="每集目标收听时长"
-                    className="w-full h-9 text-xs"
-                  >
+                  <SelectTrigger id="chapter-target-select" aria-label="每集目标收听时长" className="w-full h-9 text-xs">
                     <SelectValue>{CHAPTER_TARGET_OPTIONS[chapterTargetMinutes].label}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {([10, 20, 30] as ChapterTargetMinutes[]).map((m) => (
-                      <SelectItem key={m} value={String(m)}>
-                        {CHAPTER_TARGET_OPTIONS[m].label}
-                      </SelectItem>
+                      <SelectItem key={m} value={String(m)}>{CHAPTER_TARGET_OPTIONS[m].label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -430,123 +337,32 @@ export function RewriteStage(props: RewriteStageProps) {
             </CardHeader>
 
             <TabsContent value="in-app" className="m-0">
-              <CardContent className="py-5 space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="podcast-mode-select">播客形式</Label>
-                  <Select value={podcastMode} onValueChange={(v) => v && props.onChangePodcastMode(v as PodcastMode)}>
-                    <SelectTrigger id="podcast-mode-select" aria-label="播客形式" className="w-full h-9">
-                      <SelectValue>{PODCAST_MODE_LABELS[podcastMode].label}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(Object.keys(PODCAST_MODE_LABELS) as PodcastMode[]).map((key) => (
-                        <SelectItem key={key} value={key}>{PODCAST_MODE_LABELS[key].label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">{PODCAST_MODE_LABELS[podcastMode].description}</p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="rewrite-model-select">内置改写模型</Label>
-                  <Select value={rewriteModel} onValueChange={(v) => v && props.onChangeRewriteModel(v as RewriteModel)}>
-                    <SelectTrigger id="rewrite-model-select" aria-label="内置改写模型" className="w-full h-9 text-xs">
-                      <SelectValue>{MODEL_OPTIONS.find((m) => m.value === rewriteModel)?.label}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {MODEL_OPTIONS.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <label
-                  className={`flex items-start gap-2.5 rounded-md border border-border bg-muted/30 p-3 ${
-                    hasGeminiPaidKey ? 'cursor-pointer' : 'opacity-80'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={hasGeminiPaidKey && enableSearch}
-                    disabled={!hasGeminiPaidKey}
-                    onChange={(e) => props.onChangeEnableSearch(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-foreground disabled:cursor-not-allowed"
-                  />
-                  <div className="space-y-1 text-xs flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="font-medium text-foreground">
-                        联网核实人名与专有名词
-                      </span>
-                      <span
-                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
-                          hasGeminiPaidKey
-                            ? 'border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-400'
-                            : 'border-border bg-background text-muted-foreground'
-                        }`}
-                      >
-                        {hasGeminiPaidKey ? '付费 Key 已就绪' : '需付费 Key'}
-                      </span>
-                    </div>
-                    <p className="text-muted-foreground leading-relaxed">
-                      {hasGeminiPaidKey ? (
-                        '开启后将走付费兜底通道（每月赠送 5,000 次免费搜索）。'
-                      ) : (
-                        <>
-                          联网核实仅限付费通道可用（当前未配置付费 Key）。{' '}
-                          <button
-                            type="button"
-                            onClick={props.onOpenKeysView}
-                            className="underline underline-offset-2 text-foreground"
-                          >
-                            去配置付费 Key
-                          </button>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                </label>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="custom-prompt-note">补充要求（可选）</Label>
-                  <Input id="custom-prompt-note" value={customPromptNote} onChange={(e) => props.onChangeCustomNote(e.target.value)} placeholder="例如：多保留数据对比、语速偏轻松" className="h-9" />
-                </div>
-              </CardContent>
-
-              <CardFooter className="flex-col items-stretch gap-2">
-                <ActionTooltip tip={rewriteDisabledReason} className="w-full">
-                  <Button
-                    type="button"
-                    variant={segments.length > 0 ? 'outline' : 'default'}
-                    onClick={() => void handleInAppOptimize()}
-                    disabled={generating || Boolean(rewriteDisabledReason)}
-                    className="w-full h-9"
-                  >
-                    {generating ? <><Loader2 className="h-4 w-4 animate-spin" />正在生成播客稿...</> : <><Sparkles className="h-4 w-4" />站内 AI 一键生成</>}
-                  </Button>
-                </ActionTooltip>
-                {rewriteDisabledReason && (
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                    <span className="truncate">未配置 Gemini Key，可改用外部 AI</span>
-                    <button
-                      type="button"
-                      onClick={props.onOpenKeysView}
-                      className="underline underline-offset-2 text-foreground shrink-0"
-                    >
-                      去配置密钥
-                    </button>
-                  </div>
-                )}
-              </CardFooter>
+              <InAppRewritePanel
+                podcastMode={podcastMode}
+                rewriteModel={props.rewriteModel}
+                enableSearch={props.enableSearch}
+                customPromptNote={customPromptNote}
+                hasGeminiPaidKey={props.hasGeminiPaidKey}
+                hasExistingSegments={segments.length > 0}
+                generating={generating}
+                rewriteDisabledReason={rewriteDisabledReason}
+                onChangePodcastMode={props.onChangePodcastMode}
+                onChangeRewriteModel={props.onChangeRewriteModel}
+                onChangeEnableSearch={props.onChangeEnableSearch}
+                onChangeCustomNote={props.onChangeCustomNote}
+                onOptimize={() => void handleInAppOptimize()}
+                onOpenKeysView={props.onOpenKeysView}
+              />
             </TabsContent>
 
             <TabsContent value="external" className="m-0">
               <ExternalAiPanel
-                jobId={jobId}
+                jobId={props.jobId}
                 sourceTranscript={sourceTranscript}
                 videoTitle={videoTitle}
-                videoAuthor={videoAuthor}
+                videoAuthor={props.videoAuthor}
                 videoDescription={videoDescription}
-                durationSec={durationSec}
+                durationSec={props.durationSec}
                 podcastMode={podcastMode}
                 targetChapterMinutes={chapterTargetMinutes}
                 ttsEngine={engineSettings.ttsEngine}
@@ -565,7 +381,7 @@ export function RewriteStage(props: RewriteStageProps) {
 
         <ScriptEditorCard
           podcastTitle={podcastTitle}
-          outline={outline}
+          outline={props.outline}
           segments={segments}
           uniqueSpeakers={uniqueSpeakers}
           totalScriptChars={totalScriptChars}

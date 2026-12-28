@@ -5,30 +5,12 @@ import {
   AudioWaveform,
   CheckCircle2,
   Loader2,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
+import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type {
   EngineSettings,
   JobProgressPayload,
@@ -41,10 +23,18 @@ import type {
   VideoMeta,
   VoiceProfile,
 } from '../types';
-import { DEFAULT_VOICE_SPEAKER, estimateReadingMinutes } from '../utils/podcastPipeline';
 import { sharedWsClient } from '../utils/wsClient';
 import { ActionTooltip } from './ui/action-tooltip';
 import { CommutePlayer } from './CommutePlayer';
+import { ProposedVoicesAlert } from './synthesize/ProposedVoicesAlert';
+import { requestDesignCustomVoice, requestEpisodeSynthesis } from './synthesize/synthesizeApi';
+import { VoiceBindingCard } from './synthesize/VoiceBindingCard';
+import {
+  buildBindingOptions,
+  FALLBACK_GEMINI_PRESETS,
+  FALLBACK_MIMO_PRESETS,
+  resolveBindingForSpeaker,
+} from './synthesize/voiceBindingUtils';
 
 interface SynthesizeStageProps {
   podcastTitle: string;
@@ -69,33 +59,6 @@ interface SynthesizeStageProps {
   onOpenKeysView: () => void;
   onRefreshVoices: () => Promise<void>;
 }
-
-type BindingOption = {
-  value: string;
-  source: 'voice-library' | 'mimo-preset' | 'gemini-preset' | 'local-preset' | 'local-default';
-  voiceId: string;
-  label: string;
-};
-
-const FALLBACK_MIMO_PRESETS: PresetVoiceOption[] = [
-  { id: 'mimo_default', label: 'mimo_default · 默认', engine: 'mimo', tone: '自然平衡' },
-  { id: '冰糖', label: '冰糖', engine: 'mimo', tone: '清亮活泼' },
-  { id: '茉莉', label: '茉莉', engine: 'mimo', tone: '温柔知性' },
-  { id: '苏打', label: '苏打', engine: 'mimo', tone: '轻快少年' },
-  { id: '白桦', label: '白桦', engine: 'mimo', tone: '沉稳男声' },
-  { id: 'Mia', label: 'Mia', engine: 'mimo', tone: '英文自然女声' },
-  { id: 'Chloe', label: 'Chloe', engine: 'mimo', tone: '英文活力女声' },
-  { id: 'Milo', label: 'Milo', engine: 'mimo', tone: '英文沉稳男声' },
-  { id: 'Dean', label: 'Dean', engine: 'mimo', tone: '英文低沉男声' },
-];
-
-const FALLBACK_GEMINI_PRESETS: PresetVoiceOption[] = [
-  { id: 'Kore', label: 'Kore · 知性主播', engine: 'gemini', tone: '清晰沉稳' },
-  { id: 'Puck', label: 'Puck · 活力搭档', engine: 'gemini', tone: '轻快自然' },
-  { id: 'Charon', label: 'Charon · 深度评论', engine: 'gemini', tone: '低沉有质感' },
-  { id: 'Fenrir', label: 'Fenrir · 锐利嘉宾', engine: 'gemini', tone: '干练直接' },
-  { id: 'Zephyr', label: 'Zephyr · 温和讲述', engine: 'gemini', tone: '柔和舒缓' },
-];
 
 export function SynthesizeStage({
   podcastTitle,
@@ -151,139 +114,58 @@ export function SynthesizeStage({
     [localCapabilities]
   );
 
-  const bindingOptions = useMemo<BindingOption[]>(() => {
-    const opts: BindingOption[] =
-      engineSettings.ttsEngine === 'gemini'
-        ? []
-        : voiceProfiles.map((vp) => ({
-            value: `voice-library:${vp.id}`,
-            source: 'voice-library',
-            voiceId: vp.id,
-            label: `音色库 · ${vp.name}`,
-          }));
+  const bindingOptions = useMemo(
+    () =>
+      buildBindingOptions({
+        ttsEngine: engineSettings.ttsEngine,
+        voiceProfiles,
+        effectiveMimoPresets,
+        effectiveGeminiPresets,
+        localPresets,
+      }),
+    [
+      engineSettings.ttsEngine,
+      voiceProfiles,
+      effectiveMimoPresets,
+      effectiveGeminiPresets,
+      localPresets,
+    ]
+  );
 
-    if (engineSettings.ttsEngine === 'mimo') {
-      for (const p of effectiveMimoPresets) {
-        opts.push({
-          value: `mimo-preset:${p.id}`,
-          source: 'mimo-preset',
-          voiceId: p.id,
-          label: `MiMo · ${p.label}`,
-        });
-      }
-    } else if (engineSettings.ttsEngine === 'gemini') {
-      for (const p of effectiveGeminiPresets) {
-        opts.push({
-          value: `gemini-preset:${p.id}`,
-          source: 'gemini-preset',
-          voiceId: p.id,
-          label: `Gemini · ${p.label}`,
-        });
-      }
-    } else {
-      for (const p of localPresets) {
-        opts.push({
-          value: `local-preset:${p.id}`,
-          source: 'local-preset',
-          voiceId: p.id,
-          label: `本地预置 · ${p.label}`,
-        });
-      }
-      opts.push({
-        value: 'local-default:default',
-        source: 'local-default',
-        voiceId: 'default',
-        label: '本地默认单音色',
-      });
-    }
-    return opts;
-  }, [engineSettings.ttsEngine, voiceProfiles, effectiveMimoPresets, effectiveGeminiPresets, localPresets]);
+  const getBinding = (cfg: SpeakerVoiceConfig, idx: number) =>
+    resolveBindingForSpeaker({
+      cfg,
+      idx,
+      ttsEngine: engineSettings.ttsEngine,
+      bindingOptions,
+      effectiveMimoPresets,
+      voiceProfiles,
+      localPresets,
+    });
 
-  const resolveBindingForSpeaker = (cfg: SpeakerVoiceConfig, idx: number): BindingOption => {
-    if (
-      engineSettings.ttsEngine !== 'gemini' &&
-      cfg.bindingSource === 'voice-library' &&
-      cfg.voiceProfileId
-    ) {
-      const found = bindingOptions.find((o) => o.value === `voice-library:${cfg.voiceProfileId}`);
-      if (found) return found;
-    }
-    if (engineSettings.ttsEngine === 'mimo') {
-      const target = cfg.mimoVoice || effectiveMimoPresets[idx % effectiveMimoPresets.length]?.id || 'mimo_default';
-      return (
-        bindingOptions.find((o) => o.value === `mimo-preset:${target}`) ??
-        bindingOptions.find((o) => o.source === 'mimo-preset') ??
-        bindingOptions[0]
-      );
-    }
-    if (engineSettings.ttsEngine === 'gemini') {
-      return (
-        bindingOptions.find((o) => o.value === `gemini-preset:${cfg.cloudVoice}`) ??
-        bindingOptions.find((o) => o.source === 'gemini-preset') ??
-        bindingOptions[0]
-      );
-    }
-    if (cfg.bindingSource === 'local-preset' && cfg.localVoice) {
-      const foundLocal = bindingOptions.find((o) => o.value === `local-preset:${cfg.localVoice}`);
-      if (foundLocal) return foundLocal;
-    }
-    if (cfg.bindingSource === 'local-default') {
-      const foundDef = bindingOptions.find((o) => o.source === 'local-default');
-      if (foundDef) return foundDef;
-    }
-    if (voiceProfiles.length > 0) {
-      const vp = voiceProfiles[idx % voiceProfiles.length];
-      const match = bindingOptions.find((o) => o.value === `voice-library:${vp.id}`);
-      if (match) return match;
-    }
-    if (localPresets.length > 0) {
-      const lp = localPresets[idx % localPresets.length];
-      const match = bindingOptions.find((o) => o.value === `local-preset:${lp.id}`);
-      if (match) return match;
-    }
-    return bindingOptions.find((o) => o.source === 'local-default') ?? bindingOptions[0];
-  };
-
-  const unresolvedCustomSpeakers = useMemo(() => {
-    return speakerVoices.filter(
-      (cfg) =>
-        cfg.proposedVoiceId?.startsWith('custom:') &&
-        !(cfg.bindingSource === 'voice-library' && cfg.voiceProfileId)
-    );
-  }, [speakerVoices]);
+  const unresolvedCustomSpeakers = useMemo(
+    () =>
+      speakerVoices.filter(
+        (cfg) =>
+          cfg.proposedVoiceId?.startsWith('custom:') &&
+          !(cfg.bindingSource === 'voice-library' && cfg.voiceProfileId)
+      ),
+    [speakerVoices]
+  );
 
   const handleDesignCustomVoice = async (cfg: SpeakerVoiceConfig) => {
-    const prompt = cfg.voiceDesignPrompt?.trim() || cfg.style?.trim();
-    if (!prompt) return setError(`角色「${cfg.speaker}」缺少音色描述，请前往音色库手动上传或录制。`);
     setDesigningSpeaker(cfg.speaker);
     setError(null);
     setSuccessNote(null);
     try {
-      const res = await fetch('/api/voices/design-single', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: cfg.speaker,
-          voiceDesignPrompt: prompt,
-          persona: cfg.style || prompt,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        voice?: VoiceProfile;
-        error?: string;
-        hint?: string;
-      };
-      if (!res.ok || !data.voice) {
-        setError(data.hint ? `${data.error || '生成失败'} — ${data.hint}` : data.error || '生成声线失败');
-        return;
-      }
+      const voice = await requestDesignCustomVoice(cfg);
       await onRefreshVoices();
       onUpdateSpeakerVoice(cfg.speaker, {
         bindingSource: 'voice-library',
-        voiceProfileId: data.voice.id,
+        voiceProfileId: voice.id,
         proposedVoiceId: undefined,
       });
-      setSuccessNote(`已按 AI 描述生成「${data.voice.name}」并入库自动绑定。`);
+      setSuccessNote(`已按 AI 描述生成「${voice.name}」并入库自动绑定。`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '请求失败，请重试。');
     } finally {
@@ -320,7 +202,7 @@ export function SynthesizeStage({
     }
 
     const speakerBindings = speakerVoices.map((cfg, idx) => {
-      const binding = resolveBindingForSpeaker(cfg, idx);
+      const binding = getBinding(cfg, idx);
       return {
         speaker: cfg.speaker,
         source: binding.source,
@@ -332,34 +214,17 @@ export function SynthesizeStage({
     setSynthesizing(true);
     setProgress({ stage: 'synthesizing', progressPct: 5, message: '正在提交多角色合成任务至后端...' });
     try {
-      const res = await fetch('/api/episodes/synthesize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: podcastTitle.trim() || videoMeta?.title || '晨途播客单集',
-          sourceUrl: videoMeta?.url || '',
-          sourceAuthor: videoMeta?.author || '自定义脚本',
-          outline,
-          segments: validSegments,
-          speakerBindings,
-          ttsEngine: engineSettings.ttsEngine,
-          allowSingleDefaultFallback: forceSingleDefault || allowSingleFallback,
-        }),
+      const episode = await requestEpisodeSynthesis({
+        title: podcastTitle,
+        videoMeta,
+        outline,
+        segments: validSegments,
+        speakerBindings,
+        ttsEngine: engineSettings.ttsEngine,
+        allowSingleDefaultFallback: forceSingleDefault || allowSingleFallback,
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        episode?: PodcastEpisode;
-        error?: string;
-        hint?: string;
-      };
-      if (!res.ok || !data.episode) {
-        setError(
-          data.hint ? `${data.error || '合成失败'} — ${data.hint}` : data.error || '音频合成失败'
-        );
-        return;
-      }
-
-      onEpisodeCreated(data.episode);
-      setSuccessNote('已完成自然停顿拼接与车载音量均衡，成品 MP3 已保存至系统音乐目录。');
+      onEpisodeCreated(episode);
+      setSuccessNote('已完成自然停顿拼接与播客音量均衡，成品 MP3 已内嵌封面与标签并保存至输出目录。');
     } catch (err) {
       setError(err instanceof Error ? err.message : '音频合成请求失败，请重试。');
     } finally {
@@ -377,7 +242,9 @@ export function SynthesizeStage({
               请先在第二步通过「站内 AI 一键优化」或「外部 AI 导入」生成至少一段台词。
             </p>
           </div>
-          <Button type="button" onClick={onBackToRewrite}>返回第二步编写脚本</Button>
+          <Button type="button" onClick={onBackToRewrite}>
+            返回第二步编写脚本
+          </Button>
         </CardContent>
       </Card>
     );
@@ -388,7 +255,9 @@ export function SynthesizeStage({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight">03. 音频合成与试听</h1>
-          <p className="text-sm text-muted-foreground">为角色选好声音，一键生成车载 MP3。</p>
+          <p className="text-sm text-muted-foreground">
+            为角色选好声音，一键生成脱屏好听的中文播客 MP3。
+          </p>
         </div>
 
         <div className="flex flex-col items-end gap-1">
@@ -437,65 +306,13 @@ export function SynthesizeStage({
         </Card>
       )}
 
-      {unresolvedCustomSpeakers.length > 0 && (
-        <Alert>
-          <Sparkles className="h-4 w-4 text-blue-600" aria-hidden="true" />
-          <AlertDescription className="space-y-2.5 text-xs">
-            <div>
-              <strong>声线补全校验：</strong>以下角色在 Skill v2 中提案了新音色（
-              {unresolvedCustomSpeakers.map((c) => c.speaker).join('、')}），请选择补全方式后再合成：
-            </div>
-            <div className="space-y-2">
-              {unresolvedCustomSpeakers.map((cfg) => (
-                <div
-                  key={cfg.speaker}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2"
-                >
-                  <div className="min-w-0">
-                    <span className="font-medium">〔{cfg.speaker}〕</span>
-                    <span className="text-muted-foreground ml-1.5 font-mono text-[11px]">
-                      {cfg.proposedVoiceId}
-                    </span>
-                    {cfg.voiceDesignPrompt && (
-                      <p className="text-[11px] text-muted-foreground truncate max-w-md mt-0.5">
-                        描述：{cfg.voiceDesignPrompt}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <Button
-                      type="button"
-                      size="xs"
-                      disabled={designingSpeaker === cfg.speaker}
-                      onClick={() => void handleDesignCustomVoice(cfg)}
-                    >
-                      {designingSpeaker === cfg.speaker ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3 w-3" />
-                      )}
-                      一键按 AI 描述生成声线并入库
-                    </Button>
-                    <Button type="button" variant="outline" size="xs" onClick={onOpenVoiceLibrary}>
-                      去音色库上传/录制
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() =>
-                        onUpdateSpeakerVoice(cfg.speaker, { proposedVoiceId: undefined })
-                      }
-                    >
-                      改选已有预置音色
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
+      <ProposedVoicesAlert
+        unresolvedCustomSpeakers={unresolvedCustomSpeakers}
+        designingSpeaker={designingSpeaker}
+        onDesignCustomVoice={(cfg) => void handleDesignCustomVoice(cfg)}
+        onOpenVoiceLibrary={onOpenVoiceLibrary}
+        onClearProposal={(speaker) => onUpdateSpeakerVoice(speaker, { proposedVoiceId: undefined })}
+      />
 
       {needsSingleDefaultConfirmation && (
         <Alert>
@@ -541,107 +358,17 @@ export function SynthesizeStage({
 
       {latestEpisode && <CommutePlayer episode={latestEpisode} />}
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
-          <div className="space-y-0.5">
-            <CardTitle className="text-sm">
-              多角色音色绑定（共 {speakerVoices.length} 位角色 · {totalChars.toLocaleString()} 字 · 约{' '}
-              {estimateReadingMinutes(totalChars)} 分钟）
-            </CardTitle>
-            <CardDescription className="text-xs">
-              支持绑定「音色库」干声克隆（~/.commutecast/voices/）或各引擎内置预置音色。
-            </CardDescription>
-          </div>
-
-          <Tabs
-            value={engineSettings.ttsEngine}
-            onValueChange={(v) => handleEngineSwitch(v as TtsEngine)}
-          >
-            <TabsList className="h-8">
-              <TabsTrigger value="mimo" className="text-xs px-2.5">小米 MiMo-V2.5</TabsTrigger>
-              <TabsTrigger value="local" className="text-xs px-2.5">本地代理 TTS</TabsTrigger>
-              <TabsTrigger value="gemini" className="text-xs px-2.5">Gemini TTS</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </CardHeader>
-
-        <CardContent className="p-0 divide-y divide-border">
-          {speakerVoices.map((cfg, idx) => {
-            const current = resolveBindingForSpeaker(cfg, idx);
-            return (
-              <div
-                key={cfg.speaker}
-                className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center px-4 py-3.5"
-              >
-                <div className="sm:col-span-3">
-                  <div className="text-sm font-medium">
-                    {cfg.speaker === DEFAULT_VOICE_SPEAKER ? cfg.speaker : `〔${cfg.speaker}〕`}
-                  </div>
-                  <div className="text-xs text-muted-foreground font-mono tabular-nums">
-                    {validSegments.filter((s) => s.speaker === cfg.speaker).length} 段发言
-                  </div>
-                </div>
-
-                <div className="sm:col-span-5 space-y-1">
-                  <Label htmlFor={`binding-${cfg.speaker}`} className="text-xs text-muted-foreground">
-                    绑定音色
-                  </Label>
-                  <Select
-                    value={current?.value}
-                    onValueChange={(val) => {
-                      if (!val) return;
-                      const picked = bindingOptions.find((o) => o.value === val);
-                      if (!picked) return;
-                      onUpdateSpeakerVoice(cfg.speaker, {
-                        bindingSource: picked.source,
-                        proposedVoiceId: undefined,
-                        voiceProfileId: picked.source === 'voice-library' ? picked.voiceId : undefined,
-                        mimoVoice: picked.source === 'mimo-preset' ? picked.voiceId : cfg.mimoVoice,
-                        localVoice: picked.source === 'local-preset' ? picked.voiceId : cfg.localVoice,
-                        cloudVoice:
-                          picked.source === 'gemini-preset'
-                            ? (picked.voiceId as SpeakerVoiceConfig['cloudVoice'])
-                            : cfg.cloudVoice,
-                      });
-                    }}
-                  >
-                    <SelectTrigger id={`binding-${cfg.speaker}`} className="w-full h-8 text-xs">
-                      <SelectValue>{current?.label || '选择音色'}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {bindingOptions.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="sm:col-span-4 space-y-1">
-                  <Label htmlFor={`style-${cfg.speaker}`} className="text-xs text-muted-foreground">
-                    语气指导
-                  </Label>
-                  <Textarea
-                    id={`style-${cfg.speaker}`}
-                    value={cfg.style}
-                    rows={2}
-                    onChange={(e) => onUpdateSpeakerVoice(cfg.speaker, { style: e.target.value })}
-                    className="text-xs leading-relaxed min-h-[56px] resize-y"
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </CardContent>
-
-        <CardFooter className="justify-between gap-3 text-xs text-muted-foreground">
-          <span>车载标准音量均衡 MP3 · 自动保存至系统音乐目录</span>
-          <Button type="button" variant="ghost" size="xs" onClick={onOpenVoiceLibrary}>
-            管理音色库 →
-          </Button>
-        </CardFooter>
-      </Card>
+      <VoiceBindingCard
+        ttsEngine={engineSettings.ttsEngine}
+        speakerVoices={speakerVoices}
+        validSegments={validSegments}
+        totalChars={totalChars}
+        bindingOptions={bindingOptions}
+        getBindingForSpeaker={getBinding}
+        onSwitchEngine={handleEngineSwitch}
+        onUpdateSpeakerVoice={onUpdateSpeakerVoice}
+        onOpenVoiceLibrary={onOpenVoiceLibrary}
+      />
     </div>
   );
 }

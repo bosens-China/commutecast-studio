@@ -1,6 +1,6 @@
 {
   "name": "晨途播客工坊 · CommuteCast Studio",
-  "description": "面向通勤驾驶场景的 YouTube 转播客工作流：支持字幕直取与音频转写 A/B 实验、双模式 AI 车载改写、多人播客音频合成，以及 M1 Pro / RX 7700 XT 本地模型接入。",
+  "description": "面向开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉场景：支持 YouTube 字幕直取与音频转写、AI 播客脚本改写、多角色脱屏播客音频合成与本地模型接入。",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
