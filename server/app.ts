@@ -26,6 +26,7 @@ import { createLocalProxyRoutes } from './routes/localProxy.ts';
 import { mountKeysUsageRoutes } from './routes/keysUsageRoutes.ts';
 import { mountP0P1Routes } from './routes/p0p1Routes.ts';
 import { mountPhase2Routes } from './routes/phase2Routes.ts';
+import { mountProjectRoutes } from './routes/projectRoutes.ts';
 import { mountRadarRoutes } from './routes/radarRoutes.ts';
 import { buildSkillExportMarkdown, buildSkillTemplateMarkdown } from './skillExport.ts';
 import { DownloadStalledError } from './stallWatchdog.ts';
@@ -388,6 +389,7 @@ export function createApp(runtimeInfo?: {
 
   app.route('/api/local', createLocalProxyRoutes());
   mountPhase2Routes(app);
+  mountProjectRoutes(app);
   mountKeysUsageRoutes(app);
   mountP0P1Routes(app);
   mountRadarRoutes(app);

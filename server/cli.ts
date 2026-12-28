@@ -4,6 +4,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getStringFlag, parseIntFlag, runExtractCommand } from './cliExtract.ts';
+import { runProjectsCliCommand } from './cliProjects.ts';
 import { runRadarCliCommand } from './cliRadar.ts';
 import { loadConfig } from './config.ts';
 import { runDoctor } from './doctor.ts';
@@ -19,7 +20,7 @@ interface ParsedArgs {
   flags: Record<string, string | boolean>;
 }
 
-const BOOLEAN_FLAGS = new Set(['help', 'prod', 'split-only', 'no-translate']);
+const BOOLEAN_FLAGS = new Set(['help', 'prod', 'split-only', 'no-translate', 'force']);
 
 export function parseCliArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
@@ -68,6 +69,9 @@ Usage:
   commutecast episodes [--format json]
   commutecast usage [--range today|month|all] [--format json]
   commutecast radar [list|refresh|translate|add|remove] [--format json]
+  commutecast projects list [--format json]
+  commutecast projects plan <url-or-projectId> [--target 10|20|30] [--model flash-lite|helium] [--force] [--format json]
+  commutecast projects generate <projectId> --chapters 1,3 [--mode auto|solo|dual|multi] [--target 10|20|30] [--format json]
 
 Examples:
   commutecast serve --port 3000
@@ -191,6 +195,10 @@ async function main(): Promise<void> {
   }
   if (command === 'radar') {
     await runRadarCliCommand(positionals, flags, jsonMode);
+    return;
+  }
+  if (command === 'projects') {
+    await runProjectsCliCommand(positionals, flags, jsonMode);
     return;
   }
   if (command === 'extract') {

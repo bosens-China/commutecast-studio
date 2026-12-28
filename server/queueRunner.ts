@@ -1,12 +1,15 @@
 import { optimizeScript } from './ai.ts';
 import { processAudioExtract } from './audio.ts';
-import { loadConfig } from './config.ts';
+import { loadConfig, loadJobData } from './config.ts';
+import { getProjectByVideoId, upsertSourceProject } from './db/projectsRepo.ts';
 import {
   buildBindingsForSpeakers,
   type CastHint,
   type ParsedChapterDraft,
   parseDirectPodcastScript,
 } from './directScriptParser.ts';
+import { syncChapterOnTaskCancel } from './longVideo/chapterQueue.ts';
+import { generateSingleChapterSync, planProjectById } from './longVideo/projectService.ts';
 import { synthesizeEpisode } from './synthesize.ts';
 import type { QueueTask, TtsEngine } from './types.ts';
 import { listCustomVoices } from './voices.ts';
@@ -14,6 +17,8 @@ import { wsHub } from './ws.ts';
 import { extractYouTubeTranscript } from './youtube.ts';
 
 export { parseDirectPodcastScript } from './directScriptParser.ts';
+
+const LONG_VIDEO_THRESHOLD_SEC = 3600;
 
 export async function runQueuedPodcastTask(params: {
   task: QueueTask;
@@ -26,6 +31,56 @@ export async function runQueuedPodcastTask(params: {
   try {
     const config = await loadConfig();
     const ttsEngine: TtsEngine = task.ttsEngine ?? config.ttsEngine;
+
+    if (kind === 'chapter') {
+      const cp = task.chapterPayload;
+      if (!cp?.projectId || !cp?.chapterId) {
+        throw new Error('章节任务缺少关联的项目或章节信息。');
+      }
+      await patchTask(task.id, {
+        status: 'running',
+        stage: 'rewriting',
+        stageMessage: `正在准备第 ${cp.chapterIndex} 章「${cp.chapterTitle}」切片字幕...`,
+        progressPct: 12,
+        attempts: task.attempts + 1,
+        startedAt: Date.now(),
+        errorMessage: undefined,
+      });
+      if (isCancelled()) {
+        syncChapterOnTaskCancel(task);
+        return;
+      }
+      const result = await generateSingleChapterSync({
+        projectId: cp.projectId,
+        chapterId: cp.chapterId,
+        mode: task.mode,
+        targetChapterMinutes: task.targetChapterMinutes ?? config.defaultChapterTargetMinutes,
+        model: cp.model,
+        customNote: task.customNote,
+        ttsEngine,
+        enableSearch: cp.enableSearch,
+        jobId: task.id,
+        onProgress: async (stage, progressPct, stageMessage) => {
+          await patchTask(task.id, { stage, progressPct, stageMessage });
+        },
+        isCancelled,
+      });
+      if (isCancelled()) {
+        syncChapterOnTaskCancel(task);
+        return;
+      }
+      await patchTask(task.id, {
+        status: 'completed',
+        stage: 'done',
+        stageMessage: `第 ${cp.chapterIndex} 章已完成：${result.episode.fileName}`,
+        progressPct: 100,
+        completedAt: Date.now(),
+        projectId: cp.projectId,
+        episodeId: result.episode.id,
+        durationSec: result.episode.durationSec,
+      });
+      return;
+    }
 
     if (kind === 'branch') {
       if (!task.branchPayload || task.branchPayload.segments.length === 0)
@@ -128,6 +183,75 @@ export async function runQueuedPodcastTask(params: {
       if (!ytRes.hasCaptions || !ytRes.rawText)
         throw new Error(ytRes.reason || '该视频无公开字幕，请附加音频后重试。');
       transcript = ytRes.rawText;
+
+      // Videos > 60 minutes: auto-create/reuse source_project & plan chapters instead of blindly synthesizing all hours
+      if ((ytRes.meta.durationSec ?? 0) > LONG_VIDEO_THRESHOLD_SEC && ytRes.jobId) {
+        if (isCancelled()) return;
+        const targetMinutes = task.targetChapterMinutes ?? config.defaultChapterTargetMinutes;
+        const existingProj = getProjectByVideoId(ytRes.meta.videoId);
+        const existingJob = existingProj ? await loadJobData(existingProj.sourceJobId) : null;
+        const hasValidJob = Boolean(existingJob && existingJob.lines.length > 0);
+        const canReuseReady = Boolean(
+          existingProj &&
+          hasValidJob &&
+          existingProj.status === 'ready' &&
+          existingProj.chapters.length > 0
+        );
+        const project = canReuseReady
+          ? existingProj!
+          : upsertSourceProject({
+              id: existingProj?.id,
+              sourceType: 'youtube',
+              videoId: ytRes.meta.videoId,
+              sourceUrl: ytRes.meta.url,
+              sourceJobId: ytRes.jobId,
+              title,
+              originalTitle,
+              author,
+              description,
+              coverPath,
+              coverUrl,
+              durationSec: ytRes.meta.durationSec ?? 0,
+              charCount: ytRes.charCount ?? transcript.length,
+              language: ytRes.language,
+              status: 'planning',
+              targetChapterMinutes: targetMinutes,
+            });
+        wsHub.emitProjectUpdated(project);
+
+        await patchTask(task.id, {
+          title,
+          originalTitle,
+          coverPath,
+          coverUrl,
+          author,
+          videoDescription: description,
+          charCount: transcript.length,
+          projectId: project.id,
+          stage: 'rewriting',
+          stageMessage: `检测到超长视频（约 ${Math.round((ytRes.meta.durationSec ?? 0) / 60)} 分钟），正在规划全片章节目录...`,
+          progressPct: 45,
+        });
+
+        const planned = canReuseReady
+          ? project
+          : await planProjectById(project.id, {
+              targetChapterMinutes: targetMinutes,
+              jobId: task.id,
+            });
+        if (isCancelled()) return;
+
+        await patchTask(task.id, {
+          status: 'completed',
+          stage: 'done',
+          stageMessage: `已为超长视频规划 ${planned.chapters.length} 个章节，请前往章节本勾选要生成的章节`,
+          progressPct: 100,
+          completedAt: Date.now(),
+          projectId: planned.id,
+          durationSec: ytRes.meta.durationSec,
+        });
+        return;
+      }
     } else {
       transcript = (task.rawInputText || '').trim();
       if (!transcript) throw new Error('粘贴文本内容为空。');

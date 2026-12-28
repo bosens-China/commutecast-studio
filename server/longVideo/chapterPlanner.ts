@@ -1,0 +1,330 @@
+import { executeWithGeminiPool } from '../geminiPool.ts';
+import type { ChapterTargetMinutes, GeminiRewriteModel, TranscriptLine } from '../types.ts';
+import { recordUsage } from '../usage.ts';
+import { formatTimestamp } from '../windowing.ts';
+import { wsHub } from '../ws.ts';
+import {
+  normalizeChapters,
+  type PlannedChapter,
+  PLANNER_CHAPTER_SCHEMA,
+  PLANNER_SYSTEM_INSTRUCTION,
+  parseRawChapters,
+  type RawPlannedChapter,
+} from './plannerNormalize.ts';
+import {
+  buildTimestampedTranscript,
+  extractInteractionUsage,
+  formatTimeRange,
+  type GeminiTokenUsage,
+  splitLinesIntoPlanChunks,
+} from './transcriptSlice.ts';
+
+export interface PlanChaptersInput {
+  lines: TranscriptLine[];
+  videoTitle: string;
+  videoDescription?: string;
+  durationSec?: number;
+  targetChapterMinutes?: ChapterTargetMinutes;
+  model?: GeminiRewriteModel;
+  jobId?: string;
+  maxSinglePassChars?: number;
+  maxCharsPerChunk?: number;
+  recordUsageEnabled?: boolean;
+}
+
+export interface PlanChaptersResult {
+  chapters: PlannedChapter[];
+  strategy: 'single-pass' | 'map-reduce';
+  chunkCount: number;
+  modelUsed: GeminiRewriteModel;
+  usage: GeminiTokenUsage;
+}
+
+export type PlannerModelCaller = (params: {
+  model: GeminiRewriteModel;
+  systemInstruction: string;
+  input: string;
+  schema: Record<string, unknown>;
+  stage: 'single-pass' | 'map' | 'reduce';
+  chunkIndex?: number;
+  jobId?: string;
+}) => Promise<{
+  rawJson: string;
+  keyTier: 'free' | 'paid';
+  failoverFromFree: boolean;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedTokens?: number;
+}>;
+
+const defaultPlannerCaller: PlannerModelCaller = async ({
+  model,
+  systemInstruction,
+  input,
+  schema,
+  stage,
+  chunkIndex,
+  jobId,
+}) => {
+  const stageLabel =
+    stage === 'map'
+      ? `分段大纲提取 #${(chunkIndex ?? 0) + 1}`
+      : stage === 'reduce'
+        ? '全片章节汇总去重'
+        : '全片章节规划';
+  const poolRes = await executeWithGeminiPool(
+    {
+      model,
+      operation: 'rewrite',
+      jobId,
+      label: `Gemini 长视频${stageLabel} (${model})`,
+    },
+    ({ ai }) =>
+      ai.interactions.create({
+        model,
+        system_instruction: systemInstruction,
+        input,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema,
+        },
+      })
+  );
+
+  const rawJson = poolRes.data.output_text?.trim();
+  if (!rawJson) {
+    throw new Error(`长视频${stageLabel}未返回有效 JSON 结果，请重试。`);
+  }
+  const usage = extractInteractionUsage(
+    poolRes.data.usage,
+    `${systemInstruction}\n${input}`,
+    rawJson
+  );
+  return {
+    rawJson,
+    keyTier: poolRes.keyTier,
+    failoverFromFree: poolRes.failoverFromFree,
+    ...usage,
+  };
+};
+
+async function recordPlannerUsage(
+  model: GeminiRewriteModel,
+  res: {
+    keyTier: 'free' | 'paid';
+    failoverFromFree: boolean;
+    inputTokens: number;
+    outputTokens: number;
+    cachedTokens: number;
+  },
+  jobId?: string
+): Promise<void> {
+  await recordUsage({
+    provider: 'gemini',
+    keyTier: res.keyTier,
+    operation: 'rewrite',
+    model,
+    inputTokens: res.inputTokens,
+    outputTokens: res.outputTokens,
+    cachedTokens: res.cachedTokens,
+    failoverFromFree: res.failoverFromFree,
+    status: 'ok',
+    jobId,
+  }).catch(() => undefined);
+}
+
+/**
+ * Multi-stage Long-Video Planner Agent:
+ * - Single-pass for <= 140k chars timestamped transcripts.
+ * - Map-Reduce (chronological chunk scan -> boundary dedup & alignment) for ultra-long videos
+ *   such as 10h ViteConf 2026 (423k chars) so hours 2-10 are never dropped.
+ */
+export async function planVideoChapters(
+  input: PlanChaptersInput,
+  caller: PlannerModelCaller = defaultPlannerCaller
+): Promise<PlanChaptersResult> {
+  if (!input.lines || input.lines.length === 0) {
+    throw new Error('缺少带时间戳的原始字幕行，无法规划章节目录。');
+  }
+
+  const model: GeminiRewriteModel =
+    input.model === 'gemini-helium' ? 'gemini-helium' : 'gemini-3.5-flash-lite';
+  const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 20;
+  const maxSinglePassChars = input.maxSinglePassChars ?? 140_000;
+  const maxCharsPerChunk = input.maxCharsPerChunk ?? 120_000;
+  const shouldRecord = input.recordUsageEnabled ?? caller === defaultPlannerCaller;
+
+  const lastLineSec = input.lines[input.lines.length - 1]?.startSec ?? 0;
+  const effectiveDurationSec = Math.max(
+    Math.ceil(input.durationSec ?? 0),
+    Math.ceil(lastLineSec) + 10
+  );
+  const fullTimestamped = buildTimestampedTranscript(input.lines, { anchorIntervalSec: 15 });
+  const descBlock = input.videoDescription?.trim()
+    ? `视频简介（可参考演讲议程与专有名词）：\n${input.videoDescription.trim().slice(0, 5000)}`
+    : '';
+
+  const totalUsage: GeminiTokenUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+  const trackCall = async (
+    stage: 'single-pass' | 'map' | 'reduce',
+    prompt: string,
+    chunkIndex?: number
+  ) => {
+    const res = await caller({
+      model,
+      systemInstruction: PLANNER_SYSTEM_INSTRUCTION,
+      input: prompt,
+      schema: PLANNER_CHAPTER_SCHEMA,
+      stage,
+      chunkIndex,
+      jobId: input.jobId,
+    });
+    const resolved = extractInteractionUsage(
+      {
+        total_input_tokens: res.inputTokens,
+        total_output_tokens: res.outputTokens,
+        total_cached_tokens: res.cachedTokens,
+      },
+      `${PLANNER_SYSTEM_INSTRUCTION}\n${prompt}`,
+      res.rawJson
+    );
+    totalUsage.inputTokens += resolved.inputTokens;
+    totalUsage.outputTokens += resolved.outputTokens;
+    totalUsage.cachedTokens += resolved.cachedTokens;
+    if (shouldRecord) {
+      await recordPlannerUsage(
+        model,
+        { keyTier: res.keyTier, failoverFromFree: res.failoverFromFree, ...resolved },
+        input.jobId
+      );
+    }
+    return res.rawJson;
+  };
+
+  if (fullTimestamped.length <= maxSinglePassChars) {
+    if (input.jobId) {
+      wsHub.emitProgress(input.jobId, {
+        stage: 'rewriting',
+        progressPct: 30,
+        message: `正在通读完整字幕并规划 ${targetMinutes} 分钟/章的播客目录...`,
+      });
+    }
+    const prompt = [
+      `视频标题：${input.videoTitle}`,
+      `视频总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
+      `期望单章成片目标时长：约 ${targetMinutes} 分钟（按主题合理合并过短片段或拆分超长段落，完整覆盖 0 秒到 ${effectiveDurationSec} 秒）`,
+      descBlock,
+      `带真实 [HH:MM:SS] 时间戳的完整原始字幕：\n---\n${fullTimestamped}\n---`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const rawJson = await trackCall('single-pass', prompt);
+    const chapters = normalizeChapters(
+      parseRawChapters(rawJson),
+      0,
+      effectiveDurationSec,
+      targetMinutes
+    );
+    if (chapters.length === 0) throw new Error('章节规划结果为空，请重试或切换模型。');
+    return {
+      chapters,
+      strategy: 'single-pass',
+      chunkCount: 1,
+      modelUsed: model,
+      usage: totalUsage,
+    };
+  }
+
+  const chunks = splitLinesIntoPlanChunks(input.lines, maxCharsPerChunk, 60);
+  const localSegments: RawPlannedChapter[] = [];
+
+  for (const chunk of chunks) {
+    if (input.jobId) {
+      wsHub.emitProgress(input.jobId, {
+        stage: 'rewriting',
+        progressPct: Math.min(72, 15 + Math.round(((chunk.index + 1) / chunks.length) * 55)),
+        message: `长视频分段扫描第 ${chunk.index + 1}/${chunks.length} 段（${formatTimeRange(chunk.startSec, chunk.endSec)}）...`,
+      });
+    }
+    const mapPrompt = [
+      `视频标题：${input.videoTitle}`,
+      `全片总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
+      `当前扫描分段：第 ${chunk.index + 1} / ${chunks.length} 段，时间范围 ${formatTimeRange(chunk.startSec, chunk.endSec)}（${Math.floor(chunk.startSec)} 秒 ~ ${Math.ceil(chunk.endSec)} 秒）`,
+      descBlock,
+      '请提取本时间段内出现的每一场独立演讲 / 主题段落，准确标注来自字幕的真实 startSec 与 endSec（秒），忽略中场音乐或空白等待（如 [music] / Heat.）。如某演讲在分段末尾未结束，请将 endSec 标到本段末尾。',
+      `本分段带时间戳原始字幕：\n---\n${chunk.timestampedText}\n---`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const rawMapJson = await trackCall('map', mapPrompt, chunk.index);
+    const clampedLocal = normalizeChapters(
+      parseRawChapters(rawMapJson),
+      chunk.startSec,
+      chunk.endSec,
+      targetMinutes
+    );
+    localSegments.push(...clampedLocal);
+  }
+
+  if (input.jobId) {
+    wsHub.emitProgress(input.jobId, {
+      stage: 'rewriting',
+      progressPct: 82,
+      message: `已提取 ${localSegments.length} 个局部议题，正在汇总去重并生成全片章节目录...`,
+    });
+  }
+
+  const localCatalogLines = localSegments.map(
+    (seg, idx) =>
+      `${idx + 1}. [${formatTimeRange(seg.startSec ?? 0, seg.endSec ?? 0)}] (${seg.startSec}s - ${seg.endSec}s) ${seg.title} | 形式:${seg.suggestedMode} | 概要:${seg.summary} | 要点:${(seg.outline ?? []).join('；')}`
+  );
+  const reducePrompt = [
+    `视频标题：${input.videoTitle}`,
+    `全片总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
+    `期望单章成片目标时长：约 ${targetMinutes} 分钟`,
+    descBlock,
+    '以下是按时间顺序从全片所有分段扫描出的局部议题列表（相邻分段存在约 60 秒重叠，跨段演讲可能被拆成两条相邻记录）：',
+    localCatalogLines.join('\n'),
+    [
+      '请执行最终汇总与去重（Reduce）：',
+      '1. 合并被分段边界切开的同一场演讲（取最早真实 startSec 与最晚真实 endSec），消除重叠；',
+      `2. 结合「每章约 ${targetMinutes} 分钟成片」的目标，适度合并极短闪电演讲，保持重磅演讲独立成章；`,
+      `3. 确保最终章节严格递增、互不重叠，完整覆盖从 0 秒到 ${effectiveDurationSec} 秒的整场内容，绝不遗漏后半程！`,
+    ].join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const rawReduceJson = await trackCall('reduce', reducePrompt);
+  let finalChapters = normalizeChapters(
+    parseRawChapters(rawReduceJson),
+    0,
+    effectiveDurationSec,
+    targetMinutes
+  );
+
+  const localNormalized = normalizeChapters(localSegments, 0, effectiveDurationSec, targetMinutes);
+  const lastLocalEnd = localNormalized[localNormalized.length - 1]?.endSec ?? 0;
+  const lastReducedEnd = finalChapters[finalChapters.length - 1]?.endSec ?? 0;
+  if (
+    finalChapters.length === 0 ||
+    (localNormalized.length > 0 && lastLocalEnd > 600 && lastReducedEnd < lastLocalEnd * 0.6)
+  ) {
+    finalChapters = localNormalized;
+  }
+
+  if (finalChapters.length === 0) {
+    throw new Error('超长视频章节规划未能提取出有效章节，请重试。');
+  }
+  return {
+    chapters: finalChapters,
+    strategy: 'map-reduce',
+    chunkCount: chunks.length,
+    modelUsed: model,
+    usage: totalUsage,
+  };
+}

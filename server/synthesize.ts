@@ -36,6 +36,8 @@ export interface SynthesizeEpisodeInput {
   branchLabel?: string;
   parentEpisodeId?: string;
   sourceJobId?: string;
+  projectId?: string;
+  chapterId?: string;
   targetChapterMinutes?: ChapterTargetMinutes;
   sourceUrl?: string;
   sourceAuthor?: string;
@@ -180,6 +182,8 @@ export async function synthesizeEpisode(
     branchLabel,
     ...(input.parentEpisodeId?.trim() ? { parentEpisodeId: input.parentEpisodeId.trim() } : {}),
     ...(input.sourceJobId?.trim() ? { sourceJobId: input.sourceJobId.trim() } : {}),
+    ...(input.projectId?.trim() ? { projectId: input.projectId.trim() } : {}),
+    ...(input.chapterId?.trim() ? { chapterId: input.chapterId.trim() } : {}),
     speakerBindings: resolvedSpeakerBindings,
     sourceUrl: input.sourceUrl?.trim() || '',
     sourceAuthor: episodeAuthor,

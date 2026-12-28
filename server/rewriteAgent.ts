@@ -1,4 +1,5 @@
 import { executeWithGeminiPool } from './geminiPool.ts';
+import { extractInteractionUsage } from './longVideo/transcriptSlice.ts';
 import { normalizeRewritePayload, REWRITE_RESPONSE_SCHEMA } from './rewriteSchema.ts';
 import {
   type CastMember,
@@ -22,7 +23,7 @@ import type {
   ScriptSegment,
   TtsEngine,
 } from './types.ts';
-import { estimateTextTokens, recordUsage } from './usage.ts';
+import { recordUsage } from './usage.ts';
 import { estimateSpeakerCount } from './windowing.ts';
 import { wsHub } from './ws.ts';
 
@@ -75,6 +76,9 @@ export type RewriteModelCaller = (params: {
   rawJson: string;
   keyTier: 'free' | 'paid';
   failoverFromFree: boolean;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedTokens?: number;
 }>;
 
 const MODE_INSTRUCTIONS: Record<PodcastMode, string> = {
@@ -133,10 +137,18 @@ const defaultGeminiCaller: RewriteModelCaller = async ({
   if (!rawJson) {
     throw new Error('AI 改写未返回有效 JSON 结果，请重试。');
   }
+  const usage = extractInteractionUsage(
+    poolRes.data.usage,
+    `${systemInstruction}\n${inputPayload}`,
+    rawJson
+  );
   return {
     rawJson,
     keyTier: poolRes.keyTier,
     failoverFromFree: poolRes.failoverFromFree,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    cachedTokens: usage.cachedTokens,
   };
 };
 
@@ -189,13 +201,14 @@ export async function runRewriteAgent(
     '8. 角色名纯净不含〔〕括号；原素材为单人演讲时严禁编造多人圆桌（multi）。',
   ].join('\n');
 
+  // Strict static-prefix-first layout (skillProtocol + dynamic voice catalog) before dynamic request inputs
   const initialPrompt = [
     skillProtocol,
+    catalog.catalogMarkdown,
     `动态配置：\n- 播客形式要求：${MODE_INSTRUCTIONS[requestedMode]}\n- 原素材实测说话人数：${sourceDetectedSpeakers} 人\n- 单章目标音频时长与字数预算：${formatChapterTargetGuidance(targetMinutes)}`,
     isLongTranscript
       ? '- 超长素材多章策略：请通读全部素材，先在内心按主题/演讲边界合并规划若干独立章节（每章对齐目标时长），然后完整输出所有章节，绝不中途省略或截断。'
       : '',
-    catalog.catalogMarkdown,
     input.presetId ? `- 预设风格 ID：${input.presetId}` : '',
     input.customNote?.trim() ? `- 用户额外偏好：${input.customNote.trim()}` : '',
     input.videoTitle?.trim() ? `素材 / 视频标题：${input.videoTitle.trim()}` : '',
@@ -225,13 +238,23 @@ export async function runRewriteAgent(
     });
 
     if (caller === defaultGeminiCaller) {
+      const usage = extractInteractionUsage(
+        {
+          total_input_tokens: turnResult.inputTokens,
+          total_output_tokens: turnResult.outputTokens,
+          total_cached_tokens: turnResult.cachedTokens,
+        },
+        `${systemInstruction}\n${turns.map((t) => t.content).join('\n')}`,
+        turnResult.rawJson
+      );
       void recordUsage({
         provider: 'gemini',
         keyTier: turnResult.keyTier,
         operation: 'rewrite',
         model,
-        inputTokens: estimateTextTokens(turns.map((t) => t.content).join('\n')),
-        outputTokens: estimateTextTokens(turnResult.rawJson),
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        cachedTokens: usage.cachedTokens,
         searchUsed: enableSearch,
         failoverFromFree: turnResult.failoverFromFree,
         status: 'ok',

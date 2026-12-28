@@ -1,4 +1,12 @@
 import { resolveSafeCoverPath } from './covers.ts';
+import { getProjectById } from './db/projectsRepo.ts';
+import {
+  buildChapterQueueTasks,
+  type EnqueueChapterTasksOptions,
+  syncChapterOnTaskCancel,
+  syncChapterOnTaskDelete,
+  syncChapterOnTaskRetry,
+} from './longVideo/chapterQueue.ts';
 import { runQueuedPodcastTask } from './queueRunner.ts';
 import {
   type BranchEnqueueOptions,
@@ -13,7 +21,7 @@ import {
   type SharedEnqueueOptions,
   sortQueueTasks,
 } from './queueStore.ts';
-import type { QueuePriority, QueueStateResponse, QueueTask } from './types.ts';
+import type { QueuePriority, QueueStateResponse, QueueTask, SourceProjectDetail } from './types.ts';
 import { wsHub } from './ws.ts';
 
 export { pickNextQueuedTask };
@@ -195,6 +203,24 @@ class BackendBatchQueue {
     );
   }
 
+  async addChapterTasks(options: EnqueueChapterTasksOptions): Promise<{
+    queuedTasks: QueueTask[];
+    project: SourceProjectDetail;
+    state: QueueStateResponse;
+  }> {
+    await this.ensureLoaded();
+    const { added, queuedTasks } = buildChapterQueueTasks(this.tasks, options);
+    this.tasks.push(...added);
+    await persistQueueTasks(this.tasks);
+    const updatedProject = getProjectById(options.project.id) ?? options.project;
+    wsHub.emitProjectUpdated(updatedProject);
+    if (options.autoStart !== false && added.length > 0 && !this.running) {
+      this.paused = false;
+      void this.runLoop();
+    }
+    return { queuedTasks, project: updatedProject, state: this.emitState() };
+  }
+
   async start(): Promise<QueueStateResponse> {
     await this.ensureLoaded();
     this.paused = false;
@@ -214,12 +240,14 @@ class BackendBatchQueue {
     this.paused = true;
     this.cancelRequested = true;
     if (this.activeTaskId) {
+      const active = this.tasks.find((t) => t.id === this.activeTaskId);
       await this.patchTask(this.activeTaskId, {
         status: 'failed',
         stage: 'idle',
         stageMessage: '已由用户手动中止',
         errorMessage: '任务已手动取消',
       });
+      syncChapterOnTaskCancel(active);
     }
     return this.emitState();
   }
@@ -277,6 +305,7 @@ class BackendBatchQueue {
         progressPct: 0,
         errorMessage: undefined,
       });
+      syncChapterOnTaskRetry(task);
     }
     await persistQueueTasks(this.tasks);
     return this.emitState();
@@ -303,8 +332,10 @@ class BackendBatchQueue {
 
   async deleteTask(id: string): Promise<QueueStateResponse> {
     await this.ensureLoaded();
+    const removed = this.tasks.find((t) => t.id === id);
     this.tasks = this.tasks.filter((t) => t.id !== id);
     await persistQueueTasks(this.tasks);
+    syncChapterOnTaskDelete(removed);
     return this.emitState();
   }
 

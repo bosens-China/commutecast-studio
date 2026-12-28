@@ -11,6 +11,7 @@ import type {
   InstallLogEntry,
   InstallTaskSnapshot,
   QueueStateResponse,
+  SourceProjectDetail,
   UsageOperation,
   UsageRecord,
   WsEventType,
@@ -111,6 +112,10 @@ class WsHub {
 
   emitEpisodeCreated(episode: EpisodeRecord): void {
     this.broadcast('episode:created', episode as unknown as Record<string, unknown>);
+  }
+
+  emitProjectUpdated(project: SourceProjectDetail): void {
+    this.broadcast('project:updated', project as unknown as Record<string, unknown>);
   }
 
   emitQueueUpdated(state: QueueStateResponse): void {
