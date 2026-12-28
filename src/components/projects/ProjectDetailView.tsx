@@ -67,6 +67,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
   const [deleting, setDeleting] = useState(false);
   const onProjectSyncedRef = useRef(onProjectSynced);
   const mountedRef = useRef(true);
+  const lastQueueSigRef = useRef('');
 
   useEffect(() => {
     onProjectSyncedRef.current = onProjectSynced;
@@ -120,6 +121,22 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
         const ep = msg.payload as unknown as PodcastEpisode;
         if (ep?.projectId === projectId) {
           void loadDetail(true);
+        }
+      } else if (msg.type === 'queue:updated') {
+        const tasks = (
+          msg.payload as {
+            tasks?: Array<{ id?: string; projectId?: string; status?: string; episodeId?: string }>;
+          }
+        )?.tasks;
+        if (Array.isArray(tasks)) {
+          const sig = tasks
+            .filter((t) => t.projectId === projectId)
+            .map((t) => `${t.id ?? ''}:${t.status ?? ''}:${t.episodeId ?? ''}`)
+            .join('|');
+          if (sig !== lastQueueSigRef.current) {
+            lastQueueSigRef.current = sig;
+            void loadDetail(true);
+          }
         }
       }
     });

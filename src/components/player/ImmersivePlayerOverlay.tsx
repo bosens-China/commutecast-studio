@@ -5,6 +5,7 @@ import type { PodcastEpisode } from '../../types';
 import type { AudioPlayerController } from '../../hooks/useAudioPlayer';
 import { getEpisodeCoverSrc } from '../../hooks/useAudioPlayer';
 import { shareEpisodeLink } from '../../utils/shareEpisode';
+import { downloadEpisodeAudio } from '../library/libraryGrouping';
 import { ImmersiveBranchPill } from './ImmersiveBranchPill';
 import { ImmersiveContentPanel } from './ImmersiveContentPanel';
 import { GHOST_ICON_CLS, ImmersiveControlDock } from './ImmersiveControlDock';
@@ -131,18 +132,8 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
     if (typeof next === 'number' && Number.isFinite(next)) setVolume(next);
   };
   const handleDownload = () => {
-    const ext =
-      playingEpisode.audioMimeType.includes('mpeg') || playingEpisode.audioMimeType.includes('mp3')
-        ? 'mp3'
-        : 'wav';
-    const safeTitle = playingEpisode.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 48);
-    const link = document.createElement('a');
-    link.href =
-      playingEpisode.audioUrl || `/api/episodes/${encodeURIComponent(playingEpisode.id)}/audio`;
-    link.download = `${safeTitle || 'commutecast-episode'}.${ext}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    downloadEpisodeAudio(playingEpisode);
+    showToast('已开始下载 MP3，可在设备「文件 / 下载」中查看');
   };
   const handleReveal = async () => {
     try {
@@ -295,7 +286,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
             title={playingEpisode.title}
             isPlaying={isPlaying}
             onCoverError={() => setFailedCoverId(playingEpisode.id)}
-            sizeClassName="w-[480px] h-[480px] xl:w-[560px] xl:h-[560px] -mr-28 xl:-mr-24 -mt-12"
+            sizeClassName="w-[440px] h-[440px] xl:w-[520px] xl:h-[520px] -mr-24 xl:-mr-20 -mt-8"
           />
         </div>
       </div>

@@ -20,4 +20,10 @@ export const segmentItemSchema = z.object({
   text: z.string(),
 });
 
-export const chapterMinutesSchema = z.union([z.literal(10), z.literal(20), z.literal(30)]);
+export const chapterMinutesSchema = z.union([
+  z.literal(10),
+  z.literal(20),
+  z.literal(30),
+  z.literal(45),
+  z.literal(60),
+]);

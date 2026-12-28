@@ -24,7 +24,7 @@ export function createInitialSession(): WorkflowSession {
     activeSource: null,
     selectedPresetId: BUILTIN_PROMPT_PRESETS[0].id,
     podcastMode: 'auto',
-    chapterTargetMinutes: 20,
+    chapterTargetMinutes: 45,
     rewriteModel: 'gemini-3.5-flash-lite',
     enableSearch: false,
     customPromptNote: '',

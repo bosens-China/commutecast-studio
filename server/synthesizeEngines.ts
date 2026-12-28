@@ -21,6 +21,7 @@ export interface EngineSynthContext {
   cleanSegments: ScriptSegment[];
   uniqueSpeakers: string[];
   bindingsMap: Map<string, SpeakerBinding>;
+  onProgress?: (progressPct: number, message: string) => void | Promise<void>;
 }
 
 export interface EngineSynthResult {
@@ -83,13 +84,16 @@ export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<
   let segOffset = 0;
   for (let i = 0; i < batches.length; i++) {
     const batch = batches[i];
+    const batchPct = Math.round(10 + (i / batches.length) * 75);
+    const batchMsg = `正在用 Gemini TTS 合成第 ${i + 1}/${batches.length} 批（约 ${batch.reduce((a, b) => a + b.text.length, 0)} 字）...`;
     wsHub.emitProgress(jobId, {
       stage: 'synthesizing',
-      progressPct: Math.round(10 + (i / batches.length) * 75),
+      progressPct: batchPct,
       currentChunk: i + 1,
       totalChunks: batches.length,
-      message: `正在用 Gemini TTS 合成第 ${i + 1}/${batches.length} 批（约 ${batch.reduce((a, b) => a + b.text.length, 0)} 字）...`,
+      message: batchMsg,
     });
+    await ctx.onProgress?.(batchPct, batchMsg);
     const res = await synthesizeCloudTts({ segments: batch, speakerVoices, jobId });
     const ext = res.mimeType.includes('mp3') || res.mimeType.includes('mpeg') ? '.mp3' : '.wav';
     const segPath = path.join(segDir, `batch-${String(i).padStart(3, '0')}${ext}`);
@@ -127,13 +131,16 @@ export async function synthesizeMimoSegments(ctx: EngineSynthContext): Promise<E
     const seg = cleanSegments[i];
     const spkIdx = uniqueSpeakers.indexOf(seg.speaker);
     const binding = resolveBindingForSpeaker(seg.speaker, spkIdx, 'mimo', bindingsMap);
+    const segPct = Math.round(10 + (i / cleanSegments.length) * 75);
+    const segMsg = `正在用小米 MiMo 合成第 ${i + 1}/${cleanSegments.length} 段（${seg.speaker}）...`;
     wsHub.emitProgress(jobId, {
       stage: 'synthesizing',
-      progressPct: Math.round(10 + (i / cleanSegments.length) * 75),
+      progressPct: segPct,
       currentChunk: i + 1,
       totalChunks: cleanSegments.length,
-      message: `正在用小米 MiMo 合成第 ${i + 1}/${cleanSegments.length} 段（${seg.speaker}）...`,
+      message: segMsg,
     });
+    await ctx.onProgress?.(segPct, segMsg);
 
     let audioBytes: Buffer;
     let mimeType: string;
@@ -207,13 +214,16 @@ export async function synthesizeLocalSegments(ctx: EngineSynthContext): Promise<
     );
     const spkIdx = uniqueSpeakers.indexOf(seg.speaker);
     const binding = resolveBindingForSpeaker(seg.speaker, spkIdx, 'local', bindingsMap);
+    const localPct = Math.round(10 + (i / cleanSegments.length) * 75);
+    const localMsg = `正在通过本地代理 TTS 合成第 ${i + 1}/${cleanSegments.length} 段（${seg.speaker}）...`;
     wsHub.emitProgress(jobId, {
       stage: 'synthesizing',
-      progressPct: Math.round(10 + (i / cleanSegments.length) * 75),
+      progressPct: localPct,
       currentChunk: i + 1,
       totalChunks: cleanSegments.length,
-      message: `正在通过本地代理 TTS 合成第 ${i + 1}/${cleanSegments.length} 段（${seg.speaker}）...`,
+      message: localMsg,
     });
+    await ctx.onProgress?.(localPct, localMsg);
 
     let refBase64: string | undefined;
     let refMimeType: string | undefined;

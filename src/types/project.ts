@@ -15,6 +15,8 @@ export interface ProjectChapter {
   outline: string[];
   suggestedMode?: PodcastMode;
   estimatedMinutes?: number;
+  recommendedMinutes?: number;
+  densityReason?: string;
   status: ChapterStatus;
   episodeId?: string;
   queueTaskId?: string;

@@ -151,7 +151,7 @@ export async function planVideoChapters(
 
   const model: GeminiRewriteModel =
     input.model === 'gemini-helium' ? 'gemini-helium' : 'gemini-3.5-flash-lite';
-  const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 20;
+  const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 45;
   const maxSinglePassChars = input.maxSinglePassChars ?? 140_000;
   const maxCharsPerChunk = input.maxCharsPerChunk ?? 120_000;
   const shouldRecord = input.recordUsageEnabled ?? caller === defaultPlannerCaller;
@@ -203,18 +203,29 @@ export async function planVideoChapters(
     return res.rawJson;
   };
 
+  const isUltraLong = effectiveDurationSec > 3600;
+  const idealThickMinCount = Math.max(2, Math.floor(effectiveDurationSec / 6000));
+  const idealThickMaxCount = Math.max(
+    idealThickMinCount + 1,
+    Math.ceil(effectiveDurationSec / 3600)
+  );
+  const chapterSizingGuidance = isUltraLong
+    ? `超长视频（> 60 分钟）厚章规划要求：请将相邻相关演讲归组为约 ${idealThickMinCount}–${idealThickMaxCount} 个厚实主题章节（每章覆盖约 60–100 分钟原始素材，切勿切碎成 15–20 分钟小章），并为每章依据内容密度给出 30–60 分钟范围内的 recommendedMinutes 与简洁 densityReason。`
+    : `成片时长自适应规划要求：按原素材信息密度给出合理的 recommendedMinutes（≥ 25 分钟素材落在 30–60 分钟区间，不足 25 分钟素材按原长比例不注水）与简洁 densityReason，不要硬拆碎章。`;
+
   if (fullTimestamped.length <= maxSinglePassChars) {
     if (input.jobId) {
       wsHub.emitProgress(input.jobId, {
         stage: 'rewriting',
         progressPct: 30,
-        message: `正在通读完整字幕并规划 ${targetMinutes} 分钟/章的播客目录...`,
+        message: '正在通读完整字幕并按内容密度规划 30–60 分钟深度播客目录...',
       });
     }
     const prompt = [
       `视频标题：${input.videoTitle}`,
       `视频总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
-      `期望单章成片目标时长：约 ${targetMinutes} 分钟（按主题合理合并过短片段或拆分超长段落，完整覆盖 0 秒到 ${effectiveDurationSec} 秒）`,
+      chapterSizingGuidance,
+      `完整覆盖 0 秒到 ${effectiveDurationSec} 秒。`,
       descBlock,
       `带真实 [HH:MM:SS] 时间戳的完整原始字幕：\n---\n${fullTimestamped}\n---`,
     ]
@@ -285,15 +296,16 @@ export async function planVideoChapters(
   const reducePrompt = [
     `视频标题：${input.videoTitle}`,
     `全片总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
-    `期望单章成片目标时长：约 ${targetMinutes} 分钟`,
+    chapterSizingGuidance,
     descBlock,
     '以下是按时间顺序从全片所有分段扫描出的局部议题列表（相邻分段存在约 60 秒重叠，跨段演讲可能被拆成两条相邻记录）：',
     localCatalogLines.join('\n'),
     [
-      '请执行最终汇总与去重（Reduce）：',
+      '请执行最终汇总、去重与厚章归组（Reduce）：',
       '1. 合并被分段边界切开的同一场演讲（取最早真实 startSec 与最晚真实 endSec），消除重叠；',
-      `2. 结合「每章约 ${targetMinutes} 分钟成片」的目标，适度合并极短闪电演讲，保持重磅演讲独立成章；`,
-      `3. 确保最终章节严格递增、互不重叠，完整覆盖从 0 秒到 ${effectiveDurationSec} 秒的整场内容，绝不遗漏后半程！`,
+      `2. 严禁保留十几分钟的碎章！将相邻且主题相关的演讲合并为「每章覆盖约 60–100 分钟原始素材」的厚实主题大章（全片约 ${idealThickMinCount}–${idealThickMaxCount} 章，例如 10 小时大会约 7–9 章），确保每章足以撑起 30–60 分钟的深度播客；`,
+      '3. 为每个最终章节基于实际原素材跨度与干货密度评估 recommendedMinutes（30–60 整数）及 1 句中文 densityReason；',
+      `4. 确保最终章节严格递增、互不重叠，完整覆盖从 0 秒到 ${effectiveDurationSec} 秒的整场内容，绝不遗漏后半程！`,
     ].join('\n'),
   ]
     .filter(Boolean)

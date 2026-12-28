@@ -304,85 +304,87 @@ export function SeriesDrawer({
                         )}
                       </div>
 
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`更多操作「${current.title}」`}
-                            />
-                          }
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => onDownload(current)}
+                          aria-label={`下载 MP3「${current.title}」`}
+                          title="下载 MP3 到设备"
                         >
-                          <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-auto min-w-44">
-                          {onAddToQueue && (
-                            <DropdownMenuItem onClick={() => onAddToQueue(current)}>
-                              <ListPlus aria-hidden="true" />
-                              加入待播
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`更多操作「${current.title}」`}
+                              />
+                            }
+                          >
+                            <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-auto min-w-44">
+                            <DropdownMenuItem onClick={() => onEditBranch(current)}>
+                              <Pencil aria-hidden="true" />
+                              编辑 / 新建分支
                             </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem onClick={() => onEditBranch(current)}>
-                            <Pencil aria-hidden="true" />
-                            编辑 / 新建分支
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => onRequestRename(current)}>
-                            <PenLine aria-hidden="true" />
-                            重命名
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => onShare(current)}>
-                            <Share2 aria-hidden="true" />
-                            分享播放链接
-                          </DropdownMenuItem>
-                          {isSafeHttpUrl(current.sourceUrl) && (
-                            <DropdownMenuItem
-                              onClick={() => openSafeExternalUrl(current.sourceUrl)}
-                            >
-                              <ExternalLink aria-hidden="true" />
-                              打开原网页
+                            <DropdownMenuItem onClick={() => onRequestRename(current)}>
+                              <PenLine aria-hidden="true" />
+                              重命名
                             </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem onClick={() => onReveal(current)}>
-                            <FolderOpen aria-hidden="true" />
-                            在文件夹中打开
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => onDownload(current)}>
-                            <Download aria-hidden="true" />
-                            下载 MP3
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          {hasMultiBranch ? (
-                            <>
+                            <DropdownMenuItem onClick={() => onShare(current)}>
+                              <Share2 aria-hidden="true" />
+                              分享播放链接
+                            </DropdownMenuItem>
+                            {isSafeHttpUrl(current.sourceUrl) && (
+                              <DropdownMenuItem
+                                onClick={() => openSafeExternalUrl(current.sourceUrl)}
+                              >
+                                <ExternalLink aria-hidden="true" />
+                                打开原网页
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem onClick={() => onReveal(current)}>
+                              <FolderOpen aria-hidden="true" />
+                              在文件夹中打开
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            {hasMultiBranch ? (
+                              <>
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() =>
+                                    onDeleteEpisode(current, chapter.branches.length - 1)
+                                  }
+                                >
+                                  <Trash2 aria-hidden="true" />
+                                  删除当前分支
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() => onDeleteGroup(chapter.branches)}
+                                >
+                                  <Trash2 aria-hidden="true" />
+                                  删除本章全部 {chapter.branches.length} 个分支
+                                </DropdownMenuItem>
+                              </>
+                            ) : (
                               <DropdownMenuItem
                                 variant="destructive"
-                                onClick={() =>
-                                  onDeleteEpisode(current, chapter.branches.length - 1)
-                                }
+                                onClick={() => onDeleteEpisode(current, 0)}
                               >
                                 <Trash2 aria-hidden="true" />
-                                删除当前分支
+                                删除本章音频
                               </DropdownMenuItem>
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => onDeleteGroup(chapter.branches)}
-                              >
-                                <Trash2 aria-hidden="true" />
-                                删除本章全部 {chapter.branches.length} 个分支
-                              </DropdownMenuItem>
-                            </>
-                          ) : (
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() => onDeleteEpisode(current, 0)}
-                            >
-                              <Trash2 aria-hidden="true" />
-                              删除本章音频
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     </div>
                   </div>
                 );

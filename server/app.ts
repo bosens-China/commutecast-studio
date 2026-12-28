@@ -5,6 +5,7 @@ import {
   audioExtractJsonSchema,
   cacheClearSchema,
   MODE_ENUM,
+  parseChapterTargetMinutes,
   parseFiniteFloat,
   parseFiniteInt,
   scriptOptimizeSchema,
@@ -31,7 +32,7 @@ import { mountRadarRoutes } from './routes/radarRoutes.ts';
 import { buildSkillExportMarkdown, buildSkillTemplateMarkdown } from './skillExport.ts';
 import { DownloadStalledError } from './stallWatchdog.ts';
 import { synthesizeCloudTts } from './tts.ts';
-import type { ChapterTargetMinutes, CookiesBrowser, PodcastMode, TtsEngine } from './types.ts';
+import type { CookiesBrowser, PodcastMode, TtsEngine } from './types.ts';
 import { sanitizeLocalServiceUrl } from './urlSecurity.ts';
 import { wsHub } from './ws.ts';
 import { extractYouTubeTranscript } from './youtube.ts';
@@ -278,11 +279,10 @@ export function createApp(runtimeInfo?: {
     const customNote = c.req.query('customNote') || undefined;
     const download = c.req.query('download') === '1' || c.req.query('download') === 'true';
     const config = await loadConfig();
-    const targetMinRaw = parseFiniteInt(c.req.query('targetChapterMinutes'));
-    const targetChapterMinutes: ChapterTargetMinutes =
-      targetMinRaw === 10 || targetMinRaw === 20 || targetMinRaw === 30
-        ? targetMinRaw
-        : config.defaultChapterTargetMinutes;
+    const targetChapterMinutes = parseChapterTargetMinutes(
+      c.req.query('targetChapterMinutes'),
+      config.defaultChapterTargetMinutes
+    );
     const rawEngine = (c.req.query('ttsEngine') || '').trim();
     const ttsEngine: TtsEngine =
       rawEngine === 'mimo' || rawEngine === 'local' || rawEngine === 'gemini'
@@ -342,11 +342,10 @@ export function createApp(runtimeInfo?: {
     const mode: PodcastMode = MODE_ENUM.safeParse(modeRaw).success
       ? (modeRaw as PodcastMode)
       : 'auto';
-    const targetMinRaw = parseFiniteInt(c.req.query('targetChapterMinutes'));
-    const targetChapterMinutes: ChapterTargetMinutes =
-      targetMinRaw === 10 || targetMinRaw === 20 || targetMinRaw === 30
-        ? targetMinRaw
-        : config.defaultChapterTargetMinutes;
+    const targetChapterMinutes = parseChapterTargetMinutes(
+      c.req.query('targetChapterMinutes'),
+      config.defaultChapterTargetMinutes
+    );
     const template = await buildSkillTemplateMarkdown({
       ttsEngine,
       mode,

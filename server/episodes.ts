@@ -343,8 +343,15 @@ export async function streamAudioFileWithRange(
 
   if (downloadFileName) {
     const safeName = downloadFileName.replace(/["\\\r\n]/g, '_');
+    const ext = path.extname(safeName) || '.mp3';
+    const asciiBase =
+      path
+        .basename(safeName, ext)
+        .replace(/[^\x20-\x7E]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48) || 'commutecast-episode';
     baseHeaders['Content-Disposition'] =
-      `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+      `attachment; filename="${asciiBase}${ext}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
   }
 
   if (rangeHeader) {

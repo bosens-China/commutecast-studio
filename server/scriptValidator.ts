@@ -1,3 +1,4 @@
+import { getSpeechRateCharsPerMin } from './longVideo/durationBudget.ts';
 import type { ChapterTargetMinutes, PodcastMode, ScriptSegment, TtsEngine } from './types.ts';
 
 export type ResolvedPodcastMode = 'solo' | 'dual' | 'multi';
@@ -50,7 +51,9 @@ export interface ValidateRewriteOptions {
   requestedMode: PodcastMode;
   sourceDetectedSpeakers: number;
   sourceCharCount: number;
-  targetChapterMinutes: ChapterTargetMinutes;
+  targetChapterMinutes: ChapterTargetMinutes | number;
+  ttsEngine?: TtsEngine;
+  minCharsOverride?: number;
 }
 
 const STAGE_DIRECTION_REGEX =
@@ -60,12 +63,29 @@ const VISUAL_POINTER_REGEX =
 const URL_REGEX = /https?:\/\/\S+/i;
 const DIRTY_SPEAKER_REGEX = /[〔〕【】[\]<>]/;
 
-function getMinChapterChars(targetMinutes: ChapterTargetMinutes, sourceCharCount: number): number {
-  // Flexible anti-fluff audio floor (~4m / ~7m / ~12m minimum at ~230 chars/min):
-  // catches severe over-summarization without forcing AI to pad concise source videos.
-  const idealMin = targetMinutes === 10 ? 900 : targetMinutes === 30 ? 2800 : 1600;
-  // Account for English-to-Chinese compression (~0.22x) and short sources gracefully
-  const scaledBySource = Math.max(240, Math.round(sourceCharCount * 0.22));
+function getMinChapterChars(
+  targetMinutes: ChapterTargetMinutes | number,
+  sourceCharCount: number,
+  ttsEngine?: TtsEngine,
+  minCharsOverride?: number
+): number {
+  if (
+    typeof minCharsOverride === 'number' &&
+    Number.isFinite(minCharsOverride) &&
+    minCharsOverride > 0
+  ) {
+    return Math.round(minCharsOverride);
+  }
+  const rate = getSpeechRateCharsPerMin(ttsEngine);
+  const safeMinutes = Math.max(5, Number(targetMinutes) || 45);
+  const idealMin =
+    safeMinutes >= 30
+      ? Math.max(7500, Math.round(safeMinutes * rate * 0.78))
+      : safeMinutes === 10
+        ? Math.round(10 * rate * 0.65)
+        : Math.round(safeMinutes * rate * 0.68);
+  // Scale gracefully on genuinely short sources so AI is never forced to pad fluff
+  const scaledBySource = Math.max(240, Math.round(sourceCharCount * 0.28));
   return Math.min(idealMin, scaledBySource);
 }
 
@@ -181,7 +201,9 @@ export function validateRewriteDraft(
   // Rule 4: Target audio length budget
   const minCharsPerChapter = getMinChapterChars(
     options.targetChapterMinutes,
-    options.sourceCharCount
+    options.sourceCharCount,
+    options.ttsEngine,
+    options.minCharsOverride
   );
   const totalSpokenChars = allSegments.reduce((sum, s) => sum + s.text.trim().length, 0);
   const avgCharsPerChapter = totalSpokenChars / draft.chapters.length;
@@ -245,7 +267,7 @@ export function formatSegmentsAsTaggedText(segments: ScriptSegment[]): string {
  */
 export function serializeSkillV2Markdown(
   draft: RewriteDraft,
-  meta: { engineHint: TtsEngine; targetMinutes: ChapterTargetMinutes }
+  meta: { engineHint: TtsEngine; targetMinutes: ChapterTargetMinutes | number }
 ): string {
   const yamlLines: string[] = [
     '---',

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from './app.ts';
+import { closeDb } from './db/database.ts';
 import { synthesizeWithMimo } from './mimoTts.ts';
 import { type RewriteModelCaller, runRewriteAgent } from './rewriteAgent.ts';
 import {
@@ -28,6 +29,7 @@ after(async () => {
   else process.env.COMMUTECAST_HOME = originalHome;
   if (originalMimo === undefined) delete process.env.MIMO_API_KEY;
   else process.env.MIMO_API_KEY = originalMimo;
+  closeDb(tempHome);
   await fs.rm(tempHome, { recursive: true, force: true });
 });
 
@@ -106,7 +108,7 @@ describe('Skill v2 Deterministic 6-Rule Validator', () => {
     });
     assert.ok(r3.some((i) => i.rule === 'role_mode_compliance'));
 
-    // Rule 4: severe under-length on long source
+    // Rule 4: severe under-length on long source (and real speech-rate floor for 45m Gemini)
     const shortDraft = makeHealthyDraft();
     shortDraft.chapters[0].segments = [
       { id: 's1', speaker: '主播', style: '开场', text: '大家好。' },
@@ -119,6 +121,18 @@ describe('Skill v2 Deterministic 6-Rule Validator', () => {
       targetChapterMinutes: 20,
     });
     assert.ok(r4.some((i) => i.rule === 'length_budget'));
+
+    const r4Long = validateRewriteDraft(makeHealthyDraft(), {
+      requestedMode: 'auto',
+      sourceDetectedSpeakers: 1,
+      sourceCharCount: 50000,
+      targetChapterMinutes: 45,
+      ttsEngine: 'gemini',
+    });
+    assert.ok(
+      r4Long.some((i) => i.rule === 'length_budget' && i.message.includes('10355')),
+      '45m Gemini chapter on long source must enforce real speech-rate char floor (~10355 chars)'
+    );
 
     // Rule 5 & 6: overlong segment (>320 chars) + missing style cue
     const overlongDraft = makeHealthyDraft();

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ChapterTargetMinutes } from './types.ts';
 import { localServiceUrlSchema } from './urlSecurity.ts';
 
 const COOKIES_ENUM = z.enum(['none', 'chrome', 'safari', 'edge', 'firefox', 'arc']);
@@ -29,7 +30,9 @@ export const scriptOptimizeSchema = z.object({
   transcript: z.string().min(1),
   presetId: z.string().optional(),
   mode: MODE_ENUM.optional(),
-  targetChapterMinutes: z.union([z.literal(10), z.literal(20), z.literal(30)]).optional(),
+  targetChapterMinutes: z
+    .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
+    .optional(),
   model: z.enum(['gemini-3.5-flash-lite', 'gemini-helium']).optional(),
   enableSearch: z.boolean().optional(),
   customNote: z.string().optional(),
@@ -79,4 +82,12 @@ export function parseFiniteFloat(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
   const n = Number.parseFloat(raw);
   return Number.isFinite(n) ? n : undefined;
+}
+
+export function parseChapterTargetMinutes(
+  raw: string | undefined,
+  fallback: ChapterTargetMinutes
+): ChapterTargetMinutes {
+  const n = parseFiniteInt(raw);
+  return n === 10 || n === 20 || n === 30 || n === 45 || n === 60 ? n : fallback;
 }

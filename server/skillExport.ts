@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.ts';
+import { getSpeechRateCharsPerMin } from './longVideo/durationBudget.ts';
 import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES } from './mimoTts.ts';
 import type {
   ChapterTargetMinutes,
@@ -95,14 +96,27 @@ export async function buildDynamicVoiceCatalog(options?: {
   };
 }
 
-export function formatChapterTargetGuidance(targetMinutes: ChapterTargetMinutes = 20): string {
+export function formatChapterTargetGuidance(
+  targetMinutes: ChapterTargetMinutes | number = 45,
+  ttsEngine?: TtsEngine
+): string {
+  const rate = getSpeechRateCharsPerMin(ttsEngine);
+  const exactTarget = Math.round(targetMinutes * rate);
+  const lowTarget = Math.round(exactTarget * 0.88);
+  const highTarget = Math.round(exactTarget * 1.12);
   if (targetMinutes === 10) {
-    return '快听精炼 ~10 分钟（按开车/健身舒缓语速 ~230 字/分，每章目标约 2,200 字，范围 1,900–2,500 字）';
+    return `快听精炼 ~10 分钟（按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字）`;
+  }
+  if (targetMinutes === 20) {
+    return `标准深度 ~20 分钟（按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字）`;
   }
   if (targetMinutes === 30) {
-    return '长途深聊 ~30 分钟（按开车/健身舒缓语速 ~230 字/分，每章目标约 6,800 字，范围 6,200–7,400 字；若外部网页 AI 单轮输出受限，允许分「上半 / 下半」两轮续写并保持相同 `## 章节 XX｜...` 标题，软件会自动合并为同一章）';
+    return `长途深聊 ~30 分钟（按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字；若外部网页 AI 单轮输出受限，允许分「上半 / 下半」两轮续写并保持相同 \`## 章节 XX｜...\` 标题，软件会自动合并为同一章）`;
   }
-  return '标准深度 ~20 分钟（推荐，按开车/健身舒缓语速 ~230 字/分，每章目标约 4,500 字，范围 4,000–5,000 字）';
+  if (targetMinutes >= 55) {
+    return `深度长播客 ~${Math.round(targetMinutes)} 分钟（按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字；建议分多轮续写并沿用相同 \`## 章节 XX｜...\` 标题，软件会自动合并为同一章）`;
+  }
+  return `30–60 分钟深度播客 · AI 依内容密度自适应（默认基准约 ${Math.round(targetMinutes)} 分钟，按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，30–60 分钟区间约 ${Math.round(30 * rate).toLocaleString('en-US')}–${Math.round(60 * rate).toLocaleString('en-US')} 字；若原素材不足 25 分钟则按原长比例不注水；外部网页 AI 可分「上半 / 下半」或多轮沿用相同 \`## 章节 XX｜...\` 标题续写自动合并）`;
 }
 
 export async function loadCanonicalSkillMarkdown(): Promise<string> {
@@ -157,14 +171,14 @@ export async function buildSkillTemplateMarkdown(options?: {
     buildDynamicVoiceCatalog({ ttsEngine: options?.ttsEngine }),
   ]);
   const mode: PodcastMode = options?.mode ?? 'auto';
-  const targetMinutes: ChapterTargetMinutes = options?.targetChapterMinutes ?? 20;
+  const targetMinutes: ChapterTargetMinutes = options?.targetChapterMinutes ?? 45;
 
   const contextLines: string[] = [
     '## 运行时动态补充栏（CommuteCast Studio Skill v2 实时模板）',
     '',
     `- **收听场景**：开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉中文播客`,
     `- **期望播客形式**：${MODE_LABELS[mode]}`,
-    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes)}`,
+    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes, catalog.engine)}`,
     TECH_LISTENING_GUIDANCE,
     `- **顶部 YAML Frontmatter 规范**：请务必以 \`---\` 包裹输出 \`protocol: commutecast-v2\`、\`title\`、\`mode\`、\`mode_reason\`、\`engine_hint: ${catalog.engine}\`、\`target_minutes: ${targetMinutes}\` 与 \`cast\`（含 \`role\`、\`voice_id\`、\`persona\`${catalog.allowCustomVoiceProposal ? '，按需含 `voice_design_prompt`' : ''}）。`,
     '',
@@ -204,7 +218,7 @@ export async function buildSkillExportMarkdown(options: ExportSkillOptions): Pro
     buildDynamicVoiceCatalog({ ttsEngine: options.ttsEngine }),
   ]);
   const mode = options.mode ?? 'auto';
-  const targetMinutes: ChapterTargetMinutes = options.targetChapterMinutes ?? 20;
+  const targetMinutes: ChapterTargetMinutes = options.targetChapterMinutes ?? 45;
   const durationMin = options.durationSec ? Math.round(options.durationSec / 60) : 0;
   const isLongForm = durationMin > 60 && !options.windowLabel;
 
@@ -214,7 +228,7 @@ export async function buildSkillExportMarkdown(options: ExportSkillOptions): Pro
     '- **收听场景**：开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉中文播客',
     `- **期望播客形式**：${MODE_LABELS[mode]}`,
     '- **多人模式红线**：仅当原始素材本身包含 ≥ 2 位真实发言人（访谈、对谈、圆桌）或用户显式指定时，才允许使用 `multi`；单人演讲/单人文章严禁虚构 3+ 人圆桌。',
-    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes)}`,
+    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes, catalog.engine)}`,
     '- **分章铁律（区分输入分窗与输出章节）**：45 分钟「输入分窗」仅用于安全投喂长字幕；输出章节以最终音频时长为基准——若原素材仅 20–30 分钟且目标为 20–30 分钟一章，请保留丰富细节与案例合并为 **1 个饱满深度章**，不要硬拆成多个 7 分钟碎章；超长大会则按主题合并演讲以凑足目标时长。',
     TECH_LISTENING_GUIDANCE,
     `- **顶部 YAML Frontmatter 规范**：请务必以 \`---\` 包裹输出 \`protocol: commutecast-v2\`、\`title\`、\`mode\`、\`mode_reason\`、\`engine_hint: ${catalog.engine}\`、\`target_minutes: ${targetMinutes}\` 与 \`cast\`（含 \`role\`、\`voice_id\`、\`persona\`${catalog.allowCustomVoiceProposal ? '，按需含 `voice_design_prompt`' : ''}）。`,

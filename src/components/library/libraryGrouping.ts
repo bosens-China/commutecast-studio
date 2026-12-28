@@ -93,9 +93,12 @@ export function downloadEpisodeAudio(ep: PodcastEpisode): void {
   const isMp3 = ep.audioMimeType.includes('mpeg') || ep.audioMimeType.includes('mp3');
   const ext = isMp3 ? 'mp3' : 'wav';
   const safeTitle = ep.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 48);
+  const baseUrl = ep.audioUrl || `/api/episodes/${encodeURIComponent(ep.id)}/audio`;
+  const downloadUrl = baseUrl.includes('?') ? `${baseUrl}&download=1` : `${baseUrl}?download=1`;
   const link = document.createElement('a');
-  link.href = ep.audioUrl || `/api/episodes/${encodeURIComponent(ep.id)}/audio`;
+  link.href = downloadUrl;
   link.download = `${safeTitle || 'commutecast-episode'}.${ext}`;
+  link.rel = 'noopener';
   document.body.appendChild(link);
   link.click();
   link.remove();

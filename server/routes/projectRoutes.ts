@@ -5,7 +5,9 @@ import { ensureYouTubeProject, planProjectById } from '../longVideo/projectServi
 import { batchQueue } from '../queue.ts';
 import type { ChapterTargetMinutes, CookiesBrowser, GeminiRewriteModel } from '../types.ts';
 
-const TARGET_MIN_SCHEMA = z.union([z.literal(10), z.literal(20), z.literal(30)]).optional();
+const TARGET_MIN_SCHEMA = z
+  .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
+  .optional();
 const MODEL_SCHEMA = z.enum(['gemini-3.5-flash-lite', 'gemini-helium']).optional();
 const MODE_SCHEMA = z.enum(['auto', 'solo', 'dual', 'multi']).optional();
 const ENGINE_SCHEMA = z.enum(['mimo', 'local', 'gemini']).optional();

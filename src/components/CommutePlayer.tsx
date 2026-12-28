@@ -24,6 +24,7 @@ import { Slider } from '@/components/ui/slider';
 import type { PodcastEpisode } from '../types';
 import { getEpisodeCoverSrc } from '../hooks/useAudioPlayer';
 import { formatFileSize, formatTimestamp } from '../utils/podcastPipeline';
+import { downloadEpisodeAudio } from './library/libraryGrouping';
 
 interface CommutePlayerProps {
   episode: PodcastEpisode;
@@ -121,15 +122,7 @@ export function CommutePlayer({ episode, compact = false, onOpenImmersive }: Com
   };
 
   const handleDownload = () => {
-    const isMp3 = episode.audioMimeType.includes('mpeg') || episode.audioMimeType.includes('mp3');
-    const ext = isMp3 ? 'mp3' : 'wav';
-    const safeTitle = episode.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 48);
-    const link = document.createElement('a');
-    link.href = audioSrc;
-    link.download = `${safeTitle || 'commutecast-episode'}.${ext}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    downloadEpisodeAudio(episode);
   };
 
   const handleRevealInFolder = async () => {

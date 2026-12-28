@@ -39,7 +39,9 @@ export const configPatchSchema = z.object({
   mimoBaseUrl: mimoBaseUrlSchema.optional(),
   preferredHardware: z.enum(['m1-pro', 'rx-7700xt']).optional(),
   defaultWindowMinutes: z.number().int().min(10).max(120).optional(),
-  defaultChapterTargetMinutes: z.union([z.literal(10), z.literal(20), z.literal(30)]).optional(),
+  defaultChapterTargetMinutes: z
+    .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
+    .optional(),
   setupCompleted: z.boolean().optional(),
   workflowProfile: z.enum(['hybrid-free', 'cloud-full', 'local-offline']).optional(),
   defaultCookiesBrowser: z.enum(COOKIES_BROWSERS).optional(),
@@ -71,7 +73,7 @@ function getDefaultConfig(): AppConfig {
     mimoBaseUrl: 'https://api.xiaomimimo.com/v1',
     preferredHardware: 'm1-pro',
     defaultWindowMinutes: 45,
-    defaultChapterTargetMinutes: 20,
+    defaultChapterTargetMinutes: 45,
     setupCompleted: false,
     workflowProfile: 'hybrid-free',
     defaultCookiesBrowser: 'none',

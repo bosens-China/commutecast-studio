@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from './app.ts';
 import { saveConfig, writeJobArtifacts } from './config.ts';
+import { closeDb } from './db/database.ts';
 import {
   buildLocalServiceTimeoutError,
   isTimeoutError,
@@ -24,6 +25,7 @@ before(async () => {
 after(async () => {
   if (originalHome === undefined) delete process.env.COMMUTECAST_HOME;
   else process.env.COMMUTECAST_HOME = originalHome;
+  closeDb(tempHome);
   await fs.rm(tempHome, { recursive: true, force: true });
 });
 
@@ -61,7 +63,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
     };
     assert.equal(initial.setupCompleted, false);
     assert.equal(initial.workflowProfile, 'hybrid-free');
-    assert.equal(initial.defaultChapterTargetMinutes, 20);
+    assert.equal(initial.defaultChapterTargetMinutes, 45);
 
     const putRes = await app.request('/api/config', {
       method: 'PUT',
@@ -69,7 +71,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       body: JSON.stringify({
         setupCompleted: true,
         workflowProfile: 'local-offline',
-        defaultChapterTargetMinutes: 30,
+        defaultChapterTargetMinutes: 60,
       }),
     });
     assert.equal(putRes.status, 200);
@@ -80,7 +82,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
     };
     assert.equal(updated.setupCompleted, true);
     assert.equal(updated.workflowProfile, 'local-offline');
-    assert.equal(updated.defaultChapterTargetMinutes, 30);
+    assert.equal(updated.defaultChapterTargetMinutes, 60);
 
     // Reject invalid target minutes
     const badRes = await app.request('/api/config', {
@@ -91,7 +93,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
     assert.equal(badRes.status, 400);
   });
 
-  it('injects targetChapterMinutes (10/20/30) char budget and 30-min continuation into Skill export', async () => {
+  it('injects targetChapterMinutes (10/20/30/45/60) real speech-rate budget and continuation guidance into Skill export', async () => {
     const baseMeta = {
       url: 'https://www.youtube.com/watch?v=PfyIEgLzNYI',
       videoId: 'PfyIEgLzNYI',
@@ -104,22 +106,34 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       meta: baseMeta,
       timestampedText: '[00:00:00] Welcome.',
       durationSec: 1500,
+      ttsEngine: 'mimo',
       targetChapterMinutes: 10,
     });
-    assert.ok(md10.includes('2,200'));
+    assert.ok(md10.includes('2,550'));
     assert.ok(md10.includes('不要硬拆'));
 
     const md30 = await buildSkillExportMarkdown({
       meta: baseMeta,
       timestampedText: '[00:00:00] Welcome.',
       durationSec: 1500,
+      ttsEngine: 'mimo',
       targetChapterMinutes: 30,
     });
-    assert.ok(md30.includes('6,800'));
+    assert.ok(md30.includes('7,650'));
     assert.ok(md30.includes('上半 / 下半'));
 
+    const md45 = await buildSkillExportMarkdown({
+      meta: baseMeta,
+      timestampedText: '[00:00:00] Welcome.',
+      durationSec: 3600,
+      ttsEngine: 'gemini',
+      targetChapterMinutes: 45,
+    });
+    assert.ok(md45.includes('30–60 分钟深度播客'));
+    assert.ok(md45.includes('13,275'));
+
     // Verify HTTP /api/jobs/:jobId/export?targetChapterMinutes=30
-    await saveConfig({ defaultChapterTargetMinutes: 20 });
+    await saveConfig({ defaultChapterTargetMinutes: 45 });
     const lines = [{ startSec: 0, text: 'Welcome to ViteConf.' }];
     await writeJobArtifacts({
       jobId: 'yt-polish01',
@@ -144,10 +158,12 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
     });
 
     const { app } = createApp();
-    const expRes = await app.request('/api/jobs/yt-polish01/export?targetChapterMinutes=30');
+    const expRes = await app.request(
+      '/api/jobs/yt-polish01/export?targetChapterMinutes=30&ttsEngine=mimo'
+    );
     assert.equal(expRes.status, 200);
     const expText = await expRes.text();
-    assert.ok(expText.includes('6,800'));
+    assert.ok(expText.includes('7,650'));
     assert.ok(expText.includes('上半 / 下半'));
   });
 });

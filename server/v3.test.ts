@@ -10,6 +10,7 @@ import { createApp } from './app.ts';
 import { stitchEpisodeAudio } from './audioStitcher.ts';
 import { getCoversRootDir, saveConfig } from './config.ts';
 import { cacheCoverFromUrl, isSafeCoverUrl, resolveSafeCoverPath } from './covers.ts';
+import { closeDb } from './db/database.ts';
 import {
   appendEpisodeRecord,
   applySegmentTimestamps,
@@ -18,6 +19,7 @@ import {
 } from './episodes.ts';
 import { batchQueue } from './queue.ts';
 import { parseDirectPodcastScript, runQueuedPodcastTask } from './queueRunner.ts';
+import { resolveEpisodeOutputDir } from './synthesize.ts';
 import type { EpisodeRecord, QueueTask } from './types.ts';
 
 let tempHome = '';
@@ -66,6 +68,7 @@ after(async () => {
   batchQueue.resetLoadedCache();
   if (originalHome === undefined) delete process.env.COMMUTECAST_HOME;
   else process.env.COMMUTECAST_HOME = originalHome;
+  closeDb(tempHome);
   await fs.rm(tempHome, { recursive: true, force: true });
 });
 
@@ -496,5 +499,17 @@ describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () 
       ).status,
       404
     );
+  });
+
+  it('places series episodes into sanitized subfolder strictly inside outputDir', () => {
+    const root = path.join(tempHome, 'output');
+    assert.equal(resolveEpisodeOutputDir(root), path.resolve(root));
+    assert.equal(
+      resolveEpisodeOutputDir(root, 'ViteConf 2026: 第五届大会'),
+      path.join(path.resolve(root), 'ViteConf 2026 第五届大会')
+    );
+    const traversal = resolveEpisodeOutputDir(root, '../../outside');
+    assert.ok(traversal.startsWith(path.resolve(root)));
+    assert.equal(resolveEpisodeOutputDir(root, 'CON'), path.resolve(root));
   });
 });

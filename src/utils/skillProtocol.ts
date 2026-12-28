@@ -8,22 +8,34 @@ const CHAPTER_TARGET_OPTIONS: Record<
   { label: string; shortLabel: string; charBudget: number; rangeLabel: string }
 > = {
   10: {
-    label: '精炼 10 分钟（~2,600 字）',
+    label: '精炼 10 分钟（~2,800 字）',
     shortLabel: '10 分钟',
-    charBudget: 2600,
-    rangeLabel: '约 9–11 分钟（2,400–2,900 中文字）',
+    charBudget: 2800,
+    rangeLabel: '约 9–11 分钟（2,500–3,100 中文字）',
   },
   20: {
-    label: '标准深度 20 分钟（~5,400 字 · 推荐）',
+    label: '标准深度 20 分钟（~5,600 字）',
     shortLabel: '20 分钟',
-    charBudget: 5400,
-    rangeLabel: '约 18–22 分钟（4,800–6,000 中文字）',
+    charBudget: 5600,
+    rangeLabel: '约 18–22 分钟（5,000–6,200 中文字）',
   },
   30: {
-    label: '长途深聊 30 分钟（~8,000 字）',
+    label: '深度长聊 30 分钟（~8,400 字）',
     shortLabel: '30 分钟',
-    charBudget: 8000,
-    rangeLabel: '约 27–33 分钟（7,200–8,800 中文字）',
+    charBudget: 8400,
+    rangeLabel: '约 27–33 分钟（7,600–9,200 中文字）',
+  },
+  45: {
+    label: '30–60 分钟深度播客 · AI 自适应（默认 ~45 分钟 / ~12,600 字）',
+    shortLabel: '30–60 分钟',
+    charBudget: 12600,
+    rangeLabel: '约 30–60 分钟（按内容密度自适应，8,500–17,000 中文字）',
+  },
+  60: {
+    label: '超长深度 60 分钟（~16,800 字）',
+    shortLabel: '60 分钟',
+    charBudget: 16800,
+    rangeLabel: '约 54–62 分钟（15,300–17,700 中文字）',
   },
 };
 
@@ -142,7 +154,7 @@ const CANONICAL_SKILL_V2_BASE = `# CommuteCast Studio 播客改写协作 Skill�
    - 单人演讲/独白默认用 \`solo\`（概念密集时可升级为 \`dual\` 并在 \`mode_reason\` 说明理由）；
    - **严禁在单人素材中擅自使用 \`multi\`（多人圆桌访谈）**，仅当原素材本身包含 ≥ 2 位独立发言人时才允许使用 \`multi\`；
    - 混合型长视频可在具体章节下用 \`> 形式：...\` 单独覆盖。
-8. **输出章节以目标音频时长为准（~270 字/分）**：若素材与目标时长相近，保持 1 个饱满深度章，切勿硬拆碎章。
+8. **输出章节以真实成片音频时长为准（实测 ~255–295 字/分）**：长视频按内容密度产出 30–60 分钟深度单章（8,500–17,000 字），不足 25 分钟的短素材按原长比例不注水，切勿硬拆碎章。
 9. **纯净朗读文本**：台词正文严禁加粗（**）、代码块、URL 或舞台动作说明（如“（笑声）”）。
 
 ## 标准输出协议（Skill v2）
@@ -180,7 +192,7 @@ export function buildSkillPromptPackage(options: SkillPromptPackageOptions): str
     durationSec,
     windowLabel,
     mode = 'auto',
-    targetChapterMinutes = 20,
+    targetChapterMinutes = 45,
     targetDurationLabel,
     customNote,
     engineHint,
@@ -191,7 +203,7 @@ export function buildSkillPromptPackage(options: SkillPromptPackageOptions): str
 
   const isLongForm = Boolean(durationSec && durationSec > 3600 && !windowLabel);
   const modeInfo = PODCAST_MODE_LABELS[mode];
-  const targetMeta = CHAPTER_TARGET_OPTIONS[targetChapterMinutes];
+  const targetMeta = CHAPTER_TARGET_OPTIONS[targetChapterMinutes] ?? CHAPTER_TARGET_OPTIONS[45];
 
   const dynamicLines: string[] = ['## 运行时动态补充栏（由软件自动生成）'];
   dynamicLines.push(`- 播客模式：${mode}（${modeInfo.label} · ${modeInfo.description}）`);
@@ -207,9 +219,9 @@ export function buildSkillPromptPackage(options: SkillPromptPackageOptions): str
   dynamicLines.push(
     '- 章节粒度原则：若素材本身与目标时长相近，请保持为 1 个饱满深度章，切勿硬拆成多个碎章；超长大会按主题合并至目标时长。'
   );
-  if (targetChapterMinutes === 30) {
+  if (targetChapterMinutes >= 30) {
     dynamicLines.push(
-      '- 30 分钟长章防截断策略：若单次回复难以写满 ~8,000 字，请分「上半」与「下半」两轮输出，并使用完全相同的 `## 章节 01｜...` 标题，软件会自动无缝合并为一章。'
+      `- 30–60 分钟长章防截断策略：若单次回复难以写满 ~${targetMeta.charBudget.toLocaleString()} 字，请分「上半 / 下半」或多轮连续输出，并沿用完全相同的 \`## 章节 01｜...\` 标题（续写轮勿重复开场寒暄），软件会自动无缝合并为一章。`
     );
   }
   if (typeof availableVoiceCount === 'number' && availableVoiceCount > 0) {

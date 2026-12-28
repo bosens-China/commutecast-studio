@@ -4,10 +4,12 @@ import path from 'node:path';
 import { stitchEpisodeAudio } from './audioStitcher.ts';
 import { ensureAppDirs, ensureJobDir, loadConfig } from './config.ts';
 import { cacheCoverFromUrl, resolveSafeCoverPath } from './covers.ts';
+import { getProjectById } from './db/projectsRepo.ts';
 import {
   appendEpisodeRecord,
   applySegmentTimestamps,
   buildDefaultBranchLabel,
+  getEpisodeById,
 } from './episodes.ts';
 import {
   resolveBindingForSpeaker,
@@ -38,6 +40,7 @@ export interface SynthesizeEpisodeInput {
   sourceJobId?: string;
   projectId?: string;
   chapterId?: string;
+  seriesTitle?: string;
   targetChapterMinutes?: ChapterTargetMinutes;
   sourceUrl?: string;
   sourceAuthor?: string;
@@ -47,6 +50,7 @@ export interface SynthesizeEpisodeInput {
   ttsEngine?: TtsEngine;
   allowSingleDefaultFallback?: boolean;
   jobId?: string;
+  onProgress?: (progressPct: number, message: string) => void | Promise<void>;
 }
 
 export interface SynthesizeEpisodeResult {
@@ -55,14 +59,46 @@ export interface SynthesizeEpisodeResult {
   elapsedMs: number;
 }
 
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+function stripControlChars(raw: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    out += raw.charCodeAt(i) < 32 ? ' ' : raw[i];
+  }
+  return out;
+}
+
 function sanitizeFileSlug(raw: string): string {
-  const cleaned = raw
+  const cleaned = stripControlChars(raw)
     .trim()
-    .replace(/[\\/:*?"<>|\r\n]+/g, '-')
+    .replace(/[\\/:*?"<>|]+/g, '-')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
   return (cleaned || 'commutecast-episode').slice(0, 48);
+}
+
+function sanitizeSeriesFolderName(raw: string): string {
+  const cleaned = stripControlChars(raw)
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\.{2,}/g, ' ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 60)
+    .replace(/^[.\s]+|[.\s]+$/g, '');
+  if (!cleaned || WINDOWS_RESERVED_NAME.test(cleaned)) return '';
+  return cleaned;
+}
+
+export function resolveEpisodeOutputDir(outputDir: string, seriesTitle?: string): string {
+  const root = path.resolve(outputDir);
+  const folder = seriesTitle ? sanitizeSeriesFolderName(seriesTitle) : '';
+  if (!folder) return root;
+  const candidate = path.resolve(root, folder);
+  const rel = path.relative(root, candidate);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return root;
+  return candidate;
 }
 
 export async function synthesizeEpisode(
@@ -121,7 +157,15 @@ export async function synthesizeEpisode(
   const segDir = path.join(jobDir, 'tts-segments');
   await fs.mkdir(segDir, { recursive: true });
 
-  const ctx = { jobId, segDir, config, cleanSegments, uniqueSpeakers, bindingsMap };
+  const ctx = {
+    jobId,
+    segDir,
+    config,
+    cleanSegments,
+    uniqueSpeakers,
+    bindingsMap,
+    onProgress: input.onProgress,
+  };
   const { engineLabel, stitchInputs, clipTimings } =
     engine === 'gemini'
       ? await synthesizeGeminiBatches(ctx)
@@ -129,11 +173,13 @@ export async function synthesizeEpisode(
         ? await synthesizeMimoSegments(ctx)
         : await synthesizeLocalSegments(ctx);
 
+  const stitchMsg = '正在通过 ffmpeg 拼接音轨、插入换人停顿并执行响度均衡（loudnorm → MP3）...';
   wsHub.emitProgress(jobId, {
     stage: 'synthesizing',
     progressPct: 90,
-    message: '正在通过 ffmpeg 拼接音轨、插入换人停顿并执行响度均衡（loudnorm → MP3）...',
+    message: stitchMsg,
   });
+  await input.onProgress?.(90, stitchMsg);
 
   await ensureAppDirs(config.outputDir);
   const episodeId = `ep-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
@@ -145,8 +191,25 @@ export async function synthesizeEpisode(
     if (cached) resolvedCoverPath = cached.coverPath;
   }
 
-  const fileName = `${sanitizeFileSlug(episodeTitle)}-${episodeId}.mp3`;
-  const outputPath = path.join(config.outputDir, fileName);
+  const parentEp = input.parentEpisodeId?.trim()
+    ? await getEpisodeById(input.parentEpisodeId.trim())
+    : null;
+  const effectiveProjectId = input.projectId?.trim() || parentEp?.projectId;
+  const effectiveChapterId = input.chapterId?.trim() || parentEp?.chapterId;
+  const effectiveSeriesTitle =
+    input.seriesTitle?.trim() ||
+    (effectiveProjectId ? getProjectById(effectiveProjectId)?.title : undefined);
+
+  const targetOutputDir = resolveEpisodeOutputDir(config.outputDir, effectiveSeriesTitle);
+  await fs.mkdir(targetOutputDir, { recursive: true });
+  const inSeriesFolder = targetOutputDir !== path.resolve(config.outputDir);
+  const seriesPrefix = effectiveSeriesTitle?.trim() || '';
+  const slugSource =
+    inSeriesFolder && seriesPrefix && episodeTitle.startsWith(seriesPrefix)
+      ? episodeTitle.slice(seriesPrefix.length).replace(/^[\s·\-—:：|]+/, '') || episodeTitle
+      : episodeTitle;
+  const fileName = `${sanitizeFileSlug(slugSource)}-${episodeId}.mp3`;
+  const outputPath = path.join(targetOutputDir, fileName);
 
   const stitched = await stitchEpisodeAudio({
     segments: stitchInputs,
@@ -157,7 +220,7 @@ export async function synthesizeEpisode(
     metadata: {
       title: episodeTitle,
       artist: episodeAuthor,
-      album: '晨途播客工坊',
+      album: seriesPrefix || '晨途播客工坊',
       comment: input.originalTitle?.trim() ? `Original: ${input.originalTitle.trim()}` : undefined,
       coverPath: resolvedCoverPath,
     },
@@ -182,8 +245,8 @@ export async function synthesizeEpisode(
     branchLabel,
     ...(input.parentEpisodeId?.trim() ? { parentEpisodeId: input.parentEpisodeId.trim() } : {}),
     ...(input.sourceJobId?.trim() ? { sourceJobId: input.sourceJobId.trim() } : {}),
-    ...(input.projectId?.trim() ? { projectId: input.projectId.trim() } : {}),
-    ...(input.chapterId?.trim() ? { chapterId: input.chapterId.trim() } : {}),
+    ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
+    ...(effectiveChapterId ? { chapterId: effectiveChapterId } : {}),
     speakerBindings: resolvedSpeakerBindings,
     sourceUrl: input.sourceUrl?.trim() || '',
     sourceAuthor: episodeAuthor,
@@ -224,7 +287,7 @@ export async function synthesizeEpisode(
     jobId,
     kind: 'audio',
     elapsedMs,
-    message: `播客单集「${episode.title}」已生成并落盘到 ${config.outputDir}`,
+    message: `播客单集「${episode.title}」已生成并落盘到 ${targetOutputDir}`,
   });
 
   return { episode, jobId, elapsedMs };

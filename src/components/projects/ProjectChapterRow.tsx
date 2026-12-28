@@ -44,6 +44,7 @@ export function ProjectChapterRow({
     chapter.startSec,
     chapter.endSec
   );
+  const aiEstMinutes = chapter.recommendedMinutes ?? chapter.estimatedMinutes;
   const checkboxId = `chapter-check-${chapter.id}`;
 
   return (
@@ -73,6 +74,17 @@ export function ProjectChapterRow({
             <span className="text-xs text-muted-foreground tabular-nums shrink-0">
               {timeRangeLabel}
             </span>
+            {typeof aiEstMinutes === 'number' && aiEstMinutes > 0 && (
+              <Badge
+                variant="outline"
+                title={
+                  chapter.densityReason || `AI 依内容密度建议约 ${Math.round(aiEstMinutes)} 分钟`
+                }
+                className="min-w-0 shrink font-normal tabular-nums text-muted-foreground"
+              >
+                <span className="truncate">预计约 {Math.round(aiEstMinutes)} 分钟</span>
+              </Badge>
+            )}
             {modeLabel && (
               <Badge variant="secondary" className="min-w-0 shrink font-normal">
                 <span className="truncate">{modeLabel}</span>
@@ -107,6 +119,12 @@ export function ProjectChapterRow({
 
           {chapter.summary && (
             <p className="text-xs leading-relaxed text-muted-foreground">{chapter.summary}</p>
+          )}
+
+          {chapter.densityReason && (
+            <p className="text-xs leading-relaxed text-muted-foreground/80">
+              时长依据：{chapter.densityReason}
+            </p>
           )}
 
           {chapter.outline.length > 0 && (

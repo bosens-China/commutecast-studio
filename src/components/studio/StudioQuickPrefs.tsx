@@ -1,3 +1,5 @@
+import { Sparkles } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -67,6 +69,14 @@ export function StudioQuickPrefs({
           className="h-9 sm:h-8 text-xs bg-background min-w-0 flex-1"
         />
       </div>
+
+      <Badge
+        variant="secondary"
+        className="min-w-0 shrink font-normal text-muted-foreground gap-1 self-start sm:self-center"
+      >
+        <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">30–60 分钟深度播客 · AI 依内容密度自适应</span>
+      </Badge>
     </div>
   );
 }

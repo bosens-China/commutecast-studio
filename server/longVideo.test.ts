@@ -22,12 +22,17 @@ import {
   type ChapterWriterCaller,
   writeChapterScript,
 } from './longVideo/chapterWriter.ts';
+import {
+  getSpeechRateCharsPerMin,
+  resolveAdaptiveChapterBudget,
+} from './longVideo/durationBudget.ts';
 import { normalizeChapters } from './longVideo/plannerNormalize.ts';
 import { generateSingleChapterSync } from './longVideo/projectService.ts';
 import {
   buildTimestampedTranscript,
   formatTimeRange,
   sliceTranscriptByTimeRange,
+  splitChapterLinesIntoSections,
   splitLinesIntoPlanChunks,
 } from './longVideo/transcriptSlice.ts';
 import { batchQueue } from './queue.ts';
@@ -93,6 +98,10 @@ function makeValidChapterDraft(index: number, title: string, timeRange: string):
           { id: 's4', speaker: '搭档', style: '生活类比', text: body },
           { id: 's5', speaker: '主播', style: '深入案例', text: body },
           { id: 's6', speaker: '搭档', style: '听觉回顾', text: body },
+          { id: 's7', speaker: '主播', style: '细节延伸', text: body },
+          { id: 's8', speaker: '搭档', style: '实测对比', text: body },
+          { id: 's9', speaker: '主播', style: '原理拆解', text: body },
+          { id: 's10', speaker: '搭档', style: '自然收束', text: body },
         ],
       },
     ],
@@ -298,8 +307,8 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
         index: 1,
         title: '开场：Vite+ 与 Agent 工具链',
         startSec: 0,
-        endSec: 1800,
-        timeRange: '00:00:00 - 00:30:00',
+        endSec: 600,
+        timeRange: '00:00:00 - 00:10:00',
         summary: '开场主题演讲',
         outline: ['Vite 周下载量突破', '统一工具链'],
         suggestedMode: 'dual',
@@ -307,9 +316,9 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
       {
         index: 2,
         title: 'Rolldown 底层架构拆解',
-        startSec: 1800,
-        endSec: 3600,
-        timeRange: '00:30:00 - 01:00:00',
+        startSec: 600,
+        endSec: 1200,
+        timeRange: '00:10:00 - 00:20:00',
         summary: 'Rust 构建器深度剖析',
         outline: ['兼容 Rollup 插件', '极速打包'],
         suggestedMode: 'dual',
@@ -413,11 +422,11 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
       'Repair turn must strictly append after Turn 1 input so prefix + chapter slice hit KV Cache'
     );
 
-    // 4. Each chapter only receives its own time slice (Ch1 does NOT get hour 2, Ch2 does NOT get hour 0)
+    // 4. Each chapter only receives its own time slice (Ch1 does NOT get hour 1, Ch2 does NOT get second 150)
     assert.ok(capturedInputs[0].includes('hour 0 second 300:'));
     assert.ok(!capturedInputs[0].includes('hour 1 second 3600:'));
-    assert.ok(capturedInputs[1].includes('hour 0 second 2100:'));
-    assert.ok(!capturedInputs[1].includes('hour 0 second 300:'));
+    assert.ok(capturedInputs[1].includes('hour 0 second 915:'));
+    assert.ok(!capturedInputs[1].includes('hour 0 second 150:'));
 
     // 5. Real cachedTokens are persisted to SQLite usage_logs and reflected in UsageSummary
     const summary = await getUsageSummary('all');
@@ -426,6 +435,335 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
       `Expected cachedTokens >= 30700, got ${summary.totalCachedTokens}`
     );
     assert.ok(summary.cacheSavedCostCny > 0, 'Expected non-zero KV Cache savings in CNY');
+  });
+
+  it('writes 30-60 min chapters via N>=3 sequential sections (>=9,000 chars), preserves KV cache prefix, and auto-repairs short/repeated-intro sections', async () => {
+    const lines = makeLongConferenceLines(120, 15);
+    const allChapters: ChapterOutlineEntry[] = [
+      {
+        index: 1,
+        title: 'ViteConf 2026 核心工具链：Vite+、Rolldown 与 Oxc 深度专场',
+        startSec: 0,
+        endSec: 4800,
+        timeRange: '00:00:00 - 01:20:00',
+        summary: '合并 3 场核心底层演讲',
+        outline: ['Vite+ 统一流水线', 'Rolldown Rust 构建器', 'Oxc 极速语法分析'],
+        suggestedMode: 'dual',
+        recommendedMinutes: 42,
+        densityReason: '覆盖 80 分钟高密度架构演讲，适合 42 分钟深度拆解',
+      },
+    ];
+
+    const makeRichSectionDraft = (
+      sectionIdx: number,
+      opts?: { short?: boolean; repeatOpening?: boolean }
+    ): RewriteDraft => {
+      const unit =
+        '在现代前端工程化演进中，构建工具从单点提速走向全链路统一。以前开发者改一行代码要等好几秒热更新，而在 AI 编程助手每分钟高频改写几十个文件的时代，编译器与检查工具的响应速度直接决定了整条工作流的吞吐上限，这就是 Rolldown 和 Oxc 采用 Rust 重写底层并保持插件生态兼容的根本原因。';
+      const segs = opts?.short
+        ? [
+            { id: 's1', speaker: '主播', style: '自然衔接', text: '这节咱们简短提一下构建提速。' },
+            { id: 's2', speaker: '搭档', style: '简短回应', text: '好的，继续往下看。' },
+          ]
+        : Array.from({ length: 18 }, (_, i) => ({
+            id: `s-${sectionIdx}-${i + 1}`,
+            speaker: i % 2 === 0 ? '主播' : '搭档',
+            style: i === 0 ? (sectionIdx === 1 ? '沉稳开场' : '自然衔接') : '深入拆解',
+            text:
+              i === 0 && opts?.repeatOpening
+                ? `大家好，欢迎收听今天的播客！${unit}`
+                : `第${sectionIdx}节第${i + 1}段：${unit}`,
+          }));
+      return {
+        title: 'ViteConf 2026 工具链深度专场',
+        mode: 'dual',
+        modeReason: '高密度底层技术演讲适合双人一问一答拆解',
+        cast: [
+          { role: '主播', voiceId: 'Kore', persona: '沉稳架构师' },
+          { role: '搭档', voiceId: 'Puck', persona: '好奇前端工程师' },
+        ],
+        chapters: [
+          {
+            id: 'chapter-1',
+            index: 1,
+            title: allChapters[0].title,
+            timeRange: allChapters[0].timeRange,
+            format: '双人深度对谈',
+            outline: [`第${sectionIdx}节核心技术拆解`, `第${sectionIdx}节性能实测对比`],
+            segments: segs,
+          },
+        ],
+      };
+    };
+
+    const capturedSystems: string[] = [];
+    const capturedInputs: string[] = [];
+    const progressMessages: string[] = [];
+    const sectionAttemptCounts = new Map<number, number>();
+
+    const multiCaller: ChapterWriterCaller = async ({ systemInstruction, input }) => {
+      capturedSystems.push(systemInstruction);
+      capturedInputs.push(input);
+      const match = /当前为第 (\d+) \/ (\d+) 节/.exec(input);
+      const sectionIdx = match ? Number(match[1]) : 1;
+      const attempt = (sectionAttemptCounts.get(sectionIdx) ?? 0) + 1;
+      sectionAttemptCounts.set(sectionIdx, attempt);
+
+      // Section 2 attempt 1: trigger BOTH short-draft + repeated-opening auto-repair!
+      if (sectionIdx === 2 && attempt === 1) {
+        return {
+          rawJson: JSON.stringify(makeRichSectionDraft(2, { short: false, repeatOpening: true })),
+          keyTier: 'paid',
+          failoverFromFree: false,
+          inputTokens: 16_000,
+          outputTokens: 3_000,
+          cachedTokens: 12_000,
+        };
+      }
+      // Section 3 attempt 1: trigger short-draft auto-repair!
+      if (sectionIdx === 3 && attempt === 1) {
+        return {
+          rawJson: JSON.stringify(makeRichSectionDraft(3, { short: true })),
+          keyTier: 'paid',
+          failoverFromFree: false,
+          inputTokens: 16_000,
+          outputTokens: 400,
+          cachedTokens: 12_000,
+        };
+      }
+      return {
+        rawJson: JSON.stringify(makeRichSectionDraft(sectionIdx)),
+        keyTier: 'paid',
+        failoverFromFree: false,
+        inputTokens: 16_500,
+        outputTokens: 3_200,
+        cachedTokens: sectionIdx === 1 ? 0 : 12_500,
+      };
+    };
+
+    const res = await writeChapterScript(
+      {
+        lines,
+        videoTitle: 'ViteConf 2026 Live',
+        videoDescription: 'Full 10h ViteConf 2026 conference stream.',
+        allChapters,
+        targetChapter: allChapters[0],
+        ttsEngine: 'gemini',
+        recordUsageEnabled: false,
+        onProgress: (_pct, msg) => {
+          progressMessages.push(msg);
+        },
+      },
+      multiCaller
+    );
+
+    assert.ok(
+      res.sectionCount >= 3,
+      `Expected >= 3 sections for 42m Gemini chapter, got ${res.sectionCount}`
+    );
+    assert.equal(res.budget.targetMinutes, 42);
+    assert.equal(res.budget.charsPerMin, 295);
+    assert.equal(res.qualityReport.passed, true);
+
+    const totalChars = res.segments.reduce((sum, s) => sum + s.text.length, 0);
+    assert.ok(
+      totalChars >= 9_000,
+      `Expected multi-section 42m chapter >= 9,000 Chinese chars, got ${totalChars}`
+    );
+
+    // Verify per-section repair actually ran for Section 2 (repeated opening) and Section 3 (too short)
+    assert.equal(sectionAttemptCounts.get(2), 2);
+    assert.equal(sectionAttemptCounts.get(3), 2);
+    assert.ok(!res.segments.some((s) => s.text.startsWith('大家好，欢迎收听')));
+
+    // Verify KV Cache static prefix is byte-for-byte identical across EVERY section and repair turn
+    const marker = '## 当前目标章节任务（仅本段随章节变化）';
+    const basePrefix = capturedInputs[0].slice(0, capturedInputs[0].indexOf(marker));
+    assert.ok(basePrefix.length > 200);
+    for (let i = 1; i < capturedInputs.length; i++) {
+      assert.equal(capturedSystems[i], capturedSystems[0]);
+      const p = capturedInputs[i].slice(0, capturedInputs[i].indexOf(marker));
+      assert.equal(p, basePrefix, `Static prefix drifted on call #${i + 1}`);
+    }
+
+    // Verify Section 2+ received continuity bridge (previous outline + last 2 spoken lines)
+    const sec2Input = capturedInputs.find((inp) => inp.includes('当前为第 2 /'));
+    assert.ok(sec2Input?.includes('上一节最后两句台词'));
+    assert.ok(sec2Input?.includes('第1节第18段'));
+    assert.ok(sec2Input?.includes('严禁重复开场白'));
+
+    // Verify clear progress reporting emitted
+    assert.ok(progressMessages.some((m) => m.includes('分节精写 2/')));
+  });
+});
+
+describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => {
+  it('calibrates Gemini vs MiMo/local speech rates, clamps 30-60 min, and caps short sources without fluff', () => {
+    assert.equal(getSpeechRateCharsPerMin('gemini'), 295);
+    assert.equal(getSpeechRateCharsPerMin('mimo'), 255);
+    assert.equal(getSpeechRateCharsPerMin('local'), 255);
+    assert.equal(getSpeechRateCharsPerMin(undefined), 280);
+
+    // Exact benchmark math: 35m @ 295 = 10,325; 50m @ 295 = 14,750
+    const b35 = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 3000,
+      sourceCharCount: 38_000,
+      ttsEngine: 'gemini',
+      aiRecommendedMinutes: 35,
+    });
+    assert.equal(b35.targetMinutes, 35);
+    assert.equal(b35.targetChars, 10_325);
+    assert.equal(b35.minAcceptableChars, Math.round(10_325 * 0.78));
+    assert.equal(b35.sectionCount, 4);
+    assert.equal(b35.isShortSourceCapped, false);
+
+    const b50 = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 5400,
+      sourceCharCount: 68_000,
+      ttsEngine: 'gemini',
+      aiRecommendedMinutes: 50,
+    });
+    assert.equal(b50.targetMinutes, 50);
+    assert.equal(b50.targetChars, 14_750);
+    assert.equal(b50.sectionCount, 5);
+
+    // Local/MiMo slower rate -> fewer chars for same 35m target
+    const bLocal = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 3000,
+      sourceCharCount: 38_000,
+      ttsEngine: 'local',
+      aiRecommendedMinutes: 35,
+    });
+    assert.equal(bLocal.charsPerMin, 255);
+    assert.equal(bLocal.targetChars, 35 * 255);
+    assert.ok(bLocal.minAcceptableChars >= 7500);
+
+    // Clamping out-of-range AI recommendations on long chapters into [30, 60]
+    const clampedLow = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 4200,
+      sourceCharCount: 45_000,
+      ttsEngine: 'gemini',
+      aiRecommendedMinutes: 12,
+    });
+    assert.equal(clampedLow.targetMinutes, 30);
+    assert.ok(clampedLow.minAcceptableChars >= 7500);
+
+    const clampedHigh = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 6000,
+      sourceCharCount: 80_000,
+      ttsEngine: 'gemini',
+      aiRecommendedMinutes: 95,
+    });
+    assert.equal(clampedHigh.targetMinutes, 60);
+    assert.equal(clampedHigh.sectionCount, 6);
+
+    // Source duration & density estimation when AI recommendation is omitted
+    const estMid = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 2400, // 40m
+      sourceCharCount: 30_000,
+      ttsEngine: 'gemini',
+    });
+    assert.ok(estMid.targetMinutes >= 32 && estMid.targetMinutes <= 40);
+
+    const estLong = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 5400, // 90m
+      sourceCharCount: 72_000,
+      ttsEngine: 'gemini',
+    });
+    assert.ok(estLong.targetMinutes >= 45 && estLong.targetMinutes <= 60);
+
+    // Short source (< 25 min AND < 15k chars): proportional cap, zero fluff padding!
+    const shortClip = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 600, // 10 min clip
+      sourceCharCount: 4_500,
+      ttsEngine: 'gemini',
+      aiRecommendedMinutes: 45,
+    });
+    assert.equal(shortClip.isShortSourceCapped, true);
+    assert.ok(shortClip.targetMinutes <= 10);
+    assert.equal(shortClip.sectionCount, 1);
+  });
+
+  it('splits chapter lines into balanced chronological sub-sections with 20s overlap buffer', () => {
+    const lines = makeLongConferenceLines(60, 15).slice(0, 240);
+    const sections = splitChapterLinesIntoSections(lines, 4, 20);
+    assert.equal(sections.length, 4);
+    assert.equal(sections[0].sectionIndex, 1);
+    assert.equal(sections[3].sectionIndex, 4);
+    for (let i = 1; i < sections.length; i++) {
+      assert.ok(sections[i].startSec > sections[i - 1].startSec);
+      assert.ok(sections[i].endSec > sections[i - 1].endSec);
+      // Overlap buffer means section[i].lines starts at or before section[i].startSec
+      assert.ok(sections[i].lines[0].startSec <= sections[i].startSec);
+    }
+  });
+
+  it('normalizes planner recommendedMinutes & densityReason and persists them in SQLite project_chapters', () => {
+    const normalized = normalizeChapters(
+      [
+        {
+          title: '厚章 1：Vite+ 与核心构建架构',
+          startSec: 0,
+          endSec: 4800,
+          summary: '覆盖开场与核心构建主题',
+          outline: ['Vite+ 架构', 'Rolldown 性能'],
+          suggestedMode: 'dual',
+          recommendedMinutes: 48,
+          densityReason: '原素材 80 分钟且包含 3 场高密度架构分享',
+        },
+        {
+          title: '厚章 2：过低推荐应自动钳制至 30 分钟',
+          startSec: 4800,
+          endSec: 9000,
+          summary: '生态演进与实践',
+          outline: ['社区迁移案例'],
+          suggestedMode: 'solo',
+          recommendedMinutes: 12,
+        },
+      ],
+      0,
+      9000,
+      45
+    );
+
+    assert.equal(normalized[0].recommendedMinutes, 48);
+    assert.equal(normalized[0].estimatedMinutes, 48);
+    assert.ok(normalized[0].densityReason.includes('80 分钟'));
+    assert.equal(normalized[1].recommendedMinutes, 30);
+
+    const proj = upsertSourceProject({
+      sourceType: 'youtube',
+      videoId: 'PersistRecMin01',
+      sourceUrl: 'https://www.youtube.com/watch?v=PersistRecMin01',
+      sourceJobId: 'yt-PersistRecMin01',
+      title: '时长落盘测试项目',
+      durationSec: 9000,
+      charCount: 110_000,
+      status: 'ready',
+      targetChapterMinutes: 45,
+    });
+    const saved = replaceProjectChapters(
+      proj.id,
+      normalized.map((ch) => ({
+        chapterIndex: ch.index,
+        title: ch.title,
+        startSec: ch.startSec,
+        endSec: ch.endSec,
+        timeRange: ch.timeRange,
+        summary: ch.summary,
+        outline: ch.outline,
+        suggestedMode: ch.suggestedMode,
+        estimatedMinutes: ch.estimatedMinutes,
+        recommendedMinutes: ch.recommendedMinutes,
+        densityReason: ch.densityReason,
+      }))
+    );
+
+    const fetched = getChapterById(saved[0].id);
+    assert.equal(fetched?.recommendedMinutes, 48);
+    assert.equal(fetched?.estimatedMinutes, 48);
+    assert.ok(fetched?.densityReason?.includes('80 分钟'));
+    assert.equal(getChapterById(saved[1].id)?.recommendedMinutes, 30);
   });
 });
 

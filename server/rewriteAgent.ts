@@ -164,7 +164,7 @@ export async function runRewriteAgent(
   const model: GeminiRewriteModel =
     input.model === 'gemini-helium' ? 'gemini-helium' : 'gemini-3.5-flash-lite';
   const requestedMode: PodcastMode = input.mode ?? 'auto';
-  const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 20;
+  const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 45;
   const enableSearch = Boolean(input.enableSearch);
   const sourceDetectedSpeakers = input.sourceDetectedSpeakers ?? estimateSpeakerCount(transcript);
 
@@ -205,7 +205,7 @@ export async function runRewriteAgent(
   const initialPrompt = [
     skillProtocol,
     catalog.catalogMarkdown,
-    `动态配置：\n- 播客形式要求：${MODE_INSTRUCTIONS[requestedMode]}\n- 原素材实测说话人数：${sourceDetectedSpeakers} 人\n- 单章目标音频时长与字数预算：${formatChapterTargetGuidance(targetMinutes)}`,
+    `动态配置：\n- 播客形式要求：${MODE_INSTRUCTIONS[requestedMode]}\n- 原素材实测说话人数：${sourceDetectedSpeakers} 人\n- 单章目标音频时长与字数预算：${formatChapterTargetGuidance(targetMinutes, catalog.engine)}`,
     isLongTranscript
       ? '- 超长素材多章策略：请通读全部素材，先在内心按主题/演讲边界合并规划若干独立章节（每章对齐目标时长），然后完整输出所有章节，绝不中途省略或截断。'
       : '',
@@ -274,6 +274,7 @@ export async function runRewriteAgent(
         sourceDetectedSpeakers,
         sourceCharCount: transcript.length,
         targetChapterMinutes: targetMinutes,
+        ttsEngine: catalog.engine,
       });
     } catch (err) {
       if (err instanceof SyntaxError && turnIdx < MAX_REPAIR_TURNS) {

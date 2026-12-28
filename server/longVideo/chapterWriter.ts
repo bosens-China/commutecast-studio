@@ -1,5 +1,3 @@
-import { executeWithGeminiPool } from '../geminiPool.ts';
-import { normalizeRewritePayload, REWRITE_RESPONSE_SCHEMA } from '../rewriteSchema.ts';
 import {
   type CastMember,
   formatSegmentsAsTaggedText,
@@ -8,7 +6,7 @@ import {
   type RewriteChapterDraft,
   type RewriteDraft,
   serializeSkillV2Markdown,
-  validateRewriteDraft,
+  type ValidationIssue,
 } from '../scriptValidator.ts';
 import { buildDynamicVoiceCatalog, loadCanonicalSkillMarkdown } from '../skillExport.ts';
 import type {
@@ -19,24 +17,32 @@ import type {
   TranscriptLine,
   TtsEngine,
 } from '../types.ts';
-import { recordUsage } from '../usage.ts';
 import { estimateSpeakerCount } from '../windowing.ts';
 import { wsHub } from '../ws.ts';
 import {
-  buildChapterWriterPrompts,
+  buildChapterSectionInput,
+  buildStaticProjectContext,
   type ChapterOutlineEntry,
-  type ChapterWriterTurn,
-  composeTurnsInput,
-  consolidateSingleChapter,
+  mergeChapterSections,
+  type SectionContinuityBridge,
 } from './chapterPrompts.ts';
 import {
-  extractInteractionUsage,
+  type ChapterWriterCaller,
+  countSpokenChars,
+  defaultChapterWriterCaller,
+  runSectionWithAutoRepair,
+} from './chapterSectionRunner.ts';
+import { type AdaptiveChapterBudget, resolveAdaptiveChapterBudget } from './durationBudget.ts';
+import {
+  type ChapterTranscriptSection,
   formatTimeRange,
   type GeminiTokenUsage,
   sliceTranscriptByTimeRange,
+  splitChapterLinesIntoSections,
 } from './transcriptSlice.ts';
 
 export type { ChapterOutlineEntry } from './chapterPrompts.ts';
+export type { ChapterWriterCaller } from './chapterSectionRunner.ts';
 
 export interface WriteChapterScriptInput {
   lines: TranscriptLine[];
@@ -53,6 +59,7 @@ export interface WriteChapterScriptInput {
   paddingSec?: number;
   jobId?: string;
   recordUsageEnabled?: boolean;
+  onProgress?: (progressPct: number, message: string) => Promise<void> | void;
 }
 
 export interface WriteChapterScriptResult {
@@ -70,74 +77,17 @@ export interface WriteChapterScriptResult {
   searchGrounded: boolean;
   qualityReport: QualityReport;
   usage: GeminiTokenUsage;
+  budget: AdaptiveChapterBudget;
+  sectionCount: number;
 }
 
-export type ChapterWriterCaller = (params: {
-  model: GeminiRewriteModel;
-  systemInstruction: string;
-  input: string;
-  turns: ChapterWriterTurn[];
-  enableSearch: boolean;
-  schema: Record<string, unknown>;
-  jobId?: string;
-}) => Promise<{
-  rawJson: string;
-  keyTier: 'free' | 'paid';
-  failoverFromFree: boolean;
-  inputTokens?: number;
-  outputTokens?: number;
-  cachedTokens?: number;
-}>;
-
-const defaultChapterWriterCaller: ChapterWriterCaller = async ({
-  model,
-  systemInstruction,
-  input,
-  enableSearch,
-  schema,
-  jobId,
-}) => {
-  const poolRes = await executeWithGeminiPool(
-    {
-      model,
-      operation: 'rewrite',
-      requiresPaidFeature: enableSearch,
-      paidFeatureName: 'Google 联网搜索核实（Search Grounding）',
-      jobId,
-      label: `Gemini 章节精写 (${model})`,
-    },
-    ({ ai }) =>
-      ai.interactions.create({
-        model,
-        system_instruction: systemInstruction,
-        input,
-        ...(enableSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
-        store: false,
-        response_format: { type: 'text', mime_type: 'application/json', schema },
-      })
-  );
-
-  const rawJson = poolRes.data.output_text?.trim();
-  if (!rawJson) throw new Error('AI 章节改写未返回有效 JSON 结果，请重试。');
-  const usage = extractInteractionUsage(
-    poolRes.data.usage,
-    `${systemInstruction}\n${input}`,
-    rawJson
-  );
-  return {
-    rawJson,
-    keyTier: poolRes.keyTier,
-    failoverFromFree: poolRes.failoverFromFree,
-    ...usage,
-  };
-};
-
 /**
- * Chapter Writer Agent optimized for Gemini Implicit KV Cache:
- * - Static prefix (`system_instruction` + top of `input`) is byte-for-byte identical across
- *   all chapters of the same project and all repair turns (>= 4,096 tokens).
- * - Dynamic tail (at the very end of `input`) contains ONLY the target chapter's metadata
- *   and its lossless `[startSec - 30s, endSec + 30s]` timestamped transcript slice.
+ * Multi-Section Chapter Writer Agent optimized for Gemini Implicit KV Cache:
+ * - Resolves real-world TTS speech-rate budget (30-60 min adaptive audio -> 8.5k-17k+ chars).
+ * - Splits chapters with `budget.sectionCount > 1` into N sequential sub-sections (~2.8k-3.6k
+ *   chars each) with continuity bridges so long chapters achieve true 30-60 min audio duration.
+ * - Keeps `systemInstruction` and `staticProjectPrefix` byte-for-byte identical across all
+ *   chapters, sub-sections, and repair turns to maximize Gemini Implicit KV Cache hits.
  */
 export async function writeChapterScript(
   input: WriteChapterScriptInput,
@@ -146,7 +96,6 @@ export async function writeChapterScript(
   const model: GeminiRewriteModel =
     input.model === 'gemini-helium' ? 'gemini-helium' : 'gemini-3.5-flash-lite';
   const requestedMode: PodcastMode = input.mode ?? 'auto';
-  const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 20;
   const enableSearch = Boolean(input.enableSearch);
   const paddingSec = input.paddingSec ?? 30;
   const shouldRecord = input.recordUsageEnabled ?? caller === defaultChapterWriterCaller;
@@ -173,133 +122,206 @@ export async function writeChapterScript(
     input.targetChapter.timeRange ||
     formatTimeRange(input.targetChapter.startSec, input.targetChapter.endSec);
 
-  const { systemInstruction, initialUserInput } = buildChapterWriterPrompts({
+  const sourceDurationSec = Math.max(0, input.targetChapter.endSec - input.targetChapter.startSec);
+  const budget = resolveAdaptiveChapterBudget({
+    sourceDurationSec,
+    sourceCharCount: slice.charCount,
+    ttsEngine: catalog.engine,
+    aiRecommendedMinutes:
+      input.targetChapter.recommendedMinutes ?? input.targetChapter.estimatedMinutes,
+    fallbackTargetMinutes: input.targetChapterMinutes,
+  });
+
+  const sections: ChapterTranscriptSection[] =
+    budget.sectionCount > 1
+      ? splitChapterLinesIntoSections(slice.lines, budget.sectionCount, 20)
+      : [
+          {
+            sectionIndex: 1,
+            totalSections: 1,
+            startSec: slice.effectiveStartSec,
+            endSec: slice.effectiveEndSec,
+            timeRange: targetTimeRange,
+            charCount: slice.charCount,
+            timestampedText: slice.timestampedText,
+            lines: slice.lines,
+          },
+        ];
+
+  const effectiveBudget: AdaptiveChapterBudget =
+    sections.length === budget.sectionCount
+      ? budget
+      : {
+          ...budget,
+          sectionCount: sections.length,
+          targetCharsPerSection: Math.round(budget.targetChars / Math.max(1, sections.length)),
+          minCharsPerSection:
+            sections.length === 1
+              ? budget.minAcceptableChars
+              : Math.round((budget.targetChars / Math.max(1, sections.length)) * 0.72),
+        };
+
+  const { systemInstruction, staticProjectPrefix } = buildStaticProjectContext({
     skillProtocol,
     catalogMarkdown: catalog.catalogMarkdown,
     videoTitle: input.videoTitle,
     videoDescription: input.videoDescription,
     allChapters: input.allChapters,
-    targetChapter: input.targetChapter,
-    targetTimeRange,
-    requestedMode,
-    sourceDetectedSpeakers,
-    targetMinutes,
-    customNote: input.customNote,
-    paddingSec,
-    sliceTimestampedText: slice.timestampedText,
   });
 
-  const turns: ChapterWriterTurn[] = [{ role: 'user', content: initialUserInput }];
-  const MAX_REPAIR_TURNS = 2;
-  let attempts = 0;
-  let draft: RewriteDraft | null = null;
-  let issues = [] as ReturnType<typeof validateRewriteDraft>;
-  const totalUsage: GeminiTokenUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+  const emitProgress = async (progressPct: number, message: string) => {
+    if (input.jobId) {
+      wsHub.emitProgress(input.jobId, { stage: 'rewriting', progressPct, message });
+    }
+    await input.onProgress?.(progressPct, message);
+  };
 
-  for (let turnIdx = 0; turnIdx <= MAX_REPAIR_TURNS; turnIdx++) {
-    attempts = turnIdx + 1;
-    const composedInput = composeTurnsInput(turns);
-    const turnResult = await caller({
+  const totalUsage: GeminiTokenUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+  const writtenSections: RewriteChapterDraft[] = [];
+  const remainingIssues: ValidationIssue[] = [];
+  let totalAttempts = 0;
+  let primaryDraftMeta: {
+    title: string;
+    mode: ResolvedPodcastMode;
+    modeReason: string;
+    cast: CastMember[];
+  } | null = null;
+  let continuity: SectionContinuityBridge | undefined;
+  let accumulatedChars = 0;
+
+  for (const section of sections) {
+    const k = section.sectionIndex;
+    const n = section.totalSections;
+    const basePct = 20 + Math.round(((k - 1) / Math.max(1, n)) * 42);
+
+    if (n > 1) {
+      await emitProgress(
+        basePct,
+        `第 ${input.targetChapter.index} 章分节精写 ${k}/${n}（累计 ${accumulatedChars.toLocaleString('en-US')} / 目标 ${effectiveBudget.targetChars.toLocaleString('en-US')} 字 · 预计约 ${effectiveBudget.targetMinutes} 分钟）...`
+      );
+    }
+
+    const initialSectionInput = buildChapterSectionInput({
+      staticProjectPrefix,
+      targetChapter: input.targetChapter,
+      targetTimeRange,
+      requestedMode,
+      sourceDetectedSpeakers,
+      budget: effectiveBudget,
+      customNote: input.customNote,
+      paddingSec,
+      section: n > 1 ? section : undefined,
+      sliceTimestampedText: section.timestampedText,
+      continuity,
+    });
+
+    const secResult = await runSectionWithAutoRepair({
+      caller,
       model,
       systemInstruction,
-      input: composedInput,
-      turns,
+      initialSectionInput,
       enableSearch,
-      schema: REWRITE_RESPONSE_SCHEMA,
+      shouldRecord,
       jobId: input.jobId,
+      targetChapter: input.targetChapter,
+      videoTitle: input.videoTitle,
+      defaultVoiceId,
+      allowCustomVoiceProposal: catalog.allowCustomVoiceProposal,
+      requestedMode,
+      sourceDetectedSpeakers,
+      sectionIndex: k,
+      totalSections: n,
+      sectionCharCount: section.charCount,
+      targetMinutes: effectiveBudget.targetMinutes,
+      ttsEngine: catalog.engine,
+      minCharsPerSection: effectiveBudget.minCharsPerSection,
+      continuity,
+      basePct,
+      emitProgress,
     });
 
-    const resolvedUsage = extractInteractionUsage(
-      {
-        total_input_tokens: turnResult.inputTokens,
-        total_output_tokens: turnResult.outputTokens,
-        total_cached_tokens: turnResult.cachedTokens,
-      },
-      `${systemInstruction}\n${composedInput}`,
-      turnResult.rawJson
-    );
-    totalUsage.inputTokens += resolvedUsage.inputTokens;
-    totalUsage.outputTokens += resolvedUsage.outputTokens;
-    totalUsage.cachedTokens += resolvedUsage.cachedTokens;
+    totalAttempts += secResult.attempts;
+    totalUsage.inputTokens += secResult.usage.inputTokens;
+    totalUsage.outputTokens += secResult.usage.outputTokens;
+    totalUsage.cachedTokens += secResult.usage.cachedTokens;
+    writtenSections.push(secResult.chapter);
+    accumulatedChars += countSpokenChars(secResult.chapter.segments);
+    if (secResult.issues.length > 0) remainingIssues.push(...secResult.issues);
 
-    if (shouldRecord) {
-      void recordUsage({
-        provider: 'gemini',
-        keyTier: turnResult.keyTier,
-        operation: 'rewrite',
-        model,
-        ...resolvedUsage,
-        searchUsed: enableSearch,
-        failoverFromFree: turnResult.failoverFromFree,
-        status: 'ok',
-        jobId: input.jobId,
-      }).catch(() => undefined);
+    if (!primaryDraftMeta) {
+      primaryDraftMeta = {
+        title: secResult.draft.title,
+        mode: secResult.draft.mode,
+        modeReason: secResult.draft.modeReason,
+        cast: secResult.draft.cast,
+      };
     }
 
-    try {
-      draft = normalizeRewritePayload(
-        turnResult.rawJson,
-        input.targetChapter.title || input.videoTitle,
-        defaultVoiceId,
-        catalog.allowCustomVoiceProposal
-      );
-      issues = validateRewriteDraft(draft, {
-        requestedMode,
-        sourceDetectedSpeakers,
-        sourceCharCount: slice.charCount,
-        targetChapterMinutes: targetMinutes,
-      });
-    } catch (err) {
-      if (err instanceof SyntaxError && turnIdx < MAX_REPAIR_TURNS) {
-        issues = [{ rule: 'json_format', message: `返回结果不是合法 JSON（${err.message}）` }];
-      } else {
-        throw err;
-      }
+    if (n > 1) {
+      const coveredBullets = Array.from(
+        new Set(
+          writtenSections
+            .flatMap((s) => s.outline)
+            .map((o) => o.trim())
+            .filter(Boolean)
+        )
+      ).slice(-6);
+      continuity = {
+        lockedMode: primaryDraftMeta.mode,
+        lockedCast: primaryDraftMeta.cast,
+        coveredBullets,
+        lastTwoLines: secResult.chapter.segments.slice(-2),
+      };
     }
-
-    if (issues.length === 0 || turnIdx >= MAX_REPAIR_TURNS) break;
-
-    const repairRound = turnIdx + 1;
-    if (input.jobId) {
-      wsHub.emitProgress(input.jobId, {
-        stage: 'rewriting',
-        progressPct: 45 + repairRound * 15,
-        message: `第 ${input.targetChapter.index} 章质检发现 ${issues.length} 项问题，正在自动返工第 ${repairRound}/${MAX_REPAIR_TURNS} 轮...`,
-      });
-    }
-    const bulletList = issues
-      .map((item, idx) => `${idx + 1}. [${item.rule}] ${item.message}`)
-      .join('\n');
-    turns.push({ role: 'model', content: turnResult.rawJson });
-    turns.push({
-      role: 'user',
-      content: `刚才生成的第 ${input.targetChapter.index} 章播客稿未通过质量校验，请严格修复以下全部问题并重新输出完整 JSON（保持章节结构与核心干货不变）：\n${bulletList}`,
-    });
   }
 
-  if (!draft || draft.chapters.length === 0) {
+  if (!primaryDraftMeta || writtenSections.length === 0) {
     throw new Error(`第 ${input.targetChapter.index} 章 AI 返回的播客脚本为空，请重试。`);
   }
 
-  const chapter = consolidateSingleChapter(draft, input.targetChapter);
-  const singleChapterDraft: RewriteDraft = { ...draft, chapters: [chapter] };
+  const mergedChapter =
+    writtenSections.length === 1
+      ? writtenSections[0]
+      : mergeChapterSections(writtenSections, input.targetChapter);
+
+  if (sections.length > 1) {
+    await emitProgress(
+      64,
+      `第 ${input.targetChapter.index} 章 ${sections.length}/${sections.length} 节精写完成（共 ${accumulatedChars.toLocaleString('en-US')} 字 · 预计约 ${Math.round(accumulatedChars / effectiveBudget.charsPerMin)} 分钟）`
+    );
+  }
+
+  const singleChapterDraft: RewriteDraft = {
+    title: primaryDraftMeta.title,
+    mode: primaryDraftMeta.mode,
+    modeReason: primaryDraftMeta.modeReason,
+    cast: primaryDraftMeta.cast,
+    chapters: [mergedChapter],
+  };
+
   return {
-    title: draft.title,
-    chapterTitle: chapter.title,
-    mode: draft.mode,
-    modeReason: draft.modeReason,
-    cast: draft.cast,
-    chapter,
-    outline: chapter.outline,
-    segments: chapter.segments,
-    taggedText: formatSegmentsAsTaggedText(chapter.segments),
+    title: primaryDraftMeta.title,
+    chapterTitle: mergedChapter.title,
+    mode: primaryDraftMeta.mode,
+    modeReason: primaryDraftMeta.modeReason,
+    cast: primaryDraftMeta.cast,
+    chapter: mergedChapter,
+    outline: mergedChapter.outline,
+    segments: mergedChapter.segments,
+    taggedText: formatSegmentsAsTaggedText(mergedChapter.segments),
     markdown: serializeSkillV2Markdown(singleChapterDraft, {
       engineHint: catalog.engine,
-      targetMinutes,
+      targetMinutes: effectiveBudget.targetMinutes,
     }),
     modelUsed: model,
     searchGrounded: enableSearch,
-    qualityReport: { passed: issues.length === 0, attempts, remainingIssues: issues },
+    qualityReport: {
+      passed: remainingIssues.length === 0,
+      attempts: totalAttempts,
+      remainingIssues,
+    },
     usage: totalUsage,
+    budget: effectiveBudget,
+    sectionCount: sections.length,
   };
 }

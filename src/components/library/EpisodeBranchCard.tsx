@@ -222,6 +222,16 @@ export function EpisodeBranchCard({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                onClick={() => onDownload(current)}
+                aria-label={`下载 MP3「${current.title}」`}
+                title="下载 MP3 到设备"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
                 onClick={() => onOpenImmersive(current)}
                 aria-label={`沉浸播放「${current.title}」`}
                 title="沉浸播放"

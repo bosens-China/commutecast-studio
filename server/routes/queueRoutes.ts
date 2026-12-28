@@ -91,7 +91,7 @@ export function mountQueueRoutes(app: Hono): void {
             ? (rawMode as PodcastMode)
             : undefined,
         targetChapterMinutes:
-          rawMin === 10 || rawMin === 20 || rawMin === 30
+          rawMin === 10 || rawMin === 20 || rawMin === 30 || rawMin === 45 || rawMin === 60
             ? (rawMin as ChapterTargetMinutes)
             : undefined,
         customNote: getStr('customNote'),

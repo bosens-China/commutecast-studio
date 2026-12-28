@@ -1,4 +1,5 @@
-import { CheckSquare, Square } from 'lucide-react';
+import { CheckSquare, Sparkles, Square } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -68,9 +69,18 @@ export function ProjectPrefsToolbar({
           </Button>
         </div>
 
-        <span className="text-xs text-muted-foreground tabular-nums">
-          当前已勾选 <strong className="text-foreground">{selectedCount}</strong> 章
-        </span>
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <Badge
+            variant="secondary"
+            className="min-w-0 shrink font-normal text-muted-foreground gap-1"
+          >
+            <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">30–60 分钟深度播客 · AI 依内容密度自适应</span>
+          </Badge>
+          <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+            当前已勾选 <strong className="text-foreground">{selectedCount}</strong> 章
+          </span>
+        </div>
       </div>
 
       <div className="border-t border-border pt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">

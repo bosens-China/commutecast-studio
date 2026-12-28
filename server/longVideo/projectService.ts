@@ -81,6 +81,8 @@ export async function planProjectById(
         outline: ch.outline,
         suggestedMode: ch.suggestedMode,
         estimatedMinutes: ch.estimatedMinutes,
+        recommendedMinutes: ch.recommendedMinutes,
+        densityReason: ch.densityReason,
       })),
       { preserveCompleted: false }
     );
@@ -201,6 +203,9 @@ function toOutlineEntry(ch: ProjectChapter): ChapterOutlineEntry {
     summary: ch.summary,
     outline: ch.outline,
     suggestedMode: ch.suggestedMode,
+    estimatedMinutes: ch.estimatedMinutes,
+    recommendedMinutes: ch.recommendedMinutes,
+    densityReason: ch.densityReason,
   };
 }
 
@@ -275,6 +280,9 @@ export async function generateSingleChapterSync(params: {
       customNote: params.customNote,
       ttsEngine,
       jobId: params.jobId,
+      onProgress: async (progressPct, message) => {
+        await params.onProgress?.('rewriting', progressPct, message);
+      },
     });
 
     if (params.isCancelled?.()) {
@@ -303,6 +311,7 @@ export async function generateSingleChapterSync(params: {
       sourceJobId: project.sourceJobId,
       projectId: project.id,
       chapterId: chapter.id,
+      seriesTitle: project.title,
       sourceUrl: project.sourceUrl,
       sourceAuthor: project.author,
       outline: rewrite.outline,
@@ -311,6 +320,10 @@ export async function generateSingleChapterSync(params: {
       ttsEngine,
       allowSingleDefaultFallback: true,
       jobId: params.jobId,
+      onProgress: async (synthPct, message) => {
+        const mapped = Math.min(98, 68 + Math.round((synthPct / 100) * 30));
+        await params.onProgress?.('synthesizing', mapped, message);
+      },
     });
 
     const updatedChapter = updateChapterState(chapter.id, {

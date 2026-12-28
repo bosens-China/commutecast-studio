@@ -111,6 +111,8 @@ export async function runQueuedPodcastTask(params: {
         ttsEngine,
         allowSingleDefaultFallback: true,
         jobId: task.id,
+        onProgress: (progressPct, stageMessage) =>
+          patchTask(task.id, { progressPct: Math.min(98, progressPct), stageMessage }),
       });
       if (isCancelled()) return;
       await patchTask(task.id, {
@@ -351,6 +353,7 @@ export async function runQueuedPodcastTask(params: {
         coverUrl,
         groupId: isMulti ? (task.groupId ? `${task.groupId}-ch${i + 1}` : undefined) : task.groupId,
         branchLabel: task.branchLabel,
+        ...(isMulti ? { seriesTitle: podcastTitle } : {}),
         sourceJobId,
         sourceUrl: task.url,
         sourceAuthor: author,

@@ -30,6 +30,17 @@ export interface TranscriptPlanChunk {
   lines: TranscriptLine[];
 }
 
+export interface ChapterTranscriptSection {
+  sectionIndex: number;
+  totalSections: number;
+  startSec: number;
+  endSec: number;
+  timeRange: string;
+  charCount: number;
+  timestampedText: string;
+  lines: TranscriptLine[];
+}
+
 export interface GeminiTokenUsage {
   inputTokens: number;
   outputTokens: number;
@@ -240,6 +251,112 @@ export function splitLinesIntoPlanChunks(
       lines: chunkLines,
     };
   });
+}
+
+/**
+ * Splits a single chapter's timestamped transcript lines chronologically into `sectionCount`
+ * balanced contiguous sub-sections with `overlapSec` boundary buffer (default 20s) so the
+ * Multi-Section Chapter Writer can produce 30-60 minute spoken episodes without LLM truncation.
+ */
+export function splitChapterLinesIntoSections(
+  lines: TranscriptLine[],
+  sectionCount: number,
+  overlapSec = 20
+): ChapterTranscriptSection[] {
+  const blocks = buildTimestampedBlocks(lines, { anchorIntervalSec: 15 });
+  if (blocks.length === 0) return [];
+
+  const desired = Math.max(1, Math.min(6, Math.floor(sectionCount)));
+  const count = Math.min(desired, blocks.length);
+  if (count <= 1) {
+    const timestampedText = blocks.map((b) => b.formatted).join('\n');
+    const startSec = blocks[0].startSec;
+    const endSec = blocks[blocks.length - 1].endSec;
+    return [
+      {
+        sectionIndex: 1,
+        totalSections: 1,
+        startSec,
+        endSec,
+        timeRange: formatTimeRange(startSec, endSec),
+        charCount: timestampedText.length,
+        timestampedText,
+        lines: blocks.flatMap((b) => b.lines),
+      },
+    ];
+  }
+
+  const cumulativeChars: number[] = [];
+  let running = 0;
+  for (const b of blocks) {
+    running += b.formatted.length + 1;
+    cumulativeChars.push(running);
+  }
+  const totalChars = Math.max(1, running);
+
+  const boundaries: number[] = [0];
+  for (let k = 1; k < count; k++) {
+    const target = (totalChars * k) / count;
+    const prevIdx = boundaries[k - 1];
+    const remainingSlots = count - k;
+    const maxIdx = blocks.length - remainingSlots;
+    let idx = prevIdx + 1;
+    while (idx < maxIdx && cumulativeChars[idx - 1] < target) {
+      idx += 1;
+    }
+    boundaries.push(Math.min(maxIdx, Math.max(prevIdx + 1, idx)));
+  }
+  boundaries.push(blocks.length);
+
+  const safeOverlap = Math.max(0, overlapSec);
+  const sections: ChapterTranscriptSection[] = [];
+  for (let k = 0; k < count; k++) {
+    const coreStart = boundaries[k];
+    const coreEnd = boundaries[k + 1];
+    const coreStartSec = blocks[coreStart].startSec;
+    const coreEndSec = blocks[coreEnd - 1].endSec;
+
+    let sliceStart = coreStart;
+    if (k > 0 && safeOverlap > 0) {
+      let added = 0;
+      while (
+        sliceStart > 0 &&
+        added < 3 &&
+        blocks[sliceStart - 1].endSec >= coreStartSec - safeOverlap
+      ) {
+        sliceStart -= 1;
+        added += 1;
+      }
+    }
+
+    let sliceEnd = coreEnd;
+    if (k < count - 1 && safeOverlap > 0) {
+      let added = 0;
+      while (
+        sliceEnd < blocks.length &&
+        added < 3 &&
+        blocks[sliceEnd].startSec <= coreEndSec + safeOverlap
+      ) {
+        sliceEnd += 1;
+        added += 1;
+      }
+    }
+
+    const chosen = blocks.slice(sliceStart, sliceEnd);
+    const timestampedText = chosen.map((b) => b.formatted).join('\n');
+    sections.push({
+      sectionIndex: k + 1,
+      totalSections: count,
+      startSec: coreStartSec,
+      endSec: coreEndSec,
+      timeRange: formatTimeRange(coreStartSec, coreEndSec),
+      charCount: timestampedText.length,
+      timestampedText,
+      lines: chosen.flatMap((b) => b.lines),
+    });
+  }
+
+  return sections;
 }
 
 /**

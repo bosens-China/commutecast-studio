@@ -55,8 +55,8 @@ function parseTargetFlag(
 ): ChapterTargetMinutes | undefined {
   if (!raw) return undefined;
   const n = Number.parseInt(raw, 10);
-  if (n === 10 || n === 20 || n === 30) return n;
-  failCli(`Invalid --target "${raw}" (expected 10, 20, or 30).`, jsonMode);
+  if (n === 10 || n === 20 || n === 30 || n === 45 || n === 60) return n;
+  failCli(`Invalid --target "${raw}" (expected 10, 20, 30, 45, or 60).`, jsonMode);
 }
 
 function parseModelFlag(

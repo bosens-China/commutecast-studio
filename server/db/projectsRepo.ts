@@ -47,6 +47,8 @@ interface ChapterRow {
   outline_json: string;
   suggested_mode: PodcastMode | null;
   estimated_minutes: number | null;
+  recommended_minutes: number | null;
+  density_reason: string | null;
   status: ChapterStatus;
   episode_id: string | null;
   queue_task_id: string | null;
@@ -115,9 +117,9 @@ function mapChapter(r: ChapterRow): ProjectChapter {
     ...(r.summary ? { summary: r.summary } : {}),
     outline: parseOutline(r.outline_json),
     ...(r.suggested_mode ? { suggestedMode: r.suggested_mode } : {}),
-    ...(r.estimated_minutes !== null && r.estimated_minutes !== undefined
-      ? { estimatedMinutes: Number(r.estimated_minutes) }
-      : {}),
+    ...(r.estimated_minutes != null ? { estimatedMinutes: Number(r.estimated_minutes) } : {}),
+    ...(r.recommended_minutes != null ? { recommendedMinutes: Number(r.recommended_minutes) } : {}),
+    ...(r.density_reason ? { densityReason: r.density_reason } : {}),
     status: r.status,
     ...(r.episode_id ? { episodeId: r.episode_id } : {}),
     ...(r.queue_task_id ? { queueTaskId: r.queue_task_id } : {}),
@@ -160,25 +162,8 @@ export function getProjectByVideoId(videoId: string): SourceProjectDetail | null
   return row ? { ...mapProjectSummary(row), chapters: listChaptersForProject(row.id) } : null;
 }
 
-interface UpsertSourceProjectInput {
-  id?: string;
-  sourceType?: 'youtube' | 'audio' | 'text';
-  videoId?: string;
-  sourceUrl: string;
-  sourceJobId: string;
-  title: string;
-  originalTitle?: string;
-  author?: string;
-  description?: string;
-  coverPath?: string;
-  coverUrl?: string;
-  durationSec: number;
-  charCount: number;
-  language?: string;
-  status?: ProjectStatus;
-  targetChapterMinutes?: ChapterTargetMinutes;
-  errorMessage?: string;
-}
+type UpsertSourceProjectInput = Partial<SourceProjectSummary> &
+  Pick<SourceProjectSummary, 'sourceUrl' | 'sourceJobId' | 'title' | 'durationSec' | 'charCount'>;
 
 export function upsertSourceProject(input: UpsertSourceProjectInput): SourceProjectDetail {
   const db = getDb();
@@ -200,31 +185,26 @@ export function upsertSourceProject(input: UpsertSourceProjectInput): SourceProj
   const id =
     existing?.id ?? input.id ?? `proj-${now.toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
 
-  db.prepare(`
-    INSERT INTO source_projects (
+  db.prepare(
+    `INSERT INTO source_projects (
       id, source_type, video_id, source_url, title, original_title, author,
       description, cover_path, cover_url, duration_sec, char_count, language,
       source_job_id, status, error_message, target_chapter_minutes, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
-      source_type = excluded.source_type,
-      video_id = COALESCE(excluded.video_id, source_projects.video_id),
-      source_url = excluded.source_url,
-      title = excluded.title,
+      source_type = excluded.source_type, video_id = COALESCE(excluded.video_id, source_projects.video_id),
+      source_url = excluded.source_url, title = excluded.title,
       original_title = COALESCE(excluded.original_title, source_projects.original_title),
       author = COALESCE(excluded.author, source_projects.author),
       description = COALESCE(excluded.description, source_projects.description),
       cover_path = COALESCE(excluded.cover_path, source_projects.cover_path),
       cover_url = COALESCE(excluded.cover_url, source_projects.cover_url),
-      duration_sec = excluded.duration_sec,
-      char_count = excluded.char_count,
+      duration_sec = excluded.duration_sec, char_count = excluded.char_count,
       language = COALESCE(excluded.language, source_projects.language),
-      source_job_id = excluded.source_job_id,
-      status = COALESCE(?, source_projects.status),
+      source_job_id = excluded.source_job_id, status = COALESCE(?, source_projects.status),
       target_chapter_minutes = COALESCE(excluded.target_chapter_minutes, source_projects.target_chapter_minutes),
-      error_message = excluded.error_message,
-      updated_at = excluded.updated_at
-  `).run(
+      error_message = excluded.error_message, updated_at = excluded.updated_at`
+  ).run(
     id,
     input.sourceType ?? 'youtube',
     cleanVideoId,
@@ -263,23 +243,8 @@ export function updateProjectStatus(
   return Number(res.changes) > 0 ? getProjectById(id) : null;
 }
 
-interface ReplaceProjectChapterInput {
-  id?: string;
-  chapterIndex: number;
-  title: string;
-  startSec: number;
-  endSec: number;
-  timeRange: string;
-  summary?: string;
-  outline?: string[];
-  suggestedMode?: PodcastMode;
-  estimatedMinutes?: number;
-  status?: ChapterStatus;
-  episodeId?: string;
-  queueTaskId?: string;
-  errorMessage?: string;
-  draftScriptJson?: string;
-}
+type ReplaceProjectChapterInput = Partial<ProjectChapter> &
+  Pick<ProjectChapter, 'chapterIndex' | 'title' | 'startSec' | 'endSec' | 'timeRange'>;
 
 export function replaceProjectChapters(
   projectId: string,
@@ -302,15 +267,22 @@ export function replaceProjectChapters(
     const insert = db.prepare(`
       INSERT INTO project_chapters (
         id, project_id, chapter_index, title, start_sec, end_sec, time_range,
-        summary, outline_json, suggested_mode, estimated_minutes, status,
-        episode_id, queue_task_id, error_message, draft_script_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        summary, outline_json, suggested_mode, estimated_minutes, recommended_minutes, density_reason,
+        status, episode_id, queue_task_id, error_message, draft_script_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const ch of chapters) {
       const prev = options?.preserveCompleted ? completedByIndex.get(ch.chapterIndex) : undefined;
       const chapterId =
         ch.id || prev?.id || `ch-${now.toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
+      const recMin =
+        typeof ch.recommendedMinutes === 'number'
+          ? ch.recommendedMinutes
+          : typeof ch.estimatedMinutes === 'number'
+            ? ch.estimatedMinutes
+            : null;
+      const estMin = typeof ch.estimatedMinutes === 'number' ? ch.estimatedMinutes : recMin;
       insert.run(
         chapterId,
         projectId,
@@ -322,7 +294,9 @@ export function replaceProjectChapters(
         ch.summary ?? null,
         JSON.stringify(Array.isArray(ch.outline) ? ch.outline : []),
         ch.suggestedMode ?? null,
-        typeof ch.estimatedMinutes === 'number' ? ch.estimatedMinutes : null,
+        estMin,
+        recMin,
+        ch.densityReason?.trim() || null,
         ch.status ?? (prev ? 'completed' : 'pending'),
         ch.episodeId ?? prev?.episode_id ?? null,
         ch.queueTaskId ?? null,

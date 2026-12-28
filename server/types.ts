@@ -5,7 +5,7 @@ export type UsageRange = 'today' | 'month' | 'all';
 export type UsageOperation = 'asr' | 'rewrite' | 'tts' | 'voicedesign' | 'voiceclone';
 export type KeyTestProvider = 'gemini-free' | 'gemini-paid' | 'mimo';
 type WorkflowProfile = 'hybrid-free' | 'cloud-full' | 'local-offline';
-export type ChapterTargetMinutes = 10 | 20 | 30;
+export type ChapterTargetMinutes = 10 | 20 | 30 | 45 | 60;
 type HardwareProfile = 'm1-pro' | 'rx-7700xt';
 export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'arc';
 export type PodcastMode = 'auto' | 'solo' | 'dual' | 'multi';
@@ -78,7 +78,7 @@ export interface UsageRecord {
   jobId?: string;
 }
 
-export type InstallTarget = 'yt-dlp' | 'ffmpeg' | 'mlx-audio';
+export type InstallTarget = 'yt-dlp' | 'ffmpeg' | 'python3' | 'mlx-audio' | 'local-tts';
 export type InstallMirror = 'official' | 'china';
 
 export interface InstallPlan {
@@ -104,6 +104,9 @@ export interface InstallTaskSnapshot {
   mirror: InstallMirror;
   commandDisplay: string;
   status: 'running' | 'completed' | 'failed' | 'cancelled';
+  phase?: string;
+  progressPct?: number;
+  latestLine?: string;
   startedAt: number;
   endedAt?: number;
   elapsedMs: number;
@@ -136,6 +139,7 @@ export interface DoctorCheckItem {
   detail: string;
   requiredFor: 'local' | 'youtube-fallback' | 'audio-split' | 'storage';
   installTarget?: InstallTarget;
+  runtimeAction?: 'start-tts' | 'start-asr';
   installCommands?: DoctorInstallCommands;
 }
 
@@ -189,6 +193,8 @@ export interface ProjectChapter {
   outline: string[];
   suggestedMode?: PodcastMode;
   estimatedMinutes?: number;
+  recommendedMinutes?: number;
+  densityReason?: string;
   status: ChapterStatus;
   episodeId?: string;
   queueTaskId?: string;

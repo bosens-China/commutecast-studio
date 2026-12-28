@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION_V1 = 1;
+const SCHEMA_VERSION_V2 = 2;
 
 const SCHEMA_V1_DDL = `
 CREATE TABLE IF NOT EXISTS source_projects (
@@ -39,6 +40,8 @@ CREATE TABLE IF NOT EXISTS project_chapters (
   outline_json TEXT NOT NULL DEFAULT '[]',
   suggested_mode TEXT,
   estimated_minutes REAL,
+  recommended_minutes REAL,
+  density_reason TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
   episode_id TEXT,
   queue_task_id TEXT,
@@ -213,21 +216,48 @@ export function applySchemaMigrations(db: DatabaseSync): void {
     );
   `);
 
-  const applied = db
+  const appliedV1 = db
     .prepare('SELECT version FROM schema_migrations WHERE version = ?')
-    .get(SCHEMA_VERSION) as { version: number } | undefined;
+    .get(SCHEMA_VERSION_V1) as { version: number } | undefined;
 
-  if (applied) return;
+  if (!appliedV1) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(SCHEMA_V1_DDL);
+      db.prepare(
+        'INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
+      ).run(SCHEMA_VERSION_V1, 'v4_unified_sqlite', Date.now());
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.exec(SCHEMA_V1_DDL);
-    db.prepare(
-      'INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
-    ).run(SCHEMA_VERSION, 'v4_unified_sqlite', Date.now());
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+  const appliedV2 = db
+    .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+    .get(SCHEMA_VERSION_V2) as { version: number } | undefined;
+
+  if (!appliedV2) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const cols = db.prepare('PRAGMA table_info(project_chapters)').all() as Array<{
+        name: string;
+      }>;
+      const colNames = new Set(cols.map((c) => c.name));
+      if (!colNames.has('recommended_minutes')) {
+        db.exec('ALTER TABLE project_chapters ADD COLUMN recommended_minutes REAL');
+      }
+      if (!colNames.has('density_reason')) {
+        db.exec('ALTER TABLE project_chapters ADD COLUMN density_reason TEXT');
+      }
+      db.prepare(
+        'INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
+      ).run(SCHEMA_VERSION_V2, 'v5_chapter_recommended_minutes', Date.now());
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
   }
 }
