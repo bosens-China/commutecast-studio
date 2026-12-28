@@ -1,14 +1,17 @@
 import {
   ArrowRight,
   Cpu,
+  ExternalLink,
   FolderSync,
+  Github,
   KeyRound,
+  MessageSquare,
   Monitor,
   Moon,
   SlidersHorizontal,
   Sun,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { EngineSettings, PublicConfig, SettingsTab, ThemePreference } from '../types';
@@ -133,6 +136,46 @@ export function SettingsView({
                   前往引擎与硬件配置目录
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Github className="h-4 w-4 text-foreground shrink-0" aria-hidden="true" />
+                <CardTitle className="text-base">关于与反馈</CardTitle>
+              </div>
+              <CardDescription>
+                本项目开源托管在 GitHub，欢迎查看源码、点亮 Star，或直接提交问题与功能建议。
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                遇到解析失败、语音合成异常，或有想补充的播客工作流想法时，可以直接在 GitHub
+                提交说明，我们会持续跟进改进。
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <a
+                  href="https://github.com/bosens-China/commutecast-studio"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                >
+                  <Github className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>GitHub 仓库</span>
+                  <ExternalLink className="h-3 w-3 opacity-65" aria-hidden="true" />
+                </a>
+                <a
+                  href="https://github.com/bosens-China/commutecast-studio/issues/new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>问题反馈与建议</span>
+                  <ExternalLink className="h-3 w-3 opacity-65" aria-hidden="true" />
+                </a>
               </div>
             </CardContent>
           </Card>
