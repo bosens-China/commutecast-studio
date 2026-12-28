@@ -1,9 +1,26 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { z } from 'zod';
-import type { AppConfig, JobManifest, PublicConfig, TranscriptLine, TranscriptWindow } from './types.ts';
+import { ensureAppDirs, getConfigFilePath, getDefaultOutputDir } from './appPaths.ts';
+import type { AppConfig, PublicConfig } from './types.ts';
 import { localServiceUrlSchema, mimoBaseUrlSchema } from './urlSecurity.ts';
+
+export {
+  ensureAppDirs,
+  getCommuteCastHome,
+  getCoversRootDir,
+  getDefaultOutputDir,
+  getJobsRootDir,
+  getVoicePreviewsRootDir,
+  getVoicesRootDir,
+} from './appPaths.ts';
+export {
+  cleanupJobCache,
+  ensureJobDir,
+  getJobDir,
+  isValidJobId,
+  loadJobData,
+  writeJobArtifacts,
+} from './jobStorage.ts';
 
 const COOKIES_BROWSERS = ['none', 'chrome', 'safari', 'edge', 'firefox', 'arc'] as const;
 
@@ -38,39 +55,6 @@ export const configPatchSchema = z.object({
 
 export type ConfigPatch = z.infer<typeof configPatchSchema>;
 
-export function getCommuteCastHome(): string {
-  const override = process.env.COMMUTECAST_HOME?.trim();
-  if (override) return path.resolve(override);
-  return path.join(os.homedir(), '.commutecast');
-}
-
-function getConfigFilePath(): string {
-  return path.join(getCommuteCastHome(), 'config.json');
-}
-
-export function getJobsRootDir(): string {
-  return path.join(getCommuteCastHome(), 'jobs');
-}
-
-export function getVoicesRootDir(): string {
-  return path.join(getCommuteCastHome(), 'voices');
-}
-
-export function getCoversRootDir(): string {
-  return path.join(getCommuteCastHome(), 'covers');
-}
-
-export function getDefaultOutputDir(platform: NodeJS.Platform = process.platform): string {
-  const override = process.env.COMMUTECAST_OUTPUT_DIR?.trim();
-  if (override) return path.resolve(override);
-  const home = os.homedir();
-  if (platform === 'win32') {
-    const userProfile = process.env.USERPROFILE || home;
-    return path.join(userProfile, 'Music', 'CommuteCast');
-  }
-  return path.join(home, 'Music', 'CommuteCast');
-}
-
 function getDefaultConfig(): AppConfig {
   return {
     host: '127.0.0.1',
@@ -103,19 +87,6 @@ export function maskSecret(value?: string): string {
   if (!trimmed) return '';
   if (trimmed.length <= 8) return '••••••••';
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
-}
-
-export async function ensureAppDirs(outputDir?: string): Promise<void> {
-  await fs.mkdir(getCommuteCastHome(), { recursive: true });
-  await fs.mkdir(getJobsRootDir(), { recursive: true });
-  await fs.mkdir(getVoicesRootDir(), { recursive: true });
-  await fs.mkdir(getCoversRootDir(), { recursive: true });
-  const targetOutput = outputDir || getDefaultOutputDir();
-  try {
-    await fs.mkdir(targetOutput, { recursive: true });
-  } catch {
-    // Non-fatal if custom output path is temporarily unmounted
-  }
 }
 
 export async function loadConfig(): Promise<AppConfig> {
@@ -266,132 +237,4 @@ export function toPublicConfig(config: AppConfig): PublicConfig {
 export async function getPublicConfig(): Promise<PublicConfig> {
   const cfg = await loadConfig();
   return toPublicConfig(cfg);
-}
-
-export function isValidJobId(jobId: string): boolean {
-  return /^[a-zA-Z0-9_-]{4,64}$/.test(jobId);
-}
-
-export function getJobDir(jobId: string): string {
-  if (!isValidJobId(jobId)) {
-    throw new Error('无效的任务 ID');
-  }
-  return path.join(getJobsRootDir(), jobId);
-}
-
-export async function ensureJobDir(jobId: string): Promise<string> {
-  const dir = getJobDir(jobId);
-  await fs.mkdir(dir, { recursive: true });
-  return dir;
-}
-
-export async function writeJobArtifacts(params: {
-  jobId: string;
-  manifest: JobManifest;
-  rawText: string;
-  timestampedText: string;
-  lines: TranscriptLine[];
-  windows: TranscriptWindow[];
-}): Promise<string> {
-  const dir = await ensureJobDir(params.jobId);
-  await Promise.all([
-    fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify(params.manifest, null, 2), 'utf8'),
-    fs.writeFile(path.join(dir, 'transcript.txt'), params.rawText, 'utf8'),
-    fs.writeFile(path.join(dir, 'transcript.timestamped.txt'), params.timestampedText, 'utf8'),
-    fs.writeFile(path.join(dir, 'lines.json'), JSON.stringify(params.lines), 'utf8'),
-    fs.writeFile(path.join(dir, 'windows.json'), JSON.stringify(params.windows, null, 2), 'utf8'),
-  ]);
-  return dir;
-}
-
-export async function loadJobData(jobId: string): Promise<{
-  manifest: JobManifest;
-  rawText: string;
-  timestampedText: string;
-  lines: TranscriptLine[];
-  windows: TranscriptWindow[];
-} | null> {
-  if (!isValidJobId(jobId)) return null;
-  const dir = getJobDir(jobId);
-  try {
-    const manifestRaw = await fs.readFile(path.join(dir, 'manifest.json'), 'utf8');
-    const manifest = JSON.parse(manifestRaw) as JobManifest;
-    const [rawText, timestampedText, linesRaw, windowsRaw] = await Promise.all([
-      fs.readFile(path.join(dir, 'transcript.txt'), 'utf8').catch(() => ''),
-      fs.readFile(path.join(dir, 'transcript.timestamped.txt'), 'utf8').catch(() => ''),
-      fs.readFile(path.join(dir, 'lines.json'), 'utf8').catch(() => '[]'),
-      fs.readFile(path.join(dir, 'windows.json'), 'utf8').catch(() => '[]'),
-    ]);
-    return {
-      manifest,
-      rawText,
-      timestampedText,
-      lines: JSON.parse(linesRaw) as TranscriptLine[],
-      windows: JSON.parse(windowsRaw) as TranscriptWindow[],
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function computeDirSizeAndFiles(dirPath: string): Promise<{ bytes: number; files: number }> {
-  let bytes = 0;
-  let files = 0;
-  try {
-    const entries = await fs.readdir(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
-      const full = path.join(dirPath, entry.name);
-      if (entry.isDirectory()) {
-        const sub = await computeDirSizeAndFiles(full);
-        bytes += sub.bytes;
-        files += sub.files;
-      } else {
-        const st = await fs.stat(full).catch(() => null);
-        if (st) {
-          bytes += st.size;
-          files += 1;
-        }
-      }
-    }
-  } catch {
-    // Ignore missing dir
-  }
-  return { bytes, files };
-}
-
-export async function cleanupJobCache(olderThanDays = 7): Promise<{
-  removedJobs: number;
-  removedFiles: number;
-  freedBytes: number;
-}> {
-  const jobsRoot = getJobsRootDir();
-  const cutoffMs = olderThanDays > 0 ? Date.now() - olderThanDays * 24 * 60 * 60 * 1000 : Infinity;
-
-  let removedJobs = 0;
-  let removedFiles = 0;
-  let freedBytes = 0;
-
-  let entries: Array<{ name: string; isDirectory: () => boolean }>;
-  try {
-    entries = await fs.readdir(jobsRoot, { withFileTypes: true });
-  } catch {
-    return { removedJobs: 0, removedFiles: 0, freedBytes: 0 };
-  }
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const jobDir = path.join(jobsRoot, entry.name);
-    const stat = await fs.stat(jobDir).catch(() => null);
-    if (!stat) continue;
-
-    if (olderThanDays <= 0 || stat.mtimeMs < cutoffMs) {
-      const stats = await computeDirSizeAndFiles(jobDir);
-      await fs.rm(jobDir, { recursive: true, force: true });
-      removedJobs += 1;
-      removedFiles += stats.files;
-      freedBytes += stats.bytes;
-    }
-  }
-
-  return { removedJobs, removedFiles, freedBytes };
 }

@@ -5,7 +5,7 @@ export type RadarGroupId =
   | 'econ-world'
   | 'custom';
 
-export type RadarSourceKind = 'channel' | 'playlist';
+type RadarSourceKind = 'channel' | 'playlist';
 
 export interface RadarGroupMeta {
   id: RadarGroupId;

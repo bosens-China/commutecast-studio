@@ -2,12 +2,7 @@ import { listEpisodes } from './episodes.ts';
 import { batchQueue } from './queue.ts';
 import { RADAR_GROUPS } from './radarPresets.ts';
 import { fetchRadarSourceFeed, probeVideoDurationSec } from './radarRss.ts';
-import {
-  loadRadarCache,
-  loadRadarSources,
-  saveRadarCache,
-  withRadarLock,
-} from './radarStore.ts';
+import { loadRadarCache, loadRadarSources, saveRadarCache, withRadarLock } from './radarStore.ts';
 import {
   batchTranslateRadarItems,
   isGeminiConfigured,
@@ -27,7 +22,6 @@ import { extractYouTubeVideoId } from './windowing.ts';
 
 export {
   addRadarSource,
-  loadRadarCache,
   loadRadarSources,
   removeRadarSource,
   resetDefaultRadarSources,
@@ -42,14 +36,14 @@ const DURATION_PROBE_CONCURRENCY = 6;
 const DURATION_PROBE_LIMIT = 40;
 const MONTH_KEY_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-export function toRadarMonthKey(ts: number): string {
+function toRadarMonthKey(ts: number): string {
   const d = new Date(ts);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
 }
 
-export function formatRadarMonthLabel(key: string): string {
+function formatRadarMonthLabel(key: string): string {
   const [y, m] = key.split('-');
   return `${y}年${Number(m)}月`;
 }
@@ -248,9 +242,7 @@ export async function refreshRadar(options?: {
     const toProbe = mergedList
       .filter(
         (item) =>
-          !item.isShort &&
-          item.publishedAt >= recentCutoff &&
-          typeof item.durationSec !== 'number'
+          !item.isShort && item.publishedAt >= recentCutoff && typeof item.durationSec !== 'number'
       )
       .slice(0, DURATION_PROBE_LIMIT);
 

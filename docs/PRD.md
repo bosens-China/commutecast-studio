@@ -25,9 +25,9 @@
 
 ## 2. 硬件环境与算力调研结论
 
-| 设备 | 核心配置 | 推荐推理生态 | 适用角色 | 结论 |
-| --- | --- | --- | --- | --- |
-| **Apple M1 Pro** | 16 GB / 32 GB 统一内存 | MLX（`mlx-audio`） | **主力本地语音盒子** | 串行跑 Qwen3-ASR-1.7B（约 2.5–4.5 GB）与 Qwen3-TTS-1.7B / Fish Speech（约 4–6 GB）流畅无压力 |
+| 设备               | 核心配置                   | 推荐推理生态                                 | 适用角色                   | 结论                                                                                                     |
+| ------------------ | -------------------------- | -------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **Apple M1 Pro**   | 16 GB / 32 GB 统一内存     | MLX（`mlx-audio`）                           | **主力本地语音盒子**       | 串行跑 Qwen3-ASR-1.7B（约 2.5–4.5 GB）与 Qwen3-TTS-1.7B / Fish Speech（约 4–6 GB）流畅无压力             |
 | **AMD RX 7700 XT** | 12 GB GDDR6 显存（RDNA 3） | Linux/WSL2 ROCm 6.x 或 Windows ONNX/DirectML | 本地 GPU 批处理 / 备选算力 | 12 GB 显存单跑 ASR（约 5 GB）或 CosyVoice 2 / Fish Speech / Qwen3-TTS（约 6–8 GB）充裕，**串行显存复用** |
 
 - **Google Colab 定位**：不作为日常在线推理后端，仅用于未来一次性训练/微调专属声线权重，导出后回本地推理。
@@ -45,7 +45,7 @@
    - 内置预设新增 **`tech-deep-plain`（技术干货大白话，双人约 15–20 分钟）**；保留 6 项确定性零 Token 质检 + 最多 2 轮自动返工修复、可选 Google Search Grounding（含后台队列 `enableSearchGrounding` 持久开关，仅在配置付费 Key 时生效）与无 55,000 字截断。
    - 提取 YouTube 视频时自动调用 `maybeTranslateTitleToChinese`（`gemini-3.5-flash-lite`）将外语标题翻译为简洁中文并保留 `originalTitle` 对照（无 Key 或异常时无感回退）。
 4. **素材提取与持久化 4 类任务队列（`ExtractStage`、`queue` & `queueRunner`）**：免登录提取 10 小时级 YouTube 字幕（升级 `ANDROID`/`IOS` Innertube 与 `yt-dlp` 兜底，实测 ViteConf 2026 `PfyIEgLzNYI` · 10.25 小时 / 423,664 字 / 11,881 行零截断）并提供可选浏览器 Cookie；无字幕音频流式 multipart 落盘（无 18 MB / Base64 限制）→ `ffmpeg silencedetect` 静音切分与断点续跑 → WS 实时推流。后端队列持久化于 `~/.commutecast/queue.json`，支持 `youtube` / `audio` / `text` / `branch` 4 类任务（`POST /api/queue/audio-task`、`text-task`、`branch-task`），重启服务可自动恢复。
-5. **音色库（`VoiceLibraryView`）**：支持干声上传或浏览器现场录制（3–10 秒），永久落盘 `~/.commutecast/voices/`（支持 HTTP Range `206` 试听）；展示本地 TTS 3 级兜底能力探测，提供「一键生成默认播客声线包」与**按 AI 描述单条生成声线入库**（`POST /api/voices/design-single`）；真实音色库人设自动注入 Skill 动态补充栏。
+5. **音色库与默认音色试听（`VoiceLibraryView`、`PresetVoicePreviewCard` & `voicePreview.ts`）**：支持干声上传或浏览器现场录制（3–10 秒），永久落盘 `~/.commutecast/voices/`（支持 HTTP Range `206` 试听）；支持在**快速向导弹窗（选定模式后）、音色库、制作台第 3 步绑定与编辑分支抽屉**一键试听 MiMo / Gemini / 本地预置音色与自定义干声（预置试听经 `POST /api/voices/preview` 合成并持久缓存于 `~/.commutecast/voice-previews/`，二次点击零 Token 秒播）；展示本地 TTS 3 级兜底能力探测，提供「一键生成默认播客声线包」与**按 AI 描述单条生成声线入库**（`POST /api/voices/design-single`）；真实音色库人设自动注入 Skill 动态补充栏。
 6. **封面内嵌、ID3v2.3 标签与网盘友好 MP3（`covers.ts`、`audioStitcher.ts` & `synthesize.ts`）**：
    - 自动抓取并缓存 YouTube 封面至 `~/.commutecast/covers/`（SSRF 安全校验：仅 HTTPS、阻断私有网段与不安全重定向、10 秒超时、≤ 5 MB），经 `GET /api/episodes/:id/cover` 流式提供展示。
    - 合成阶段精确探测每段切片时长 + 停顿写入 `ScriptSegment.startSec`/`endSec`（Gemini 批处理按字数比例分配），并由 `ffmpeg` 封装带 **ID3v2.3 标题/作者/专辑 + `attached_pic` 封面** 的 128 kbps MP3（封面异常时无感降级为无封面 MP3）落盘至 `outputDir`（默认 `~/Music/CommuteCast`，可直接指向网盘同步目录）。
@@ -114,7 +114,7 @@
 
 ### 4.7 首次进入轻向导、精准能力守门与渐进式界面减负
 
-- **首次进入轻向导**：首次打开提供 3 路线轻量选择卡片（**免费云端精选（推荐） / 双 Key 全自动 / 本机离线私享**，支持跳过先逛逛），选择后同步默认引擎并仅展示该路线真正缺失的依赖或 Key；侧边栏合并展示单一就绪状态胶囊，随时可重开配置。
+- **首次进入轻向导（独立弹窗）**：首次打开或点击侧边栏底部/移动端顶栏状态入口时以独立 `Dialog` 弹窗呈现（不混入 `/radar` 列表、不强制跳转页面，且不遮挡 `/listen/:episodeId` 分享播放直链），提供 3 路线轻量选择卡片（**免费云端精选（推荐） / 双 Key 全自动 / 本机离线私享**，支持跳过先逛逛），选择模式后同步默认引擎、展示该路线缺失项与对应引擎默认预置音色试听，并支持一键前往音色库定制。
 - **精准能力守门（Tooltip + 禁用保护）**：按各步骤真实依赖精准禁用不可用操作（如缺失 `ffmpeg`、本地 ASR/TTS 未启动或对应 API Key 未配置），悬停 Tooltip 明确说明原因并提供一键跳转修复。**绝不禁用**零依赖的 YouTube 字幕提取、直接文本输入与外部 AI `.md` 导出/粘贴回流。
 - **渐进式界面减负**：云端模式下自动将全绿的体检卡、本机模型预下载与 `mlx-audio` 启停卡收起为单行折叠条；Cookie / 分窗 / 手动部署命令与长 Skill 预览默认收起至折叠开关内，保持主路径清爽直觉。
 
