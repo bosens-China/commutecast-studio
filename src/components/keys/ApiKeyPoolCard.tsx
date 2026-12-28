@@ -2,23 +2,11 @@ import { useState } from 'react';
 import { CheckCircle2, KeyRound, Loader2, Save, Trash2, XCircle } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { GeminiKeyPolicy, PublicConfig } from '../../types';
 
 interface ApiKeyPoolCardProps {
@@ -63,18 +51,16 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
   const [freeInput, setFreeInput] = useState('');
   const [paidInput, setPaidInput] = useState('');
   const [mimoInput, setMimoInput] = useState('');
-  const [budgetInput, setBudgetInput] = useState<string>(
-    String(config?.monthlyBudgetCny ?? 0)
-  );
-  const [policy, setPolicy] = useState<GeminiKeyPolicy>(
-    config?.geminiKeyPolicy ?? 'free-first-fallback-paid'
-  );
+  const [budgetInput, setBudgetInput] = useState<string>(String(config?.monthlyBudgetCny ?? 0));
+  const [policy, setPolicy] = useState<GeminiKeyPolicy>(config?.geminiKeyPolicy ?? 'free-first-fallback-paid');
+  const [searchGrounding, setSearchGrounding] = useState<boolean>(Boolean(config?.enableSearchGrounding));
   const [prevConfigStamp, setPrevConfigStamp] = useState<string>('');
-  const stamp = `${config?.geminiKeyPolicy ?? ''}:${config?.monthlyBudgetCny ?? ''}`;
+  const stamp = `${config?.geminiKeyPolicy ?? ''}:${config?.monthlyBudgetCny ?? ''}:${config?.enableSearchGrounding ?? false}`;
   if (config && stamp !== prevConfigStamp) {
     setPrevConfigStamp(stamp);
     setPolicy(config.geminiKeyPolicy ?? 'free-first-fallback-paid');
     setBudgetInput(String(config.monthlyBudgetCny ?? 0));
+    setSearchGrounding(Boolean(config.enableSearchGrounding));
   }
 
   const [saving, setSaving] = useState(false);
@@ -113,17 +99,19 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
     }
   };
 
+  const canEnableSearchGrounding =
+    (Boolean(config?.hasGeminiPaidKey) || Boolean(paidInput.trim())) && policy !== 'free-only';
+
   const handleSaveAll = async () => {
     const payload: Record<string, unknown> = {
       geminiKeyPolicy: policy,
       monthlyBudgetCny: Math.max(0, Number(budgetInput) || 0),
+      enableSearchGrounding: searchGrounding && canEnableSearchGrounding,
     };
     if (freeInput.trim()) payload.geminiFreeApiKey = freeInput.trim();
     if (paidInput.trim()) payload.geminiPaidApiKey = paidInput.trim();
     if (mimoInput.trim()) payload.mimoApiKey = mimoInput.trim();
-
-    const ok = await submitPatch(payload, '密钥池与接力策略已安全保存至 ~/.commutecast/config.json。');
-    if (!ok) return;
+    if (!(await submitPatch(payload, '密钥池与接力策略已安全保存至 ~/.commutecast/config.json。'))) return;
     setFreeInput('');
     setPaidInput('');
     setMimoInput('');
@@ -372,6 +360,27 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
             />
           </div>
         </div>
+
+        <label className="flex items-start gap-2.5 rounded-lg bg-muted/45 px-3 py-2.5 cursor-pointer">
+          <Checkbox
+            checked={searchGrounding && canEnableSearchGrounding}
+            disabled={!canEnableSearchGrounding}
+            onCheckedChange={(checked) => setSearchGrounding(Boolean(checked))}
+            className="mt-0.5"
+          />
+          <div className="space-y-0.5 min-w-0">
+            <span className="text-xs font-medium text-foreground block">
+              后台一键生成时启用 Google 搜索核实新名词与背景
+            </span>
+            <span className="text-xs text-muted-foreground block">
+              {canEnableSearchGrounding
+                ? '开启后，从精选雷达或制作台一键入队改写时自动直走付费 Key 联网查证（付费层每月含 5,000 次免费搜索）。'
+                : policy === 'free-only'
+                  ? '当前接力策略已锁定「仅用免费 Key（绝不扣费）」，联网搜索已自动关闭。'
+                  : '需先在上方配置 Gemini 付费层 Key 方可启用；未配置时仅用模型内置知识补充背景，绝不报错。'}
+            </span>
+          </div>
+        </label>
       </CardContent>
 
       <CardFooter className="justify-between gap-3">

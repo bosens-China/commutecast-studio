@@ -66,7 +66,10 @@ export async function synthesizeWithMimo(
   const config = await loadConfig();
   const baseUrl = sanitizeMimoBaseUrl(config.mimoBaseUrl || 'https://api.xiaomimimo.com/v1');
   const model = buildMimoModelName(params.mode, config.mimoModel);
-  const styleTag = params.style?.trim() ? `<style>${params.style.trim()}</style>` : '';
+  const rawStyle = params.style?.trim();
+  const baseRelaxedCue = '语速偏慢从容，吐字清晰，句间自然停顿';
+  const mergedStyle = rawStyle ? `${baseRelaxedCue}，${rawStyle}` : baseRelaxedCue;
+  const styleTag = params.mode === 'voicedesign' ? (rawStyle ? `<style>${rawStyle}</style>` : '') : `<style>${mergedStyle}</style>`;
   const spokenPrompt = `${styleTag}${params.text.trim()}`;
 
   const messages: Array<Record<string, unknown>> = [];
@@ -98,7 +101,11 @@ export async function synthesizeWithMimo(
     });
     messages.push({ role: 'assistant', content: spokenPrompt });
   } else {
-    messages.push({ role: 'user', content: '请自然朗读以下播客台词。' });
+    messages.push({
+      role: 'user',
+      content:
+        '请用适合开车、做家务、健身时轻松收听的中文播客语调朗读以下台词：语速稍慢从容（约每分钟 220–240 字），吐字清晰，句间留出自然气口与停顿，不要赶节奏。',
+    });
     messages.push({ role: 'assistant', content: spokenPrompt });
   }
 
@@ -150,7 +157,7 @@ export async function synthesizeWithMimo(
   const fmt = (result.choices?.[0]?.message?.audio?.format || 'wav').toLowerCase();
   const mimeType = fmt === 'mp3' ? 'audio/mpeg' : 'audio/wav';
   const audioBytes = Buffer.from(audioData, 'base64');
-  const approxAudioSec = Math.max(1, Math.round((params.text.length / 270) * 60));
+  const approxAudioSec = Math.max(1, Math.round((params.text.length / 230) * 60));
 
   void recordUsage({
     provider: 'mimo',

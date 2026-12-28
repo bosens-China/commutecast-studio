@@ -106,7 +106,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       durationSec: 1500,
       targetChapterMinutes: 10,
     });
-    assert.ok(md10.includes('2,600'));
+    assert.ok(md10.includes('2,200'));
     assert.ok(md10.includes('不要硬拆'));
 
     const md30 = await buildSkillExportMarkdown({
@@ -115,7 +115,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       durationSec: 1500,
       targetChapterMinutes: 30,
     });
-    assert.ok(md30.includes('8,000'));
+    assert.ok(md30.includes('6,800'));
     assert.ok(md30.includes('上半 / 下半'));
 
     // Verify HTTP /api/jobs/:jobId/export?targetChapterMinutes=30
@@ -147,7 +147,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
     const expRes = await app.request('/api/jobs/yt-polish01/export?targetChapterMinutes=30');
     assert.equal(expRes.status, 200);
     const expText = await expRes.text();
-    assert.ok(expText.includes('8,000'));
+    assert.ok(expText.includes('6,800'));
     assert.ok(expText.includes('上半 / 下半'));
   });
 });

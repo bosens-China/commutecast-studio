@@ -29,6 +29,7 @@ export const configPatchSchema = z.object({
   cacheRetentionDays: z.number().int().min(1).max(90).optional(),
   geminiKeyPolicy: z.enum(['free-first-fallback-paid', 'free-only', 'paid-first']).optional(),
   monthlyBudgetCny: z.number().min(0).max(100000).optional(),
+  enableSearchGrounding: z.boolean().optional(),
   geminiApiKey: z.string().max(256).optional(),
   geminiFreeApiKey: z.string().max(256).optional(),
   geminiPaidApiKey: z.string().max(256).optional(),
@@ -93,6 +94,7 @@ function getDefaultConfig(): AppConfig {
     cacheRetentionDays: 7,
     geminiKeyPolicy: 'free-first-fallback-paid',
     monthlyBudgetCny: 0,
+    enableSearchGrounding: false,
   };
 }
 

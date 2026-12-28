@@ -130,6 +130,7 @@ export interface PublicConfig {
   geminiPaidKeyMasked?: string;
   geminiKeyPolicy?: GeminiKeyPolicy;
   monthlyBudgetCny?: number;
+  enableSearchGrounding?: boolean;
   hasMimoApiKey: boolean;
   geminiKeySource: 'env' | 'config' | 'none';
   mimoKeySource: 'env' | 'config' | 'none';

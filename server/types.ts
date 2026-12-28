@@ -33,6 +33,7 @@ export interface AppConfig {
   cacheRetentionDays: number;
   geminiKeyPolicy: GeminiKeyPolicy;
   monthlyBudgetCny: number;
+  enableSearchGrounding?: boolean;
   geminiApiKey?: string;
   geminiFreeApiKey?: string;
   geminiPaidApiKey?: string;

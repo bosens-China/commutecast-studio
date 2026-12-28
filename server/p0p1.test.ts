@@ -155,20 +155,20 @@ describe('P0+P1: Model ID Strict Allowlist & Recommended Models / Runtime Routes
 
 describe('P0+P1: Pacing Tags, Local Speed Forwarding & Custom Stitcher Pauses', () => {
   it('resolves calm/brisk speeds and transition/speaker-change pauses accurately', () => {
-    assert.deepEqual(resolveSegmentPacing('沉稳开场', true), { speed: 0.94, pauseAfterMs: 300 });
-    assert.deepEqual(resolveSegmentPacing('明快追问', false), { speed: 1.06, pauseAfterMs: 140 });
-    assert.deepEqual(resolveSegmentPacing('转折过渡', false), { speed: 1.0, pauseAfterMs: 400 });
-    assert.deepEqual(resolveSegmentPacing('温和收尾', true), { speed: 0.94, pauseAfterMs: 400 });
-    assert.deepEqual(resolveSegmentPacing('自然清晰', true), { speed: 1.0, pauseAfterMs: 300 });
+    assert.deepEqual(resolveSegmentPacing('沉稳开场', true), { speed: 0.86, pauseAfterMs: 420 });
+    assert.deepEqual(resolveSegmentPacing('明快追问', false), { speed: 0.98, pauseAfterMs: 280 });
+    assert.deepEqual(resolveSegmentPacing('转折过渡', false), { speed: 0.92, pauseAfterMs: 580 });
+    assert.deepEqual(resolveSegmentPacing('温和收尾', true), { speed: 0.86, pauseAfterMs: 580 });
+    assert.deepEqual(resolveSegmentPacing('自然清晰', true), { speed: 0.92, pauseAfterMs: 420 });
 
     const payload = buildLocalTtsSpeechPayload({
       model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit',
       input: '早上好，欢迎收听晨途播客。',
       voice: 'Dylan',
       style: '明快追问',
-      speed: 1.06,
+      speed: 0.98,
     });
-    assert.equal(payload.speed, 1.06);
+    assert.equal(payload.speed, 0.98);
   });
 
   it('honors per-segment custom pauseAfterMs in stitchEpisodeAudio', async () => {

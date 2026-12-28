@@ -61,9 +61,11 @@ const URL_REGEX = /https?:\/\/\S+/i;
 const DIRTY_SPEAKER_REGEX = /[〔〕【】[\]<>]/;
 
 function getMinChapterChars(targetMinutes: ChapterTargetMinutes, sourceCharCount: number): number {
-  const idealMin = targetMinutes === 10 ? 1200 : targetMinutes === 30 ? 4200 : 2400;
-  // Scale gracefully if raw transcript itself is short
-  const scaledBySource = Math.max(240, Math.round(sourceCharCount * 0.35));
+  // Flexible anti-fluff audio floor (~4m / ~7m / ~12m minimum at ~230 chars/min):
+  // catches severe over-summarization without forcing AI to pad concise source videos.
+  const idealMin = targetMinutes === 10 ? 900 : targetMinutes === 30 ? 2800 : 1600;
+  // Account for English-to-Chinese compression (~0.22x) and short sources gracefully
+  const scaledBySource = Math.max(240, Math.round(sourceCharCount * 0.22));
   return Math.min(idealMin, scaledBySource);
 }
 
@@ -172,12 +174,12 @@ export function validateRewriteDraft(
     });
   }
 
-  // Rule 5: Segment length hygiene (<= 320 chars, no empty text)
-  const overlongSeg = allSegments.find((s) => s.text.trim().length > 320);
+  // Rule 5: Segment length hygiene (<= 260 chars, no empty text)
+  const overlongSeg = allSegments.find((s) => s.text.trim().length > 260);
   if (overlongSeg) {
     issues.push({
       rule: 'segment_hygiene',
-      message: `存在单段台词超过 320 字（${overlongSeg.text.trim().length} 字），请拆分为 60–220 字的自然短口语段落便于呼吸与 TTS 合成。`,
+      message: `存在单段台词超过 260 字（${overlongSeg.text.trim().length} 字），请拆分为 70–180 字的自然短口语段落便于脱屏收听与呼吸停顿。`,
     });
   }
   const emptySeg = allSegments.find((s) => s.text.trim().length === 0);

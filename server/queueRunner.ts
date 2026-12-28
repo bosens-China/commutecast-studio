@@ -289,6 +289,13 @@ export async function runQueuedPodcastTask(params: {
       castHints = parsed.cast;
       chapters = parsed.chapters;
     } else {
+      const hasPaidGeminiKey = Boolean(
+        config.geminiPaidApiKey?.trim() || process.env.GEMINI_PAID_API_KEY?.trim()
+      );
+      const enableSearch = Boolean(
+        config.enableSearchGrounding && hasPaidGeminiKey && config.geminiKeyPolicy !== 'free-only'
+      );
+
       await patchTask(task.id, {
         title,
         originalTitle,
@@ -298,7 +305,9 @@ export async function runQueuedPodcastTask(params: {
         videoDescription: description,
         charCount: transcript.length,
         stage: 'rewriting',
-        stageMessage: '正在按 Skill v2 协议改写中文播客脚本...',
+        stageMessage: enableSearch
+          ? '正在按 Skill v2 协议改写中文播客脚本（含 Google 搜索核实）...'
+          : '正在按 Skill v2 协议改写中文播客脚本...',
         progressPct: 50,
       });
       const rewrite = await optimizeScript({
@@ -306,6 +315,7 @@ export async function runQueuedPodcastTask(params: {
         presetId: task.presetId,
         mode: task.mode ?? 'auto',
         targetChapterMinutes: task.targetChapterMinutes ?? config.defaultChapterTargetMinutes,
+        enableSearch,
         customNote: task.customNote,
         videoTitle: title,
         videoDescription: description,

@@ -203,7 +203,9 @@ export async function synthesizeCloudTts(params: {
               annotations: [
                 {
                   type: 'speech_metadata',
-                  style: cfg.style || '清晰自然、适合驾驶收听的中文播客主播',
+                  style: cfg.style
+                    ? `语速稍慢从容、句间自然停顿、适合开车与运动时轻松收听，${cfg.style}`
+                    : '语速稍慢从容、吐字清晰、句间自然停顿、适合开车与运动时轻松收听的中文播客主播',
                 },
               ],
             },

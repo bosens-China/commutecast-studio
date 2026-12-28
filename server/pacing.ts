@@ -9,7 +9,8 @@ const TRANSITION_STYLE_REGEX =
   /抛出悬念|转折过渡|小节收束|引出核心矛盾|承上启下|转场|温和收尾|理性拉回现实/;
 
 /**
- * Resolves TTS speech speed and trailing ffmpeg silence pause from a segment's tone/pacing tag.
+ * Resolves off-screen friendly TTS speech speed and trailing ffmpeg silence pause.
+ * Tuned slower and breathier for driving, chores, and workouts so listeners can digest effortlessly.
  */
 export function resolveSegmentPacing(
   style: string | undefined,
@@ -17,16 +18,16 @@ export function resolveSegmentPacing(
 ): SegmentPacing {
   const tag = (style || '').trim();
 
-  let speed = 1.0;
+  let speed = 0.92;
   if (tag && CALM_STYLE_REGEX.test(tag)) {
-    speed = 0.94;
+    speed = 0.86;
   } else if (tag && BRISK_STYLE_REGEX.test(tag)) {
-    speed = 1.06;
+    speed = 0.98;
   }
 
-  let pauseAfterMs = isSpeakerChange ? 300 : 140;
+  let pauseAfterMs = isSpeakerChange ? 420 : 280;
   if (tag && TRANSITION_STYLE_REGEX.test(tag)) {
-    pauseAfterMs = 400;
+    pauseAfterMs = 580;
   }
 
   return { speed, pauseAfterMs };

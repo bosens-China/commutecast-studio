@@ -98,12 +98,12 @@ export async function buildDynamicVoiceCatalog(options?: {
 
 export function formatChapterTargetGuidance(targetMinutes: ChapterTargetMinutes = 20): string {
   if (targetMinutes === 10) {
-    return '快听精炼 ~10 分钟（按中文播客 ~270 字/分语速，每章目标约 2,600 字，范围 2,200–3,000 字）';
+    return '快听精炼 ~10 分钟（按开车/健身舒缓语速 ~230 字/分，每章目标约 2,200 字，范围 1,900–2,500 字）';
   }
   if (targetMinutes === 30) {
-    return '长途深聊 ~30 分钟（按中文播客 ~270 字/分语速，每章目标约 8,000 字，范围 7,200–8,800 字；若外部网页 AI 单轮输出受限，允许分「上半 / 下半」两轮续写并保持相同 `## 章节 XX｜...` 标题，软件会自动合并为同一章）';
+    return '长途深聊 ~30 分钟（按开车/健身舒缓语速 ~230 字/分，每章目标约 6,800 字，范围 6,200–7,400 字；若外部网页 AI 单轮输出受限，允许分「上半 / 下半」两轮续写并保持相同 `## 章节 XX｜...` 标题，软件会自动合并为同一章）';
   }
-  return '标准深度 ~20 分钟（推荐，按中文播客 ~270 字/分语速，每章目标约 5,400 字，范围 4,800–6,000 字）';
+  return '标准深度 ~20 分钟（推荐，按开车/健身舒缓语速 ~230 字/分，每章目标约 4,500 字，范围 4,000–5,000 字）';
 }
 
 export async function loadCanonicalSkillMarkdown(): Promise<string> {
@@ -146,7 +146,7 @@ const MODE_LABELS: Record<PodcastMode, string> = {
 };
 
 const TECH_LISTENING_GUIDANCE =
-  '- **硬核技术视频听觉增强**：代码演示讲「输入→转换→解决的痛点」；架构图按「数据从入口到出口」顺次口播；性能图表转为「快了多少倍 + 体感类比」；首次出现冷门术语/缩写（如 AST、零拷贝、RAG、eBPF、Rolldown）顺嘴用 1 句大白话交代背景与作用；海外价格、单位与产品梗转为中文听众秒懂的参照，避免让 TTS 读劈叉的符号堆叠。';
+  '- **脱屏降密与技术听觉增强（开车/干活/健身友好）**：每段只讲透 1 个小点（70–150 字），多用生活化类比，每 2–3 个要点穿插一句大白话回顾锚点，避免一口气堆叠概念；代码演示讲「输入→转换→解决的痛点」；架构图按「数据从入口到出口」顺次口播；性能图表转为「快了多少倍 + 体感类比」；首次出现冷门术语/缩写顺嘴用 1 句大白话交代背景与作用；海外价格、单位与产品梗转为中文听众秒懂的参照。';
 
 export async function buildSkillTemplateMarkdown(options?: {
   ttsEngine?: TtsEngine;
