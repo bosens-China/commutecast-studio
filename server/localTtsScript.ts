@@ -125,6 +125,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
+# Avoid AMD ROCm MIOpen exhaustive Conv1D solver search stalls on variable-length TTS audio
+os.environ.setdefault("MIOPEN_FIND_MODE", "FAST")
+
 import soundfile as sf
 import torch
 import uvicorn
