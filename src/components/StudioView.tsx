@@ -212,7 +212,6 @@ export function StudioView(props: StudioViewProps) {
       localCapabilities={props.localCapabilities}
       hasGeminiPaidKey={props.hasGeminiPaidKey}
       latestEpisode={props.latestEpisode}
-      onToggleFineTune={props.onToggleFineTune}
       onSelectStep={props.onSelectStep}
       onUpdateSession={props.onUpdateSession}
       onChangeChapterTargetMinutes={props.onChangeChapterTargetMinutes}
@@ -242,7 +241,7 @@ export function StudioView(props: StudioViewProps) {
         </div>
         <Button
           type="button"
-          variant="outline"
+          variant={fineTuneOpen ? 'secondary' : 'outline'}
           size="sm"
           className="shrink-0"
           onClick={() => props.onToggleFineTune(!fineTuneOpen)}
@@ -250,30 +249,27 @@ export function StudioView(props: StudioViewProps) {
           {fineTuneOpen ? (
             <>
               <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />
-              收起分步精调
+              返回快捷制作
             </>
           ) : (
             <>
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              打开分步精调
+              {hasDraftWork ? '继续分步精调' : '打开分步精调'}
             </>
           )}
         </Button>
       </div>
 
       {fineTuneOpen ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 2xl:col-span-4 lg:sticky lg:top-20 space-y-5 min-w-0">
-            {inputCardNode}
-            {tasksPanelNode}
-          </div>
-          <div className="lg:col-span-7 2xl:col-span-8 min-w-0">{fineTuneNode}</div>
+        <div className="space-y-5 min-w-0">
+          {queueTasks.length > 0 && tasksPanelNode}
+          {fineTuneNode}
         </div>
       ) : (
         <div className="space-y-6 min-w-0">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-7 xl:col-span-7 min-w-0">{inputCardNode}</div>
-            <div className="lg:col-span-5 xl:col-span-5 min-w-0">
+            <div className="lg:col-span-7 min-w-0">{inputCardNode}</div>
+            <div className="lg:col-span-5 min-w-0">
               <StudioRightRail
                 queueTasks={queueTasks}
                 episodes={episodes}
@@ -286,7 +282,6 @@ export function StudioView(props: StudioViewProps) {
                 onDeleteTask={props.onDeleteTask}
                 onClearCompletedHistory={props.onClearCompletedHistory}
                 onLoadSample={props.onLoadSample}
-                onOpenFineTune={() => props.onToggleFineTune(true)}
                 onPlayEpisode={props.onPlayEpisode}
                 onOpenImmersive={props.onOpenImmersive}
                 onOpenLibrary={props.onOpenLibrary}

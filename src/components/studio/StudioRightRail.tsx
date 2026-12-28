@@ -5,7 +5,6 @@ import {
   ListChecks,
   Maximize2,
   Play,
-  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -28,7 +27,6 @@ export interface StudioRightRailProps {
   onDeleteTask: (taskId: string) => void;
   onClearCompletedHistory: () => void;
   onLoadSample: () => void;
-  onOpenFineTune: () => void;
   onPlayEpisode?: (episode: PodcastEpisode) => void;
   onOpenImmersive?: (episode: PodcastEpisode) => void;
   onOpenLibrary?: () => void;
@@ -61,7 +59,6 @@ export function StudioRightRail({
   onDeleteTask,
   onClearCompletedHistory,
   onLoadSample,
-  onOpenFineTune,
   onPlayEpisode,
   onOpenImmersive,
   onOpenLibrary,
@@ -109,10 +106,6 @@ export function StudioRightRail({
               <Button type="button" variant="secondary" size="sm" onClick={onLoadSample}>
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 加载示例
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={onOpenFineTune}>
-                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                分步精调
               </Button>
             </div>
           </CardContent>
@@ -187,11 +180,11 @@ export function StudioRightRail({
                       >
                         {ep.title}
                       </button>
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
                         <Badge
                           variant="secondary"
                           title={badgeLabel}
-                          className="max-w-[140px] px-1.5 py-0 text-[11px] font-normal h-4"
+                          className="min-w-0 max-w-full shrink px-1.5 py-0 text-xs font-normal h-5"
                         >
                           <span className="truncate">{badgeLabel}</span>
                         </Badge>

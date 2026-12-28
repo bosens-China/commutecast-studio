@@ -173,23 +173,15 @@ export function DirectTextTab({
   return (
     <>
       <CardContent className="px-4 sm:px-6 py-5 space-y-4">
-        <div className="rounded-lg border border-border bg-muted/40 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1.5 min-w-0">
+        <div className="rounded-lg bg-muted/45 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
               <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
-              <span>Skill 协作规范（支持直接粘贴外部 AI 输出）</span>
+              <span>Skill 协作规范</span>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="secondary" className="font-mono font-normal">
-                Skill v2 YAML Frontmatter
-              </Badge>
-              <Badge variant="secondary" className="font-mono font-normal">
-                〔角色名〕（语气）台词
-              </Badge>
-              <Badge variant="secondary" className="font-normal">
-                纯文本自动单人朗读
-              </Badge>
-            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              支持直接粘贴 Skill v2（YAML 头部）或〔角色名〕台词稿；纯文本默认自动单人朗读。
+            </p>
           </div>
           <Button
             type="button"
@@ -238,7 +230,7 @@ export function DirectTextTab({
                   {detected.label}
                 </Badge>
               )}
-              <span className="font-mono tabular-nums text-muted-foreground">
+              <span className="tabular-nums text-muted-foreground">
                 {manualText.trim().length.toLocaleString()} 字
               </span>
             </div>

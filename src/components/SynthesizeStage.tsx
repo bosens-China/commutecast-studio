@@ -237,7 +237,7 @@ export function SynthesizeStage({
       <Card className="py-10 text-center">
         <CardContent className="space-y-4">
           <div className="space-y-1">
-            <h1 className="text-base font-semibold">尚未准备好可合成的播客脚本</h1>
+            <h2 className="text-base font-semibold">尚未准备好可合成的播客脚本</h2>
             <p className="text-sm text-muted-foreground max-w-md mx-auto">
               请先在第二步通过「站内 AI 一键优化」或「外部 AI 导入」生成至少一段台词。
             </p>
@@ -254,7 +254,7 @@ export function SynthesizeStage({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">03. 音频合成与试听</h1>
+          <h2 className="text-lg font-semibold tracking-tight">音频合成与试听</h2>
           <p className="text-sm text-muted-foreground">
             为角色选好声音，一键生成脱屏好听的中文播客 MP3。
           </p>
@@ -284,7 +284,7 @@ export function SynthesizeStage({
             <button
               type="button"
               onClick={synthesizeFixView === 'keys' ? onOpenKeysView : onOpenEngineSettings}
-              className="text-[11px] text-amber-700 dark:text-amber-400 underline underline-offset-2"
+              className="text-xs text-amber-700 dark:text-amber-400 underline underline-offset-2"
             >
               {synthesizeFixView === 'keys' ? '密钥未配置，去填写 →' : '引擎未就绪，去配置 →'}
             </button>
@@ -297,7 +297,7 @@ export function SynthesizeStage({
           <CardContent className="pt-4 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium">{progress.message}</span>
-              <span className="font-mono tabular-nums text-muted-foreground">
+              <span className="tabular-nums text-muted-foreground">
                 {Math.round(progress.progressPct)}%
               </span>
             </div>

@@ -79,10 +79,10 @@ export function InstallConsolePanel({
             </div>
             <Tabs value={mirror} onValueChange={(v) => onChangeMirror(v as InstallMirror)}>
               <TabsList className="h-7">
-                <TabsTrigger value="official" className="text-[11px] px-2">
+                <TabsTrigger value="official" className="text-xs px-2">
                   官方源
                 </TabsTrigger>
-                <TabsTrigger value="china" className="text-[11px] px-2">
+                <TabsTrigger value="china" className="text-xs px-2">
                   国内镜像
                 </TabsTrigger>
               </TabsList>
@@ -91,11 +91,11 @@ export function InstallConsolePanel({
 
           {pendingPlan && (
             <>
-              <pre className="rounded-md bg-zinc-950 text-zinc-100 px-3 py-2 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap break-all">
+              <pre className="rounded-md bg-zinc-950 text-zinc-100 px-3 py-2 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all">
                 {pendingPlan.commandDisplay}
               </pre>
               {pendingPlan.note && (
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   {pendingPlan.note}
                 </p>
               )}
@@ -164,7 +164,7 @@ export function InstallConsolePanel({
             )}
           </div>
 
-          <div className="max-h-56 overflow-y-auto px-3 py-2.5 font-mono text-[11px] leading-relaxed space-y-0.5">
+          <div className="max-h-56 overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed space-y-0.5">
             {logs.length === 0 ? (
               <div className="text-zinc-500">等待安装输出...</div>
             ) : (

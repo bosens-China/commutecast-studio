@@ -97,7 +97,7 @@ export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderContr
       ) : (
         <Button type="button" variant="outline" size="sm" onClick={() => void startRecording()}>
           <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-          现场录制 3–10 秒干声
+          现场录制 3 到 10 秒干声
         </Button>
       )}
     </div>

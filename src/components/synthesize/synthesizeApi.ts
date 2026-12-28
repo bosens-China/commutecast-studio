@@ -29,7 +29,7 @@ export async function requestDesignCustomVoice(cfg: SpeakerVoiceConfig): Promise
   };
   if (!res.ok || !data.voice) {
     throw new Error(
-      data.hint ? `${data.error || '生成失败'} — ${data.hint}` : data.error || '生成声线失败'
+      data.hint ? `${data.error || '生成失败'}：${data.hint}` : data.error || '生成声线失败'
     );
   }
   return data.voice;
@@ -68,7 +68,7 @@ export async function requestEpisodeSynthesis(params: {
   };
   if (!res.ok || !data.episode) {
     throw new Error(
-      data.hint ? `${data.error || '合成失败'} — ${data.hint}` : data.error || '音频合成失败'
+      data.hint ? `${data.error || '合成失败'}：${data.hint}` : data.error || '音频合成失败'
     );
   }
   return data.episode;

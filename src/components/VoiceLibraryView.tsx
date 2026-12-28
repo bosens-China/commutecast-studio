@@ -109,7 +109,7 @@ export function VoiceLibraryView({
   const handleSaveVoice = async () => {
     setError(null);
     setNotice(null);
-    if (!selectedFile) return setError('请先上传或录制 3–10 秒参考干声。');
+    if (!selectedFile) return setError('请先上传或录制 3 到 10 秒参考干声。');
     if (!name.trim()) return setError('请填写音色名称（例如「我的声音」「男主播」）。');
 
     setUploading(true);
@@ -158,7 +158,7 @@ export function VoiceLibraryView({
       if (!res.ok) {
         setError(
           data.hint
-            ? `${data.error || '生成失败'} — ${data.hint}`
+            ? `${data.error || '生成失败'}：${data.hint}`
             : data.error ||
                 '生成默认声线包失败：请先在「引擎与硬件」配置 MIMO_API_KEY 或启用支持 VoiceDesign 的本地 TTS 服务。'
         );
@@ -200,7 +200,7 @@ export function VoiceLibraryView({
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight">音色库与声线建档</h1>
           <p className="text-sm text-muted-foreground">
-            提前保存 3–10 秒干声至 <code className="font-mono text-xs text-foreground">~/.commutecast/voices/</code>，AI 改写与第 3 步合成自动共享人设。
+            提前保存 3 到 10 秒干声至 <code className="font-mono text-xs text-foreground">~/.commutecast/voices/</code>，AI 改写与合成自动共享人设。
           </p>
         </div>
 
@@ -292,7 +292,7 @@ export function VoiceLibraryView({
         {/* Upload / Record Form */}
         <Card className="lg:col-span-5">
           <CardHeader className="border-b pb-4">
-            <CardTitle className="text-sm">新增专属音色（3–10 秒干声）</CardTitle>
+            <CardTitle className="text-sm">新增专属音色（3 到 10 秒干声）</CardTitle>
             <CardDescription className="text-xs">
               上传 WAV / MP3 / M4A，或直接用麦克风录制，供 MiMo 克隆与本地零样本克隆复用。
             </CardDescription>
@@ -323,7 +323,7 @@ export function VoiceLibraryView({
               <div className="rounded-md bg-muted/50 px-3 py-2 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-medium">{selectedFile.name}</span>
-                  <span className="font-mono tabular-nums text-muted-foreground shrink-0">
+                  <span className="tabular-nums text-muted-foreground shrink-0">
                     {formatFileSize(selectedFile.size)}
                   </span>
                 </div>
@@ -364,7 +364,7 @@ export function VoiceLibraryView({
                 value={referenceText}
                 onChange={(e) => setReferenceText(e.target.value)}
                 rows={2}
-                placeholder="输入这段 3–10 秒音频里说的话..."
+                placeholder="输入这段 3 到 10 秒音频里说的话..."
                 className="text-xs"
               />
             </div>
@@ -406,7 +406,9 @@ export function VoiceLibraryView({
               <div className="py-12 px-4 text-center space-y-2">
                 <p className="text-sm font-medium">暂无自定义音色</p>
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  在左侧上传/录制 3–10 秒干声，或点击右上角「一键生成默认播客声线包」（需已配置 MiMo Key 或本地 VoiceDesign）。
+                  <span className="hidden lg:inline">在左侧</span>
+                  <span className="lg:hidden">在上方</span>
+                  上传或录制 3 到 10 秒干声，或点击「一键生成默认播客声线包」（需已配置 MiMo Key 或本地 VoiceDesign）。
                 </p>
               </div>
             ) : (
@@ -416,7 +418,7 @@ export function VoiceLibraryView({
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium text-foreground">{v.name}</span>
-                        <span className="rounded-md border border-border bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                           {SOURCE_BADGE[v.source]}
                         </span>
                       </div>
@@ -448,7 +450,7 @@ export function VoiceLibraryView({
                       preload="metadata"
                       className="w-full h-8"
                     />
-                    <span className="font-mono tabular-nums text-[11px] text-muted-foreground shrink-0">
+                    <span className="tabular-nums text-xs text-muted-foreground shrink-0">
                       {formatFileSize(v.byteSize)}
                     </span>
                   </div>

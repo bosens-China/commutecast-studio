@@ -191,36 +191,36 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
   }) => {
     const testRes = testResults[opts.provider];
     return (
-      <div className="rounded-lg border border-border p-3.5 space-y-2.5">
+      <div className="py-4 first:pt-0 last:pb-0 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Label htmlFor={opts.id} className="text-xs font-medium text-foreground">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <Label htmlFor={opts.id} className="text-sm font-medium text-foreground">
               {opts.title}
             </Label>
-            <span className={`rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${opts.badgeClass}`}>
+            <span className={`rounded-md border px-1.5 py-0.5 text-xs font-medium ${opts.badgeClass}`}>
               {opts.badge}
             </span>
           </div>
-          <span className="text-[11px] text-muted-foreground font-mono">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {SOURCE_TEXT[opts.source]}
             {opts.masked ? ` · ${opts.masked}` : ''}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <Input
             id={opts.id}
             type="password"
             value={opts.value}
             onChange={(e) => opts.onChange(e.target.value)}
             placeholder={opts.placeholder}
-            className="font-mono text-xs flex-1 min-w-[200px] h-9"
+            className="font-mono text-xs flex-1 min-w-0 h-10 sm:h-9"
           />
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="h-9"
+            className="h-10 sm:h-9 shrink-0"
             disabled={(!opts.configured && !opts.value.trim()) || testing[opts.provider]}
             onClick={() => void handleTestKey(opts.provider, opts.value)}
           >
@@ -233,7 +233,7 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
               size="icon-sm"
               aria-label={`清除 ${opts.title}`}
               onClick={() => void handleClearKey(opts.clearField)}
-              className="h-9 w-9 text-muted-foreground hover:text-destructive"
+              className="h-10 w-10 sm:h-9 sm:w-9 shrink-0 text-muted-foreground hover:text-destructive"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
@@ -242,7 +242,7 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
 
         {testRes && (
           <div
-            className={`text-[11px] flex items-center gap-1.5 ${
+            className={`text-xs flex items-center gap-1.5 ${
               testRes.ok ? 'text-emerald-600' : 'text-destructive'
             }`}
           >
@@ -290,16 +290,17 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
           </Alert>
         )}
 
+        <div className="divide-y divide-border">
         {renderKeyRow({
           id: 'gemini-free-key',
           title: 'Gemini 免费层 Key',
-          badge: '免费额度优先 · 零扣费',
+          badge: '免费优先',
           badgeClass: 'border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
           configured: freeConfigured,
           source: freeSource,
           masked: freeMasked,
           value: freeInput,
-          placeholder: '输入 Gemini Free Tier API Key（留空保持不变）',
+          placeholder: '粘贴免费 Key（留空不变）',
           provider: 'gemini-free',
           clearField: 'geminiFreeApiKey',
           onChange: setFreeInput,
@@ -308,13 +309,13 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
         {renderKeyRow({
           id: 'gemini-paid-key',
           title: 'Gemini 付费层 Key',
-          badge: '付费兜底通道 + 联网核实',
+          badge: '兜底 + 搜索',
           badgeClass: 'border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-400',
           configured: paidConfigured,
           source: paidSource,
           masked: paidMasked,
           value: paidInput,
-          placeholder: '输入 Gemini Paid Tier 1 API Key（留空保持不变）',
+          placeholder: '粘贴付费 Key（留空不变）',
           provider: 'gemini-paid',
           clearField: 'geminiPaidApiKey',
           onChange: setPaidInput,
@@ -323,25 +324,26 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
         {renderKeyRow({
           id: 'mimo-key-pool',
           title: '小米 MiMo API Key',
-          badge: '限时免费 ¥0 · TTS / 克隆 / 捏声线',
+          badge: '限免 ¥0',
           badgeClass: 'border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
           configured: Boolean(config?.hasMimoApiKey),
           source: config?.mimoKeySource ?? 'none',
           masked: config?.mimoApiKeyMasked ?? '',
           value: mimoInput,
-          placeholder: '输入小米 MiMo API Key（留空保持不变）',
+          placeholder: '粘贴 MiMo Key（留空不变）',
           provider: 'mimo',
           clearField: 'mimoApiKey',
           onChange: setMimoInput,
         })}
+        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-1">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-3 border-t border-border">
           <div className="md:col-span-8 space-y-1.5">
             <Label htmlFor="gemini-policy-select" className="text-xs">
               Gemini 接力策略
             </Label>
             <Select value={policy} onValueChange={(v) => v && setPolicy(v as GeminiKeyPolicy)}>
-              <SelectTrigger id="gemini-policy-select" className="w-full h-9 text-xs">
+              <SelectTrigger id="gemini-policy-select" className="w-full data-[size=default]:h-10 sm:data-[size=default]:h-9 text-xs">
                 <SelectValue>{activePolicyMeta.label}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -352,7 +354,7 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[11px] text-muted-foreground">{activePolicyMeta.desc}</p>
+            <p className="text-xs text-muted-foreground">{activePolicyMeta.desc}</p>
           </div>
 
           <div className="md:col-span-4 space-y-1.5">
@@ -366,7 +368,7 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
               step={1}
               value={budgetInput}
               onChange={(e) => setBudgetInput(e.target.value)}
-              className="font-mono text-xs h-9"
+              className="tabular-nums text-xs h-10 sm:h-9"
             />
           </div>
         </div>

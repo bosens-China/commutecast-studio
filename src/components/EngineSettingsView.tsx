@@ -125,7 +125,7 @@ export function EngineSettingsView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">引擎切换与本机硬件部署</h1>
+          <h2 className="text-lg font-semibold tracking-tight">引擎切换与本机硬件部署</h2>
           <p className="text-sm text-muted-foreground">
             支持小米 MiMo-V2.5（限免默认）、本地代理 TTS 与 Gemini TTS 三引擎自由切换，配置落盘于 ~/.commutecast/config.json。
           </p>
@@ -250,7 +250,7 @@ export function EngineSettingsView({
 
             {settings.ttsEngine === 'gemini' && (
               <p className="text-xs text-muted-foreground leading-relaxed">
-                当前使用 <strong className="text-foreground">Gemini 3.8 Flash (-Lite) TTS</strong>，后端每批约 1,500–2,000 字合并请求，拥堵或超限时自动退避重试。
+                当前使用 <strong className="text-foreground">Gemini 3.8 Flash (-Lite) TTS</strong>，后端每批约 1,500 到 2,000 字合并请求，拥堵或超限时自动退避重试。
               </p>
             )}
 
@@ -397,7 +397,7 @@ export function EngineSettingsView({
                     {copiedCmd === key ? <><Check className="h-3 w-3 text-emerald-600" />已复制</> : <><Copy className="h-3 w-3" />复制</>}
                   </Button>
                 </div>
-                <pre className="text-[11px] leading-relaxed font-mono text-muted-foreground overflow-x-auto whitespace-pre-wrap break-words">{cmd}</pre>
+                <pre className="text-xs leading-relaxed font-mono text-muted-foreground overflow-x-auto whitespace-pre-wrap break-words">{cmd}</pre>
               </div>
             ))}
           </div>

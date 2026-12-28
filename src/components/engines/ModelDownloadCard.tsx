@@ -207,7 +207,7 @@ export function ModelDownloadCard({
 
             <Progress value={Math.max(0, Math.min(100, downloadState.percent))} />
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className={isStalledOrFailed ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>
                 {downloadState.status === 'stalled'
                   ? downloadState.stallReason || '连续 30 秒无字节增长已自动中断，可断点续传或清空重下。'
@@ -257,21 +257,21 @@ export function ModelDownloadCard({
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-medium text-foreground">{m.label}</span>
-                      <span className="rounded-md border border-border px-1.5 py-0.5 text-[10px] font-mono uppercase text-muted-foreground">
+                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-mono uppercase text-muted-foreground">
                         {m.role}
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                      <span className="text-xs tabular-nums text-muted-foreground">
                         {m.sizeLabel}
                       </span>
                       {m.cached && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-600/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-600/30 bg-emerald-500/10 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                           <CheckCircle2 className="h-3 w-3" />
                           已缓存{m.cachedBytes > 0 ? ` (${formatFileSize(m.cachedBytes)})` : ''}
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">{m.note}</p>
-                    <p className="text-[10px] font-mono text-muted-foreground/80 truncate">{m.id}</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed">{m.note}</p>
+                    <p className="text-xs font-mono text-muted-foreground/80 truncate">{m.id}</p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">

@@ -57,7 +57,7 @@ export function SettingsView({
       <Tabs
         value={activeTab}
         onValueChange={(v) => onChangeTab(v as SettingsTab)}
-        className="space-y-5"
+        className="space-y-5 max-w-5xl"
       >
         <TabsList className="h-9 w-full sm:w-fit">
           <TabsTrigger value="general" className="px-2.5 sm:px-4 text-xs sm:text-sm">
@@ -74,7 +74,7 @@ export function SettingsView({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="general" className="m-0 space-y-5 max-w-3xl">
+        <TabsContent value="general" className="m-0 space-y-5">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">界面外观</CardTitle>

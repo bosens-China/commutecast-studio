@@ -183,7 +183,7 @@ export function InAppRewritePanel({
           </Button>
         </ActionTooltip>
         {rewriteDisabledReason && (
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="truncate">未配置 Gemini Key，可改用外部 AI</span>
             <button
               type="button"

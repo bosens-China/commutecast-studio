@@ -96,8 +96,8 @@ export function StudioQuickPrefs({
           id="studio-custom-note"
           value={customPromptNote}
           onChange={(e) => onChangeCustomNote(e.target.value)}
-          placeholder="可选：多讲架构对比、语气轻松点…"
-          className="h-8 text-xs bg-background min-w-0"
+          placeholder="可选：语气轻松、多讲对比"
+          className="h-9 sm:h-8 text-xs bg-background min-w-0"
         />
       </div>
     </div>

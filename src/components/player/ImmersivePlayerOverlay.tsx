@@ -183,7 +183,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
                   {seg.speaker}
                 </span>
                 {timing && (
-                  <span className={`text-[11px] tabular-nums transition-opacity duration-200 text-foreground ${isActive ? 'opacity-55' : 'opacity-0 group-hover/line:opacity-45'}`}>
+                  <span className={`text-xs tabular-nums transition-opacity duration-200 text-foreground ${isActive ? 'opacity-55' : 'opacity-0 group-hover/line:opacity-45'}`}>
                     {formatTimestamp(timing.startSec)}
                   </span>
                 )}
@@ -267,7 +267,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
       <div className="hidden lg:grid lg:grid-cols-12 flex-1 min-h-0 relative z-10 overflow-hidden">
         <section className="lg:col-span-7 flex flex-col min-h-0 pl-12 xl:pl-20 pr-8 pt-6 pb-4">
           <div className="shrink-0 pb-3">
-            <h1 className="text-2xl xl:text-3xl font-semibold tracking-tight leading-snug text-foreground break-words">{playingEpisode.title}</h1>
+            <h2 className="text-2xl xl:text-3xl font-semibold tracking-tight leading-snug text-foreground break-words">{playingEpisode.title}</h2>
             <p className="text-sm text-foreground/60 mt-1 leading-relaxed break-words">
               <span>{playingEpisode.sourceAuthor || '未知来源'}</span>
               {hasOriginalTitle && <><span className="mx-2 opacity-50" aria-hidden="true">·</span><span>{playingEpisode.originalTitle}</span></>}
@@ -293,7 +293,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
           onCoverError={() => setFailedCoverId(playingEpisode.id)} sizeClassName="w-40 h-40 mx-auto" compact
         />
         <div className="shrink-0 text-center mt-3 mb-2 px-1">
-          <h1 className="text-lg font-semibold tracking-tight leading-snug text-foreground line-clamp-2 break-words">{playingEpisode.title}</h1>
+          <h2 className="text-lg font-semibold tracking-tight leading-snug text-foreground line-clamp-2 break-words">{playingEpisode.title}</h2>
           <p className="text-xs text-foreground/60 truncate mt-1">
             {playingEpisode.sourceAuthor || '未知来源'}{hasOriginalTitle ? ` · ${playingEpisode.originalTitle}` : ''}
           </p>
@@ -326,7 +326,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
             <div className="flex items-center justify-center gap-2.5">
               <Button type="button" variant="ghost" size="sm" onClick={cycleSpeed} aria-label={`当前倍速 ${speedLabel}`} className={`tabular-nums ${GHOST_TEXT_CLS}`}>{speedLabel}</Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => seekBy(-15)} aria-label="后退 15 秒" className={GHOST_TEXT_CLS}><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />-15s</Button>
-              <Button type="button" onClick={togglePlay} aria-label={isPlaying ? '暂停播放' : '开始播放'} className="h-10 w-10 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-md p-0">
+              <Button type="button" size="icon" onClick={togglePlay} aria-label={isPlaying ? '暂停播放' : '开始播放'} className="h-10 w-10 max-sm:size-10 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-md p-0">
                 {isPlaying ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4 translate-x-[0.5px]" aria-hidden="true" />}
               </Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => seekBy(15)} aria-label="前进 15 秒" className={GHOST_TEXT_CLS}>+15s<RotateCw className="h-3.5 w-3.5" aria-hidden="true" /></Button>
@@ -364,7 +364,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
         <div className="flex lg:hidden flex-col gap-2 px-4 pt-2.5 pb-4">
           <div className="space-y-1">
             <Slider min={0} max={safeDuration} step={0.1} value={[clampedTime]} aria-label="沉浸播放进度条" onValueChange={handleSeekSlider} className={`w-full [&_[data-slot=slider-track]]:h-1 [&_[data-slot=slider-thumb]]:size-3 ${SLIDER_CLS}`} />
-            <div className="flex items-center justify-between text-[11px] tabular-nums text-foreground/55">
+            <div className="flex items-center justify-between text-xs tabular-nums text-foreground/55">
               <span>{formatTimestamp(currentTime)}</span>
               <span>{formatTimestamp(duration)}</span>
             </div>
@@ -372,7 +372,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
           <div className="flex items-center justify-between gap-1">
             <Button type="button" variant="ghost" size="sm" onClick={cycleSpeed} aria-label={`当前倍速 ${speedLabel}`} className={`tabular-nums ${GHOST_TEXT_CLS}`}>{speedLabel}</Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => seekBy(-15)} aria-label="后退 15 秒" className={GHOST_TEXT_CLS}><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />-15s</Button>
-            <Button type="button" onClick={togglePlay} aria-label={isPlaying ? '暂停播放' : '开始播放'} className="h-11 w-11 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-md p-0 shrink-0">
+            <Button type="button" size="icon" onClick={togglePlay} aria-label={isPlaying ? '暂停播放' : '开始播放'} className="h-11 w-11 max-sm:size-11 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-md p-0 shrink-0">
               {isPlaying ? <Pause className="h-4.5 w-4.5" aria-hidden="true" /> : <Play className="h-4.5 w-4.5 translate-x-[0.5px]" aria-hidden="true" />}
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => seekBy(15)} aria-label="前进 15 秒" className={GHOST_TEXT_CLS}>+15s<RotateCw className="h-3.5 w-3.5" aria-hidden="true" /></Button>

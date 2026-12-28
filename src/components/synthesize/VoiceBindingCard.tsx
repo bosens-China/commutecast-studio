@@ -84,7 +84,7 @@ export function VoiceBindingCard({
                 <div className="text-sm font-medium">
                   {cfg.speaker === DEFAULT_VOICE_SPEAKER ? cfg.speaker : `〔${cfg.speaker}〕`}
                 </div>
-                <div className="text-xs text-muted-foreground font-mono tabular-nums">
+                <div className="text-xs text-muted-foreground tabular-nums">
                   {validSegments.filter((s) => s.speaker === cfg.speaker).length} 段发言
                 </div>
               </div>

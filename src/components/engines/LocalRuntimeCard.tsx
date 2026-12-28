@@ -115,7 +115,7 @@ export function LocalRuntimeCard() {
         <button
           type="button"
           onClick={() => setMirror((m) => (m === 'hf-mirror' ? 'official' : 'hf-mirror'))}
-          className="text-[11px] rounded-md border border-border px-2 py-1 text-muted-foreground hover:text-foreground"
+          className="text-xs rounded-md border border-border px-2.5 py-1 text-muted-foreground hover:text-foreground transition-colors"
         >
           下载源：{mirror === 'hf-mirror' ? '国内 hf-mirror' : 'HF 官方'}
         </button>
@@ -160,7 +160,7 @@ export function LocalRuntimeCard() {
                     <span>{svc.role === 'tts' ? '本地 TTS 服务' : '本地 ASR 服务'}</span>
                     <span className="font-mono text-muted-foreground">:{svc.port}</span>
                   </div>
-                  <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                  <div className="text-xs text-muted-foreground flex items-center gap-1.5">
                     <span
                       className={`h-2 w-2 rounded-full ${
                         svc.status === 'running'
@@ -232,7 +232,7 @@ export function LocalRuntimeCard() {
           </button>
 
           {showLogs && (
-            <div className="rounded-md bg-zinc-950 text-zinc-200 font-mono text-[11px] leading-relaxed p-3 max-h-44 overflow-y-auto space-y-0.5">
+            <div className="rounded-md bg-zinc-950 text-zinc-200 font-mono text-xs leading-relaxed p-3 max-h-44 overflow-y-auto space-y-0.5">
               {logs.length === 0 ? (
                 <div className="text-zinc-500">暂无日志输出。</div>
               ) : (

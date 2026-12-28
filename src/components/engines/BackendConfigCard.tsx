@@ -113,7 +113,7 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
           />
         </div>
 
-        <div className="rounded-lg border border-border bg-muted/30 p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-lg bg-muted/45 p-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <KeyRound className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
             <span className="text-muted-foreground">

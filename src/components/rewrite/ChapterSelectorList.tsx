@@ -53,7 +53,7 @@ export function ChapterSelectorList({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-0.5 min-w-0">
-                    <div className="text-xs font-mono tabular-nums text-muted-foreground">
+                    <div className="text-xs tabular-nums text-muted-foreground">
                       章节 {String(ch.index).padStart(2, '0')}
                       {ch.timeRange ? `｜${ch.timeRange}` : ''}
                     </div>
@@ -62,7 +62,7 @@ export function ChapterSelectorList({
                     </div>
                   </div>
                   {ch.format && (
-                    <span className="shrink-0 rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                    <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-xs text-muted-foreground">
                       {ch.format}
                     </span>
                   )}
@@ -75,7 +75,7 @@ export function ChapterSelectorList({
                 )}
               </button>
 
-              <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
+              <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-muted-foreground">
                 <span className="truncate">
                   {ch.segments.length} 段 · {charCount.toLocaleString()} 字 ·{' '}
                   {speakers.join(' / ') || '无角色'}

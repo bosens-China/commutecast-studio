@@ -37,16 +37,16 @@ export function ScriptEditorCard({
   };
 
   return (
-    <Card className="lg:col-span-7">
+    <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
         <div className="space-y-1">
           <CardTitle className="text-sm">当前章节脚本编辑器</CardTitle>
           <CardDescription className="text-xs flex flex-wrap items-center gap-1.5">
-            <span className="font-mono tabular-nums">{segments.length} 段</span>
+            <span className="tabular-nums">{segments.length} 段</span>
             <span>·</span>
-            <span className="font-mono tabular-nums">{totalScriptChars.toLocaleString()} 字</span>
+            <span className="tabular-nums">{totalScriptChars.toLocaleString()} 字</span>
             <span>·</span>
-            <span className="font-mono tabular-nums">
+            <span className="tabular-nums">
               约 {estimateReadingMinutes(totalScriptChars)} 分钟
             </span>
             {uniqueSpeakers.length > 0 && (
@@ -120,7 +120,7 @@ export function ScriptEditorCard({
               <div key={seg.id} className="py-3.5 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-1 min-w-0">
-                    <span className="text-xs font-mono tabular-nums text-muted-foreground w-5 shrink-0">
+                    <span className="text-xs tabular-nums text-muted-foreground w-5 shrink-0">
                       {String(index + 1).padStart(2, '0')}
                     </span>
                     <span className="inline-flex items-center rounded-md border border-input bg-background px-1.5 h-8 text-xs font-medium shrink-0">

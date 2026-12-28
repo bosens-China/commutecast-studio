@@ -287,7 +287,7 @@ export function ExtractStage(props: ExtractStageProps) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">01. 素材输入与提取</h1>
+          <h2 className="text-lg font-semibold tracking-tight">素材输入与提取</h2>
           <p className="text-sm text-muted-foreground">
             支持 10 小时级 YouTube 完整字幕抓取、无上限流式音视频转写，或直接粘贴文本。
           </p>
@@ -300,17 +300,29 @@ export function ExtractStage(props: ExtractStageProps) {
 
       <Card>
         <Tabs value={inputTab} onValueChange={(v) => setInputTab(v as InputTab)}>
-          <CardHeader className="border-b pb-4 flex flex-row flex-wrap items-center justify-between gap-3">
-            <TabsList className="h-9">
-              <TabsTrigger value="youtube" className="px-3"><Subtitles className="h-3.5 w-3.5" />YouTube 完整抓取</TabsTrigger>
-              <TabsTrigger value="media" className="px-3"><FileAudio className="h-3.5 w-3.5" />上传视频 / 音频</TabsTrigger>
-              <TabsTrigger value="text" className="px-3"><PenLine className="h-3.5 w-3.5" />直接输入文本</TabsTrigger>
+          <CardHeader className="border-b pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <TabsList className="grid h-9 w-full sm:w-auto sm:inline-flex grid-cols-3">
+              <TabsTrigger value="youtube" className="px-2 sm:px-3 text-xs sm:text-sm">
+                <Subtitles className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden truncate">YouTube</span>
+                <span className="hidden sm:inline">YouTube 完整抓取</span>
+              </TabsTrigger>
+              <TabsTrigger value="media" className="px-2 sm:px-3 text-xs sm:text-sm">
+                <FileAudio className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden truncate">音视频</span>
+                <span className="hidden sm:inline">上传视频 / 音频</span>
+              </TabsTrigger>
+              <TabsTrigger value="text" className="px-2 sm:px-3 text-xs sm:text-sm">
+                <PenLine className="h-3.5 w-3.5 shrink-0" />
+                <span className="sm:hidden truncate">文本</span>
+                <span className="hidden sm:inline">直接输入文本</span>
+              </TabsTrigger>
             </TabsList>
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground self-end sm:self-auto"
               onClick={() => setShowAdvanced((v) => !v)}
             >
               {showAdvanced ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -384,14 +396,14 @@ export function ExtractStage(props: ExtractStageProps) {
                       <span className="text-sm font-medium text-foreground">{videoMeta.title}</span>
                       <div className="text-xs text-muted-foreground flex items-center gap-2">
                         <span>{videoMeta.author}</span>
-                        {videoMeta.durationSec ? <span className="font-mono tabular-nums">· {formatTimestamp(videoMeta.durationSec)}</span> : null}
+                        {videoMeta.durationSec ? <span className="tabular-nums">· {formatTimestamp(videoMeta.durationSec)}</span> : null}
                       </div>
                     </div>
                     {showAdvanced && videoMeta.description !== undefined && (
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <Label htmlFor="video-description-context" className="text-xs">视频描述 / 简介（已自动附带给 AI 校正专有名词）</Label>
-                          <span className="text-xs font-mono tabular-nums text-muted-foreground">{videoMeta.description.length} 字</span>
+                          <span className="text-xs tabular-nums text-muted-foreground">{videoMeta.description.length} 字</span>
                         </div>
                         <Textarea id="video-description-context" value={videoMeta.description} onChange={(e) => props.onUpdateVideoDescription(e.target.value)} rows={3} className="text-xs leading-relaxed max-h-32 overflow-y-auto field-sizing-fixed" />
                       </div>

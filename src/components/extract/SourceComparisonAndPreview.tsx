@@ -56,10 +56,10 @@ export function SourceComparisonAndPreview({
                   <TableRow key={key} data-state={activeSource === key ? 'selected' : undefined}>
                     <TableCell className="pl-4 font-medium">{label}</TableCell>
                     <TableCell className="text-muted-foreground">{res.engineLabel}</TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">
+                    <TableCell className="text-right tabular-nums">
                       {(res.elapsedMs / 1000).toFixed(2)}s
                     </TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">
+                    <TableCell className="text-right tabular-nums">
                       {res.charCount.toLocaleString()} 字
                     </TableCell>
                     <TableCell className="text-right pr-4">
@@ -95,11 +95,11 @@ export function SourceComparisonAndPreview({
               <CardDescription className="text-xs flex flex-wrap items-center gap-1.5">
                 <span>{activeResult.sourceNote}</span>
                 <span>·</span>
-                <span className="font-mono tabular-nums">
+                <span className="tabular-nums">
                   {activeResult.charCount.toLocaleString()} 字
                 </span>
                 <span>·</span>
-                <span className="font-mono tabular-nums">
+                <span className="tabular-nums">
                   {activeResult.durationSec && activeResult.durationSec > 0
                     ? `时长 ${formatTimestamp(activeResult.durationSec)}`
                     : `约 ${estimateSpeechMinutes(activeResult.rawText)} 分钟`}
@@ -124,8 +124,8 @@ export function SourceComparisonAndPreview({
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="pt-4">
-            <div className="max-h-64 overflow-y-auto rounded-md bg-muted/40 p-3.5 text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap">
+          <CardContent className="p-0">
+            <div className="max-h-64 overflow-y-auto bg-muted/35 p-4 text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap">
               {showTimestamps && activeResult.timestampedText
                 ? activeResult.timestampedText
                 : activeResult.rawText.slice(0, 12000)}

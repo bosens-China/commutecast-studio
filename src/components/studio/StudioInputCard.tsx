@@ -215,7 +215,7 @@ export function StudioInputCard(props: StudioInputCardProps) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label htmlFor="studio-youtube-input">YouTube 视频链接（支持单条或多行批量）</Label>
                 {youtubeInput.trim() && (
-                  <Badge variant="secondary" className="font-mono tabular-nums">
+                  <Badge variant="secondary" className="tabular-nums">
                     识别 {parsedUrls.validItems.length} 条
                     {parsedUrls.duplicateCount > 0
                       ? ` · 跳过重复 ${parsedUrls.duplicateCount}`

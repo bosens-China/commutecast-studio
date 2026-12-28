@@ -73,6 +73,14 @@ function formatShortDate(ts: number): string {
   }).format(new Date(ts));
 }
 
+function compactEngineLabel(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower.includes('mimo')) return 'MiMo';
+  if (lower.includes('gemini')) return 'Gemini TTS';
+  if (lower.includes('mlx') || lower.includes('本地') || lower.includes('local')) return '本地 TTS';
+  return label.split(/[（(]/)[0]?.trim() || label;
+}
+
 export function EpisodeBranchCard({
   branches,
   playingEpisodeId,
@@ -99,7 +107,8 @@ export function EpisodeBranchCard({
   const isCurrentActive = playingEpisodeId === current.id;
   const isCurrentPlaying = isCurrentActive && isPlaying;
   const hasMultipleBranches = branches.length > 1;
-  const badgeText = current.branchLabel || current.engineLabel;
+  const rawBadgeText = current.branchLabel || current.engineLabel;
+  const badgeText = current.branchLabel || compactEngineLabel(current.engineLabel);
   const gradientClass = pickGradient(current.groupId || current.id);
 
   const handleStep = (delta: number) => {
@@ -144,7 +153,7 @@ export function EpisodeBranchCard({
 
             {/* Top-left branch switcher pill */}
             {hasMultipleBranches && (
-              <div className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 px-1 py-0.5 text-[11px] text-white">
+              <div className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 px-1 py-0.5 text-xs text-white">
                 <button
                   type="button"
                   onClick={() => handleStep(-1)}
@@ -170,8 +179,8 @@ export function EpisodeBranchCard({
             {/* Top-right voice / branch badge */}
             <Badge
               variant="secondary"
-              title={badgeText}
-              className="absolute top-2.5 right-2.5 z-10 max-w-[65%] border-white/15 bg-black/65 text-white backdrop-blur-sm text-[11px]"
+              title={rawBadgeText}
+              className="absolute top-2.5 right-2.5 z-10 max-w-[60%] border-white/15 bg-black/65 text-white backdrop-blur-sm text-xs"
             >
               <span className="truncate">{badgeText}</span>
             </Badge>
@@ -180,7 +189,7 @@ export function EpisodeBranchCard({
             {isCurrentActive && (
               <Badge
                 variant="default"
-                className="absolute bottom-2.5 left-2.5 z-10 bg-emerald-500/95 text-white border-transparent gap-1.5 text-[11px]"
+                className="absolute bottom-2.5 left-2.5 z-10 bg-emerald-500/95 text-white border-transparent gap-1.5 text-xs"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-white" />
                 {isCurrentPlaying ? '播放中' : '已暂停'}
@@ -188,7 +197,7 @@ export function EpisodeBranchCard({
             )}
 
             {/* Bottom-right duration label */}
-            <span className="absolute bottom-2.5 right-2.5 z-10 rounded bg-black/65 backdrop-blur-sm px-1.5 py-0.5 tabular-nums text-[11px] text-white">
+            <span className="absolute bottom-2.5 right-2.5 z-10 rounded bg-black/65 backdrop-blur-sm px-1.5 py-0.5 tabular-nums text-xs text-white">
               {formatTimestamp(current.durationSec)}
             </span>
           </div>

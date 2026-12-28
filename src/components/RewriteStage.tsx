@@ -239,7 +239,7 @@ export function RewriteStage(props: RewriteStageProps) {
       <Card className="py-10 text-center">
         <CardContent className="space-y-4">
           <div className="space-y-1">
-            <h1 className="text-base font-semibold">需要先准备原始素材</h1>
+            <h2 className="text-base font-semibold">需要先准备原始素材</h2>
             <p className="text-sm text-muted-foreground max-w-md mx-auto">
               请先在第 1 步提取字幕、转写音视频或输入文本。
             </p>
@@ -255,7 +255,7 @@ export function RewriteStage(props: RewriteStageProps) {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">02. AI 播客脚本改写</h1>
+        <h2 className="text-lg font-semibold tracking-tight">AI 播客脚本改写</h2>
         <p className="text-sm text-muted-foreground">
           支持站内 Gemini 改写与外部 AI 多章节稿件导入，点击任意章节即可送入语音合成。
         </p>
@@ -329,7 +329,7 @@ export function RewriteStage(props: RewriteStageProps) {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {CHAPTER_TARGET_OPTIONS[chapterTargetMinutes].rangeLabel}
                   {chapterTargetMinutes === 30 ? '；外部 AI 会分上半与下半两轮续写并自动合并。' : ''}
                 </p>

@@ -1,13 +1,9 @@
 import {
   AudioWaveform,
   FileText,
-  PanelRightClose,
-  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ActionTooltip } from '../ui/action-tooltip';
 import type {
   ChapterTargetMinutes,
   EngineSettings,
@@ -51,7 +47,6 @@ interface StudioFineTuneSectionProps {
   localCapabilities: LocalTtsCapabilities | null;
   hasGeminiPaidKey: boolean;
   latestEpisode: PodcastEpisode | null;
-  onToggleFineTune: (open: boolean) => void;
   onSelectStep: (step: WorkflowStep) => void;
   onUpdateSession: (patch: Partial<WorkflowSession>) => void;
   onChangeChapterTargetMinutes: (minutes: ChapterTargetMinutes) => void;
@@ -103,32 +98,25 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
 
   if (!fineTuneOpen) {
     return (
-      <section className="rounded-xl border border-border bg-muted/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <section className="rounded-xl bg-muted/45 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground tabular-nums">
-          当前有未收起的精调草稿（
+          已有未收起的精调草稿（
           {session.segments.length > 0
             ? `${session.segments.length} 段台词`
             : `${activeTranscript.length.toLocaleString()} 字原文`}
-          ）
+          ），可点击「继续分步精调」恢复。
         </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => props.onToggleFineTune(true)}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-          展开分步精调
-        </Button>
       </section>
     );
   }
 
   return (
     <section className="space-y-5 min-w-0">
-      <div className="rounded-xl border border-border bg-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-xl bg-muted/45 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
-          <h2 className="text-sm font-semibold tracking-tight whitespace-nowrap">分步精调</h2>
+          <h2 className="text-sm font-semibold tracking-tight whitespace-nowrap hidden sm:block">
+            分步精调
+          </h2>
           <Tabs
             value={String(workflowStep)}
             onValueChange={(v) => {
@@ -137,9 +125,9 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
                 props.onSelectStep(next);
               }
             }}
-            className="min-w-0"
+            className="w-full sm:w-auto min-w-0"
           >
-            <TabsList className="h-8 max-w-full">
+            <TabsList className="grid grid-cols-3 h-9 w-full sm:w-auto sm:inline-flex">
               {STEP_ITEMS.map(({ step, label, icon: Icon }) => (
                 <TabsTrigger
                   key={step}
@@ -153,19 +141,6 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
             </TabsList>
           </Tabs>
         </div>
-
-        <ActionTooltip tip="收起分步精调">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="收起分步精调"
-            onClick={() => props.onToggleFineTune(false)}
-            className="shrink-0 text-muted-foreground hover:text-foreground"
-          >
-            <PanelRightClose className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </ActionTooltip>
       </div>
 
       {fineTuneOpen && workflowStep === 1 && (

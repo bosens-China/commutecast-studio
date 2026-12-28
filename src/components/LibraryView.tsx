@@ -171,7 +171,8 @@ export function LibraryView({
           </div>
           <p className="text-sm text-muted-foreground">
             成品 MP3 已持久化至 <code className="text-foreground text-xs">{outputDir}</code>
-            ，支持右键卡片快速重命名、打开文件夹或删除。
+            <span className="hidden lg:inline">，支持右键卡片快速重命名、打开文件夹或删除。</span>
+            <span className="lg:hidden">，点卡片右下角菜单可重命名或删除。</span>
           </p>
         </div>
 
@@ -185,7 +186,7 @@ export function LibraryView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="搜索播客库"
-            placeholder="搜索标题、英文原题、作者、角色或版本..."
+            placeholder="搜索标题、作者、角色或版本"
             className="pl-8"
           />
         </div>

@@ -95,14 +95,14 @@ export function OnboardingBanner({
                 }`}
               >
                 <div className="text-xs font-medium text-foreground">{meta.title}</div>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">{meta.tagline}</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">{meta.tagline}</p>
               </button>
             );
           })}
         </div>
 
         <div className="rounded-md border border-border bg-background p-3 space-y-2">
-          <div className="text-[11px] font-medium text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             当前路线（{WORKFLOW_PROFILE_META[activeProfile].title}）环境检查：
           </div>
           {checking ? (
@@ -124,7 +124,7 @@ export function OnboardingBanner({
                       {item.label}
                     </span>
                   </span>
-                  {!item.ok && <span className="text-[11px] text-muted-foreground">{item.hint}</span>}
+                  {!item.ok && <span className="text-xs text-muted-foreground">{item.hint}</span>}
                 </div>
               ))}
             </div>

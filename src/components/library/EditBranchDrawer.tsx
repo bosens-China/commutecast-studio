@@ -260,9 +260,9 @@ export function EditBranchDrawer({
                 <span className="text-xs font-medium">合成引擎与角色音色</span>
                 <Tabs value={ttsEngine} onValueChange={(v) => setTtsEngine(v as TtsEngine)}>
                   <TabsList className="h-7">
-                    <TabsTrigger value="mimo" className="text-[11px] px-2">MiMo</TabsTrigger>
-                    <TabsTrigger value="local" className="text-[11px] px-2">本地 TTS</TabsTrigger>
-                    <TabsTrigger value="gemini" className="text-[11px] px-2">Gemini</TabsTrigger>
+                    <TabsTrigger value="mimo" className="text-xs px-2">MiMo</TabsTrigger>
+                    <TabsTrigger value="local" className="text-xs px-2">本地 TTS</TabsTrigger>
+                    <TabsTrigger value="gemini" className="text-xs px-2">Gemini</TabsTrigger>
                   </TabsList>
                 </Tabs>
               </div>
@@ -317,7 +317,7 @@ export function EditBranchDrawer({
                 {segments.map((seg, idx) => (
                   <div key={seg.id || idx} className="rounded-lg border border-border bg-background p-2.5 space-y-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-mono text-muted-foreground w-5 shrink-0">{idx + 1}.</span>
+                      <span className="text-xs tabular-nums text-muted-foreground w-5 shrink-0">{idx + 1}.</span>
                       <Input value={seg.speaker} onChange={(e) => updateSegment(idx, { speaker: e.target.value })} placeholder="角色名" aria-label={`第 ${idx + 1} 段角色`} className="h-7 text-xs w-28 shrink-0" />
                       <Input value={seg.style} onChange={(e) => updateSegment(idx, { style: e.target.value })} placeholder="本句语气（可选）" aria-label={`第 ${idx + 1} 段语气`} className="h-7 text-xs flex-1" />
                       <Button type="button" variant="ghost" size="icon-xs" onClick={() => setSegments((p) => p.filter((_, i) => i !== idx))} aria-label={`删除第 ${idx + 1} 段`} className="text-muted-foreground hover:text-destructive shrink-0">

@@ -70,11 +70,11 @@ export function LiveProgressPanel({
             )}
             <CardTitle className="text-sm">实时处理进度 · {stageText}</CardTitle>
           </div>
-          <span className="text-xs font-mono tabular-nums text-muted-foreground">{pct}%</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{pct}%</span>
         </div>
         <CardDescription className="text-xs">
           {showDownloadStats ? (
-            <span className="font-mono tabular-nums">
+            <span className="tabular-nums">
               {formatFileSize(downloadProgress.downloadedBytes)}
               {downloadProgress.totalBytes && downloadProgress.totalBytes > 0
                 ? ` / ${formatFileSize(downloadProgress.totalBytes)}`
@@ -106,7 +106,7 @@ export function LiveProgressPanel({
             <div className="max-h-48 overflow-y-auto rounded-md bg-muted/40 p-3 space-y-2.5 text-xs leading-relaxed">
               {chunks.map((chunk) => (
                 <div key={chunk.chunkIndex} className="space-y-1">
-                  <div className="font-mono tabular-nums text-[11px] text-muted-foreground">
+                  <div className="tabular-nums text-xs text-muted-foreground">
                     分片 {String(chunk.chunkIndex + 1).padStart(2, '0')} / {chunk.totalChunks} ·{' '}
                     {formatTimestamp(chunk.startSec)} - {formatTimestamp(chunk.endSec)}（
                     {chunk.charCount.toLocaleString()} 字）

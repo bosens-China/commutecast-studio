@@ -199,7 +199,7 @@ export function CommutePlayer({
               <span aria-hidden="true">·</span>
               <span>角色：{episode.speakers.join('、')}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{formatFileSize(episode.byteSize)}</span>
+              <span className="tabular-nums">{formatFileSize(episode.byteSize)}</span>
               {revealNote && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -266,7 +266,7 @@ export function CommutePlayer({
             }}
             className="w-full [&_[data-slot=slider-track]]:h-1.5 [&_[data-slot=slider-thumb]]:size-3.5"
           />
-          <div className="flex items-center justify-between text-xs font-mono tabular-nums text-muted-foreground">
+          <div className="flex items-center justify-between text-xs tabular-nums text-muted-foreground">
             <span>{formatTimestamp(currentTime)}</span>
             <span>{formatTimestamp(duration)}</span>
           </div>
@@ -278,7 +278,7 @@ export function CommutePlayer({
             variant="outline"
             onClick={cycleSpeed}
             aria-label={`当前倍速 ${playbackRate}x，点击切换`}
-            className="h-8 px-2.5 font-mono tabular-nums text-xs"
+            className="h-8 px-2.5 tabular-nums text-xs"
           >
             {playbackRate.toFixed(playbackRate % 1 === 0 ? 1 : 2)}x
           </Button>
@@ -356,7 +356,7 @@ export function CommutePlayer({
                 }}
               />
             </div>
-            <span className="text-xs font-mono tabular-nums text-muted-foreground w-9 text-right shrink-0">
+            <span className="text-xs tabular-nums text-muted-foreground w-9 text-right shrink-0">
               {muted || volume === 0 ? '静音' : `${Math.round(volume * 100)}%`}
             </span>
           </div>

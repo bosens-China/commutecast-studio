@@ -328,7 +328,7 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
                 : '启动前环境体检（Pre-flight Doctor）'}
             </span>
           </CardTitle>
-          <CardDescription className="text-xs truncate">
+          <CardDescription className="text-xs leading-relaxed break-words">
             {report
               ? `系统：${formatPlatformName(report.platform)} · 剩余空间：${formatFileSize(report.diskFreeBytes)} · 输出目录：${report.outputDir}`
               : '自动检测 ffmpeg、yt-dlp、mlx-audio、本地 ASR/TTS 与磁盘空间'}
@@ -412,8 +412,8 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-medium text-foreground">{item.label}</span>
                       <StatusBadge status={item.status} />
-                      {showVersion && <span className="text-[11px] font-mono tabular-nums text-muted-foreground">v{item.version}</span>}
-                      <span className="text-[11px] text-muted-foreground">· {item.requiredFor}</span>
+                      {showVersion && <span className="text-xs tabular-nums text-muted-foreground">v{item.version}</span>}
+                      <span className="text-xs text-muted-foreground">· {item.requiredFor}</span>
                     </div>
                     <p className="text-xs text-muted-foreground break-words leading-relaxed">{item.detail}</p>
                   </div>
