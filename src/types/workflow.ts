@@ -1,6 +1,6 @@
 import type { SpeakerVoiceConfig } from './media';
 
-export type AppView = 'studio' | 'library' | 'voices' | 'settings';
+export type AppView = 'studio' | 'radar' | 'library' | 'voices' | 'settings';
 export type SettingsTab = 'general' | 'keys' | 'engines';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type WorkflowStep = 1 | 2 | 3;

@@ -40,11 +40,13 @@ export function TopBar({
   const mobileTitle =
     activeView === 'studio'
       ? '制作台'
-      : activeView === 'library'
-        ? '播客库'
-        : activeView === 'voices'
-          ? '音色库'
-          : '设置';
+      : activeView === 'radar'
+        ? '精选雷达'
+        : activeView === 'library'
+          ? '播客库'
+          : activeView === 'voices'
+            ? '音色库'
+            : '设置';
 
   const breadcrumbText =
     activeView === 'settings'
@@ -68,7 +70,7 @@ export function TopBar({
       <div className="flex items-center gap-2.5 min-w-0">
         {/* H5 Compact Brand Mark + Page Title */}
         <div className="flex lg:hidden items-center gap-2 min-w-0">
-          <Link to="/studio" className="shrink-0" aria-label="返回制作台">
+          <Link to="/radar" className="shrink-0" aria-label="返回精选雷达">
             <BrandWaveformIcon className="h-6 w-6 rounded-md" />
           </Link>
           <span className="text-sm font-semibold tracking-tight text-foreground whitespace-nowrap truncate">
@@ -121,17 +123,19 @@ export function TopBar({
           </button>
         )}
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onResetSession}
-          className="h-8 px-2.5 sm:px-3"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">新建播客</span>
-          <span className="sm:hidden">新建</span>
-        </Button>
+        {activeView !== 'studio' && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onResetSession}
+            className="h-8 px-2.5 sm:px-3"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">新建播客</span>
+            <span className="sm:hidden">新建</span>
+          </Button>
+        )}
       </div>
     </header>
   );

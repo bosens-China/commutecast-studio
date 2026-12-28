@@ -21,6 +21,7 @@ import { Progress } from '@/components/ui/progress';
 import { cn } from 'cn';
 import type { BatchTask, PodcastEpisode } from '../../types';
 import { sortTasksForDisplay, summarizeQueueCounts } from '../../utils/batchQueue';
+import { formatTimestamp } from '../../utils/podcastPipeline';
 import { ActionTooltip } from '../ui/action-tooltip';
 
 export interface BackgroundTasksPanelProps {
@@ -111,19 +112,21 @@ export function BackgroundTasksPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button type="button" variant="outline" size="sm" onClick={onToggleQueueEnabled}>
-            {queueEnabled ? (
-              <>
-                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                暂停
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                继续
-              </>
-            )}
-          </Button>
+          {(counts.running > 0 || counts.queued > 0) && (
+            <Button type="button" variant="outline" size="sm" onClick={onToggleQueueEnabled}>
+              {queueEnabled ? (
+                <>
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  暂停
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  继续
+                </>
+              )}
+            </Button>
+          )}
           {counts.failed > 0 && (
             <Button type="button" variant="outline" size="sm" onClick={onRestartAllFailed}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -145,18 +148,16 @@ export function BackgroundTasksPanel({
             </ActionTooltip>
           )}
           {counts.completed > 0 && (
-            <ActionTooltip tip="清空已完成">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="清空已完成"
-                onClick={onClearCompletedHistory}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            </ActionTooltip>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onClearCompletedHistory}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+              清空已完成
+            </Button>
           )}
         </div>
       </CardHeader>
@@ -182,9 +183,9 @@ export function BackgroundTasksPanel({
                       {task.branchLabel && (
                         <Badge
                           variant="outline"
-                          className="border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-300"
+                          className="min-w-0 shrink max-w-full border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-300"
                         >
-                          {task.branchLabel}
+                          <span className="truncate">{task.branchLabel}</span>
                         </Badge>
                       )}
                       <span className="text-sm font-medium text-foreground truncate max-w-full">
@@ -217,7 +218,9 @@ export function BackgroundTasksPanel({
                       >
                         {task.status === 'failed'
                           ? task.errorMessage || task.stageMessage || '任务失败'
-                          : task.stageMessage || STAGE_LABELS[task.stage]}
+                          : task.status === 'completed' && ep
+                            ? `已生成并入库 · ${formatTimestamp(ep.durationSec)}`
+                            : task.stageMessage || STAGE_LABELS[task.stage]}
                       </span>
                     </div>
                   </div>

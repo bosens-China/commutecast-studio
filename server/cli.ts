@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { processAudioExtract } from './audio.ts';
+import { runRadarCliCommand } from './cliRadar.ts';
 import { getJobDir, loadConfig } from './config.ts';
 import { runDoctor } from './doctor.ts';
 import { getEpisodesListing } from './episodes.ts';
@@ -31,7 +32,7 @@ const COOKIES_BROWSERS = new Set<CookiesBrowser>([
   'arc',
 ]);
 
-const BOOLEAN_FLAGS = new Set(['help', 'prod', 'split-only']);
+const BOOLEAN_FLAGS = new Set(['help', 'prod', 'split-only', 'no-translate']);
 
 export function parseCliArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
@@ -79,6 +80,7 @@ Usage:
   commutecast voices [--format json]
   commutecast episodes [--format json]
   commutecast usage [--range today|month|all] [--format json]
+  commutecast radar [list|refresh|translate|add|remove] [--format json]
 
 Examples:
   commutecast serve --port 3000
@@ -340,30 +342,12 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (command === 'doctor') {
-    await runDoctorCommand(jsonMode);
-    return;
-  }
-
-  if (command === 'voices') {
-    await runVoicesCommand(jsonMode);
-    return;
-  }
-
-  if (command === 'episodes') {
-    await runEpisodesCommand(jsonMode);
-    return;
-  }
-
-  if (command === 'usage') {
-    await runUsageCommand(flags, jsonMode);
-    return;
-  }
-
-  if (command === 'extract') {
-    await runExtractCommand(positionals[0] || '', flags, jsonMode);
-    return;
-  }
+  if (command === 'doctor') { await runDoctorCommand(jsonMode); return; }
+  if (command === 'voices') { await runVoicesCommand(jsonMode); return; }
+  if (command === 'episodes') { await runEpisodesCommand(jsonMode); return; }
+  if (command === 'usage') { await runUsageCommand(flags, jsonMode); return; }
+  if (command === 'radar') { await runRadarCliCommand(positionals, flags, jsonMode); return; }
+  if (command === 'extract') { await runExtractCommand(positionals[0] || '', flags, jsonMode); return; }
 
   if (command === 'serve') {
     const cfg = await loadConfig();

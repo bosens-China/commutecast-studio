@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Headphones, Settings, Sparkles, Users } from 'lucide-react';
+import { Headphones, Radar, Settings, Sparkles, Users } from 'lucide-react';
 import { cn } from 'cn';
 import type { AppView, EngineSettings } from '../types';
 
@@ -51,7 +51,7 @@ export function BrandWaveformIcon({ className }: { className?: string }) {
   );
 }
 
-type NavRoutePath = '/studio' | '/library' | '/voices' | '/settings';
+type NavRoutePath = '/studio' | '/radar' | '/library' | '/voices' | '/settings';
 
 export function Sidebar({
   activeView,
@@ -78,6 +78,12 @@ export function Sidebar({
     badge?: string;
     highlightBadge?: boolean;
   }> = [
+    {
+      view: 'radar',
+      to: '/radar',
+      label: '精选雷达',
+      icon: Radar,
+    },
     {
       view: 'studio',
       to: '/studio',
@@ -108,15 +114,21 @@ export function Sidebar({
   ];
 
   const isSettingsActive = activeView === 'settings';
-  const settingsModeLabel =
-    engineSettings.asrMode === 'local' || engineSettings.ttsMode === 'local' ? '本地' : '云端';
+  const ttsShort =
+    engineSettings.ttsEngine === 'mimo'
+      ? 'MiMo'
+      : engineSettings.ttsEngine === 'local'
+        ? '本地'
+        : 'Gemini';
+  const asrShort = engineSettings.asrMode === 'local' ? '本地' : '云端';
+  const engineSummary = ttsShort === asrShort ? ttsShort : `${ttsShort} · ${asrShort}`;
 
   return (
     <aside className="hidden lg:block w-60 shrink-0 h-screen sticky top-0 border-r border-sidebar-border">
       <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
         {/* Brand */}
         <Link
-          to="/studio"
+          to="/radar"
           className="flex h-14 items-center gap-2.5 px-4 border-b border-sidebar-border hover:bg-sidebar-accent/40 transition-colors"
         >
           <BrandWaveformIcon />
@@ -161,8 +173,8 @@ export function Sidebar({
           })}
         </nav>
 
-        {/* Footer: Settings + Environment Readiness */}
-        <div className="p-3 border-t border-sidebar-border space-y-2">
+        {/* Footer: Unified Settings + Environment Status */}
+        <div className="p-3 border-t border-sidebar-border space-y-1.5">
           <Link
             to="/settings"
             className={cn(
@@ -177,7 +189,7 @@ export function Sidebar({
               <span className="truncate">设置</span>
             </span>
             <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0">
-              {settingsModeLabel}
+              {engineSummary}
             </span>
           </Link>
 
@@ -185,30 +197,37 @@ export function Sidebar({
             type="button"
             onClick={onOpenQuickSetup}
             className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 h-8 rounded-md border text-xs transition-colors',
+              'w-full flex items-center justify-between gap-2 px-2.5 h-8 rounded-md text-xs transition-colors',
               readinessLoading
-                ? 'border-border bg-muted/40 text-muted-foreground'
+                ? 'bg-muted/40 text-muted-foreground'
                 : readinessMissingCount === 0
-                  ? 'border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15'
-                  : 'border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15'
+                  ? 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
+                  : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/15'
             )}
           >
-            <span className="font-medium whitespace-nowrap truncate">
-              {readinessLoading
-                ? '检测环境中…'
-                : readinessMissingCount === 0
-                  ? `环境就绪 · ${
-                      engineSettings.ttsEngine === 'mimo'
-                        ? 'MiMo'
-                        : engineSettings.ttsEngine === 'local'
-                          ? '本地'
-                          : 'Gemini'
-                    } / ${engineSettings.asrMode === 'local' ? '本地' : '云端'}`
-                  : `待配置 ${readinessMissingCount} 项`}
+            <span className="flex items-center gap-2 whitespace-nowrap min-w-0">
+              <span
+                className={cn(
+                  'h-2 w-2 rounded-full shrink-0',
+                  readinessLoading
+                    ? 'bg-muted-foreground/50'
+                    : readinessMissingCount === 0
+                      ? 'bg-emerald-500'
+                      : 'bg-amber-500'
+                )}
+                aria-hidden="true"
+              />
+              <span className="truncate font-medium">
+                {readinessLoading
+                  ? '检测环境中…'
+                  : readinessMissingCount === 0
+                    ? '环境就绪'
+                    : `待配置 ${readinessMissingCount} 项`}
+              </span>
             </span>
             {!readinessLoading && (
-              <span className="text-xs opacity-80 whitespace-nowrap shrink-0">
-                {readinessMissingCount === 0 ? '设置' : '去检查'}
+              <span className="text-xs opacity-75 whitespace-nowrap shrink-0">
+                {readinessMissingCount === 0 ? '快速向导' : '去处理'}
               </span>
             )}
           </button>

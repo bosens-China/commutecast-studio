@@ -15,11 +15,13 @@ import { TopBar } from './components/TopBar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { OnboardingBanner } from './components/OnboardingBanner';
 import { StudioView } from './components/StudioView';
+import { WeeklyRadarSection } from './components/studio/WeeklyRadarSection';
 import { LibraryView } from './components/LibraryView';
 import { VoiceLibraryView } from './components/VoiceLibraryView';
 import { SettingsView } from './components/SettingsView';
 import { MiniPlayerBar } from './components/player/MiniPlayerBar';
 import { ImmersivePlayerOverlay } from './components/player/ImmersivePlayerOverlay';
+import { ListenRouteView } from './components/player/ListenRouteView';
 import { EditBranchDrawer } from './components/library/EditBranchDrawer';
 
 interface StudioSearch {
@@ -68,7 +70,7 @@ function AppShell() {
   } = useWorkspace();
 
   const queuePendingCount = ws.queueCounts.running + ws.queueCounts.queued;
-  const queueRunning = ws.queueState.running || ws.queueCounts.running > 0;
+  const queueRunning = ws.queueCounts.running > 0;
   const readinessMissingCount = ws.initialReadinessLoading ? 0 : ws.readiness.missingCount;
   const showMiniBar = Boolean(player.playingEpisode && !player.immersiveOpen);
 
@@ -133,7 +135,7 @@ function AppShell() {
             </div>
           )}
 
-          {showOnboarding && activeView === 'studio' && (
+          {showOnboarding && (activeView === 'radar' || activeView === 'studio') && (
             <OnboardingBanner
               activeProfile={ws.readiness.profile}
               readiness={ws.readiness}
@@ -297,6 +299,17 @@ function StudioRoutePage() {
   );
 }
 
+function RadarRoutePage() {
+  const { ws, goSettings, goStudio } = useWorkspace();
+  return (
+    <WeeklyRadarSection
+      onEnqueueYouTubeUrls={ws.handleEnqueueYouTubeUrls}
+      onOpenSettings={(tab) => goSettings(tab)}
+      onGoStudio={() => goStudio()}
+    />
+  );
+}
+
 function LibraryRoutePage() {
   const {
     ws,
@@ -329,45 +342,33 @@ function LibraryRoutePage() {
 
 function VoicesRoutePage() {
   const { ws, goSettings } = useWorkspace();
-  return (
-    <VoiceLibraryView
-      voices={ws.voiceProfiles}
-      ttsEngine={ws.engineSettings.ttsEngine}
-      localCapabilities={ws.localCapabilities}
-      onRefreshVoices={ws.refreshVoices}
-      onGoEngineSettings={() => goSettings('engines')}
-    />
-  );
+  return <VoiceLibraryView voices={ws.voiceProfiles} ttsEngine={ws.engineSettings.ttsEngine} localCapabilities={ws.localCapabilities} onRefreshVoices={ws.refreshVoices} onGoEngineSettings={() => goSettings('engines')} />;
 }
 
 function SettingsRoutePage() {
   const { ws, theme, setTheme, goVoices, goSettings } = useWorkspace();
   const search = settingsRoute.useSearch();
-  return (
-    <SettingsView
-      activeTab={search.tab ?? 'general'}
-      onChangeTab={(tab) => goSettings(tab, { replace: true })}
-      theme={theme}
-      onChangeTheme={setTheme}
-      config={ws.serverConfig}
-      engineSettings={ws.engineSettings}
-      onConfigUpdated={ws.setServerConfig}
-      onUpdateSettings={ws.handleUpdateSettings}
-      onOpenVoiceLibrary={goVoices}
-    />
-  );
+  return <SettingsView activeTab={search.tab ?? 'general'} onChangeTab={(tab) => goSettings(tab, { replace: true })} theme={theme} onChangeTheme={setTheme} config={ws.serverConfig} engineSettings={ws.engineSettings} onConfigUpdated={ws.setServerConfig} onUpdateSettings={ws.handleUpdateSettings} onOpenVoiceLibrary={goVoices} />;
+}
+
+function ListenRoutePage() {
+  const { ws, player, goLibrary } = useWorkspace();
+  const { episodeId } = listenRoute.useParams();
+  return <ListenRouteView episodeId={episodeId} episodes={ws.episodes} episodesLoaded={ws.episodesLoaded} player={player} onBackToLibrary={goLibrary} />;
 }
 
 const rootRoute = createRootRoute({ component: RootComponent });
-const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', beforeLoad: () => { throw redirect({ to: '/studio' }); } });
+const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', beforeLoad: () => { throw redirect({ to: '/radar' }); } });
 const studioRoute = createRoute({ getParentRoute: () => rootRoute, path: '/studio', validateSearch: parseStudioSearch, component: StudioRoutePage });
+const radarRoute = createRoute({ getParentRoute: () => rootRoute, path: '/radar', component: RadarRoutePage });
 const libraryRoute = createRoute({ getParentRoute: () => rootRoute, path: '/library', component: LibraryRoutePage });
+const listenRoute = createRoute({ getParentRoute: () => rootRoute, path: '/listen/$episodeId', component: ListenRoutePage });
 const voicesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/voices', component: VoicesRoutePage });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', validateSearch: parseSettingsSearch, component: SettingsRoutePage });
 const catchAllRoute = createRoute({ getParentRoute: () => rootRoute, path: '$', beforeLoad: () => { throw redirect({ to: '/studio' }); } });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, studioRoute, libraryRoute, voicesRoute, settingsRoute, catchAllRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, studioRoute, radarRoute, libraryRoute, listenRoute, voicesRoute, settingsRoute, catchAllRoute]),
 });
 
 declare module '@tanstack/react-router' {

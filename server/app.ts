@@ -26,6 +26,7 @@ import { createLocalProxyRoutes } from './routes/localProxy.ts';
 import { mountKeysUsageRoutes } from './routes/keysUsageRoutes.ts';
 import { mountP0P1Routes } from './routes/p0p1Routes.ts';
 import { mountPhase2Routes } from './routes/phase2Routes.ts';
+import { mountRadarRoutes } from './routes/radarRoutes.ts';
 import { buildSkillExportMarkdown, buildSkillTemplateMarkdown } from './skillExport.ts';
 import { DownloadStalledError } from './stallWatchdog.ts';
 import { synthesizeCloudTts } from './tts.ts';
@@ -381,6 +382,7 @@ export function createApp(runtimeInfo?: { host?: string; port?: number; version?
   mountPhase2Routes(app);
   mountKeysUsageRoutes(app);
   mountP0P1Routes(app);
+  mountRadarRoutes(app);
 
   return { app, injectWebSocket };
 }

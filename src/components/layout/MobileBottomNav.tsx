@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Headphones, Settings, Sparkles, Users } from 'lucide-react';
+import { Headphones, Radar, Settings, Sparkles, Users } from 'lucide-react';
 import { cn } from 'cn';
 import type { AppView } from '../../types';
 
@@ -12,7 +12,7 @@ export interface MobileBottomNavProps {
   readinessMissingCount: number;
 }
 
-type NavRoutePath = '/studio' | '/library' | '/voices' | '/settings';
+type NavRoutePath = '/studio' | '/radar' | '/library' | '/voices' | '/settings';
 
 export function MobileBottomNav({
   activeView,
@@ -30,6 +30,12 @@ export function MobileBottomNav({
     dot?: 'amber';
     count?: number;
   }> = [
+    {
+      view: 'radar',
+      to: '/radar',
+      label: '雷达',
+      icon: Radar,
+    },
     {
       view: 'studio',
       to: '/studio',
@@ -64,7 +70,7 @@ export function MobileBottomNav({
       aria-label="移动端主导航"
       className="fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-border bg-background/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid grid-cols-4 h-16 px-1">
+      <div className="grid grid-cols-5 h-16 px-1">
         {items.map(({ view, to, label, icon: Icon, dot, count }) => {
           const isActive = activeView === view;
           return (
