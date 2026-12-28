@@ -310,6 +310,25 @@ def health() -> dict[str, Any]:
     return {"ok": True, "model": MODEL_ID, "loaded": _model is not None}
 
 
+def _apply_tempo_wav(wav_bytes: bytes, speed: float | None) -> bytes:
+    base = float(speed) if speed and speed > 0 else 0.92
+    # Gentle 0.94 clarity factor keeps cloned conversational voices crisp and unhurried
+    factor = max(0.75, min(1.15, round(base * 0.94, 3)))
+    if abs(factor - 1.0) < 0.02:
+        return wav_bytes
+    res = subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "wav", "-i", "pipe:0",
+            "-af", f"atempo={factor:.3f}",
+            "-f", "wav", "-c:a", "pcm_s16le", "pipe:1",
+        ],
+        input=wav_bytes,
+        capture_output=True,
+    )
+    return res.stdout if res.returncode == 0 and len(res.stdout) > 44 else wav_bytes
+
+
 @app.post("/v1/audio/speech")
 def create_speech(req: SpeechRequest) -> Response:
     text = (req.input or "").strip()
@@ -359,7 +378,8 @@ def create_speech(req: SpeechRequest) -> Response:
     audio_arr = wavs[0]
     buf = io.BytesIO()
     sf.write(buf, audio_arr, sr, format="WAV", subtype="PCM_16")
-    return Response(content=buf.getvalue(), media_type="audio/wav")
+    paced = _apply_tempo_wav(buf.getvalue(), req.speed)
+    return Response(content=paced, media_type="audio/wav")
 
 
 if __name__ == "__main__":

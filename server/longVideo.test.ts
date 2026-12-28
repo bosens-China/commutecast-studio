@@ -26,7 +26,7 @@ import {
   getSpeechRateCharsPerMin,
   resolveAdaptiveChapterBudget,
 } from './longVideo/durationBudget.ts';
-import { normalizeChapters } from './longVideo/plannerNormalize.ts';
+import { fillChapterTimelineGaps, normalizeChapters } from './longVideo/plannerNormalize.ts';
 import { generateSingleChapterSync } from './longVideo/projectService.ts';
 import {
   buildTimestampedTranscript,
@@ -595,13 +595,123 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
     // Verify clear progress reporting emitted
     assert.ok(progressMessages.some((m) => m.includes('分节精写 2/')));
   });
+
+  it('recovers interior and trailing spoken timeline gaps while skipping music-only intermissions', () => {
+    const lines: TranscriptLine[] = [];
+    // 0..3400s: Ch1 speech
+    for (let s = 0; s < 3400; s += 30) {
+      lines.push({
+        startSec: s,
+        text: 'Evan You keynote discussing Vite agentic tooling workflows.',
+      });
+    }
+    // 3400..8500s: 85-minute spoken gap (Patak & Alex) missed by Reduce
+    for (let s = 3450; s < 8450; s += 30) {
+      lines.push({
+        startSec: s,
+        text: 'Patak and Alex discuss open source sustainability and VitePlus.',
+      });
+    }
+    // 8500..10400s: Ch2 speech
+    for (let s = 8520; s < 10380; s += 30) {
+      lines.push({
+        startSec: s,
+        text: 'Vite 8.3 and Vitest 5 performance improvements deep dive.',
+      });
+    }
+    // 10400..11800s: 23-minute pure music intermission (should NOT become a chapter)
+    for (let s = 10450; s < 11750; s += 45) {
+      lines.push({ startSec: s, text: '[music] Heat.' });
+    }
+    // 11800..13600s: Ch3 speech
+    for (let s = 11820; s < 13580; s += 30) {
+      lines.push({
+        startSec: s,
+        text: 'Nitro v3 and full-stack deployment architecture discussion.',
+      });
+    }
+    // 13600..15800s: 36-minute trailing closing talk missed by Reduce
+    for (let s = 13650; s < 15750; s += 30) {
+      lines.push({
+        startSec: s,
+        text: 'Closing keynote on npmx community ecosystem and ViteConf finale.',
+      });
+    }
+
+    const reducedWithGaps = normalizeChapters(
+      [
+        { title: '开幕演讲', startSec: 0, endSec: 3400, summary: '开幕', outline: ['开幕'] },
+        {
+          title: 'Vite 8.3 与 Vitest 5',
+          startSec: 8500,
+          endSec: 10400,
+          summary: '底层',
+          outline: ['底层'],
+        },
+        {
+          title: '全栈架构演进',
+          startSec: 11800,
+          endSec: 13600,
+          summary: '全栈',
+          outline: ['全栈'],
+        },
+      ],
+      0,
+      15800,
+      45
+    );
+    const mapFallback = normalizeChapters(
+      [
+        {
+          title: 'Patak 开源共同体',
+          startSec: 3420,
+          endSec: 6000,
+          summary: '开源社区连接',
+          outline: ['社区建设'],
+          suggestedMode: 'dual',
+        },
+        {
+          title: 'VitePlus 工具链统一',
+          startSec: 6000,
+          endSec: 8480,
+          summary: '消除工具链税',
+          outline: ['VitePlus'],
+          suggestedMode: 'solo',
+        },
+      ],
+      0,
+      15800,
+      45
+    );
+
+    const filled = fillChapterTimelineGaps({
+      chapters: reducedWithGaps,
+      fallbackSegments: mapFallback,
+      lines,
+      totalDurationSec: 15800,
+      targetMinutes: 45,
+    });
+
+    // Expect 5 chapters: Ch1 + recovered Patak/VitePlus + Ch2 + Ch3 + recovered closing (NO music chapter!)
+    assert.equal(filled.length, 5);
+    assert.ok(filled[1].title.includes('Patak'));
+    assert.ok(filled[1].startSec >= 3400 && filled[1].endSec <= 8500);
+    assert.equal(filled[2].title, 'Vite 8.3 与 Vitest 5');
+    assert.equal(filled[3].title, '全栈架构演进');
+    assert.ok(filled[4].startSec >= 13600 && filled[4].endSec >= 15700);
+    // Confirm music-only gap [10400..11800] was NOT turned into a bogus chapter
+    assert.equal(
+      filled.some((c) => c.startSec >= 10400 && c.endSec <= 11800),
+      false
+    );
+  });
 });
 
 describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => {
   it('calibrates Gemini vs MiMo/local speech rates, clamps 30-60 min, and caps short sources without fluff', () => {
     assert.equal(getSpeechRateCharsPerMin('gemini'), 295);
     assert.equal(getSpeechRateCharsPerMin('mimo'), 255);
-    assert.equal(getSpeechRateCharsPerMin('local'), 255);
+    assert.equal(getSpeechRateCharsPerMin('local'), 295);
     assert.equal(getSpeechRateCharsPerMin(undefined), 280);
 
     // Exact benchmark math: 35m @ 295 = 10,325; 50m @ 295 = 14,750
@@ -627,15 +737,25 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
     assert.equal(b50.targetChars, 14_750);
     assert.equal(b50.sectionCount, 5);
 
-    // Local/MiMo slower rate -> fewer chars for same 35m target
+    // MiMo slower rate -> fewer chars for same 35m target; local calibrated to 295 chars/min
+    const bMimo = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 3000,
+      sourceCharCount: 38_000,
+      ttsEngine: 'mimo',
+      aiRecommendedMinutes: 35,
+    });
+    assert.equal(bMimo.charsPerMin, 255);
+    assert.equal(bMimo.targetChars, 35 * 255);
+    assert.ok(bMimo.minAcceptableChars >= 7500);
+
     const bLocal = resolveAdaptiveChapterBudget({
       sourceDurationSec: 3000,
       sourceCharCount: 38_000,
       ttsEngine: 'local',
       aiRecommendedMinutes: 35,
     });
-    assert.equal(bLocal.charsPerMin, 255);
-    assert.equal(bLocal.targetChars, 35 * 255);
+    assert.equal(bLocal.charsPerMin, 295);
+    assert.equal(bLocal.targetChars, 35 * 295);
     assert.ok(bLocal.minAcceptableChars >= 7500);
 
     // Clamping out-of-range AI recommendations on long chapters into [30, 60]

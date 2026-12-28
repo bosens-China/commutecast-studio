@@ -4,6 +4,7 @@ import { recordUsage } from '../usage.ts';
 import { formatTimestamp } from '../windowing.ts';
 import { wsHub } from '../ws.ts';
 import {
+  fillChapterTimelineGaps,
   normalizeChapters,
   type PlannedChapter,
   PLANNER_CHAPTER_SCHEMA,
@@ -233,12 +234,18 @@ export async function planVideoChapters(
       .join('\n\n');
 
     const rawJson = await trackCall('single-pass', prompt);
-    const chapters = normalizeChapters(
-      parseRawChapters(rawJson),
-      0,
-      effectiveDurationSec,
-      targetMinutes
-    );
+    const chapters = fillChapterTimelineGaps({
+      chapters: normalizeChapters(
+        parseRawChapters(rawJson),
+        0,
+        effectiveDurationSec,
+        targetMinutes
+      ),
+      fallbackSegments: [],
+      lines: input.lines,
+      totalDurationSec: effectiveDurationSec,
+      targetMinutes,
+    });
     if (chapters.length === 0) throw new Error('章节规划结果为空，请重试或切换模型。');
     return {
       chapters,
@@ -328,6 +335,14 @@ export async function planVideoChapters(
   ) {
     finalChapters = localNormalized;
   }
+
+  finalChapters = fillChapterTimelineGaps({
+    chapters: finalChapters,
+    fallbackSegments: localNormalized,
+    lines: input.lines,
+    totalDurationSec: effectiveDurationSec,
+    targetMinutes,
+  });
 
   if (finalChapters.length === 0) {
     throw new Error('超长视频章节规划未能提取出有效章节，请重试。');

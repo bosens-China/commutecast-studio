@@ -1,5 +1,5 @@
 import type { ResolvedPodcastMode } from '../scriptValidator.ts';
-import type { ChapterTargetMinutes } from '../types.ts';
+import type { ChapterTargetMinutes, TranscriptLine } from '../types.ts';
 import {
   MAX_LONG_MINUTES,
   MIN_LONG_MINUTES,
@@ -85,7 +85,7 @@ export const PLANNER_CHAPTER_SCHEMA: Record<string, unknown> = {
 export const PLANNER_SYSTEM_INSTRUCTION = [
   '你是 CommuteCast Studio 的长视频播客目录规划专家（Planner Agent）。',
   '你的任务是阅读带有真实 [HH:MM:SS] 时间戳锚点的完整视频字幕，规划出完整覆盖视频起止时间、逻辑清晰、不漏后半程的中文播客章节目录，并为每一章给出科学的成片音频时长建议（recommendedMinutes）。',
-  '实测中文成片语速基准（含停顿）：Gemini TTS 约 295 字/分、MiMo/本地 TTS 约 255 字/分（跨引擎均值 ~280 字/分）。即 30 分钟音频约 8,000–8,900 字，45 分钟约 11,500–13,300 字，60 分钟约 15,300–17,700 字。',
+  '实测中文成片语速基准（含停顿）：Gemini/本地克隆 TTS 约 295 字/分、MiMo 约 255 字/分（跨引擎均值 ~280 字/分）。即 30 分钟音频约 8,000–8,900 字，45 分钟约 11,500–13,300 字，60 分钟约 15,300–17,700 字。',
   '硬性规则：',
   '1. 所有 startSec 与 endSec（单位：秒，整数）必须严格取自输入字幕中的真实 [HH:MM:SS] 锚点，严禁编造、估算或照抄示例时间戳！',
   '2. 字幕未经删词清洗，可能包含中场音乐或噪音标记（如 [music]、[Music]、Heat.、空白倒计时歌词等），请自主识别并忽略中场音乐区间，将章节起止点对齐到真实演讲/话题边界。',
@@ -251,4 +251,133 @@ export function normalizeChapters(
     recommendedMinutes: ch.recommendedMinutes,
     densityReason: ch.densityReason,
   }));
+}
+
+const NOISE_ONLY_REGEX = /\[(?:music|applause|laughter|silence)\]|heat\.|♪/gi;
+const MIN_SPOKEN_CHARS_FOR_GAP = 400;
+const MAX_MERGED_GAP_CHAPTER_SEC = 5400; // 90 min raw footage cap per recovered chapter
+
+function inspectGapSpokenContent(
+  lines: TranscriptLine[],
+  startSec: number,
+  endSec: number
+): { spokenChars: number; firstSec: number; lastSec: number } {
+  let spokenChars = 0;
+  let firstSec = -1;
+  let lastSec = -1;
+  for (const line of lines) {
+    if (line.startSec < startSec || line.startSec > endSec) continue;
+    const cleaned = line.text.replace(NOISE_ONLY_REGEX, '').replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    spokenChars += cleaned.length;
+    if (firstSec === -1) firstSec = line.startSec;
+    lastSec = line.startSec;
+  }
+  return { spokenChars, firstSec, lastSec };
+}
+
+function mergeFallbackSegmentsForGap(
+  segments: PlannedChapter[],
+  gapStart: number,
+  gapEnd: number
+): RawPlannedChapter[] {
+  const clipped = segments
+    .map((seg) => ({
+      ...seg,
+      startSec: Math.max(gapStart, seg.startSec),
+      endSec: Math.min(gapEnd, seg.endSec),
+    }))
+    .filter((seg) => seg.endSec - seg.startSec >= 60)
+    .sort((a, b) => a.startSec - b.startSec);
+
+  if (clipped.length === 0) return [];
+
+  const groups: PlannedChapter[][] = [];
+  let current: PlannedChapter[] = [];
+  for (const seg of clipped) {
+    if (current.length > 0 && seg.endSec - current[0].startSec > MAX_MERGED_GAP_CHAPTER_SEC) {
+      groups.push(current);
+      current = [];
+    }
+    current.push(seg);
+  }
+  if (current.length > 0) groups.push(current);
+
+  return groups.map((group) => {
+    const startSec = group[0].startSec;
+    const endSec = group[group.length - 1].endSec;
+    const titles = Array.from(new Set(group.map((g) => g.title.trim()).filter(Boolean)));
+    const title =
+      titles.length <= 2 ? titles.join(' 与 ') : `${titles[0]} 等 ${titles.length} 场主题分享`;
+    const outline = Array.from(new Set(group.flatMap((g) => g.outline))).slice(0, 6);
+    const summary = group
+      .map((g) => g.summary.trim())
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('；');
+    return {
+      title,
+      startSec,
+      endSec,
+      summary: summary || title,
+      outline: outline.length > 0 ? outline : [title],
+      suggestedMode: group.some((g) => g.suggestedMode === 'dual')
+        ? 'dual'
+        : group[0].suggestedMode,
+    };
+  });
+}
+
+export function fillChapterTimelineGaps(params: {
+  chapters: PlannedChapter[];
+  fallbackSegments: PlannedChapter[];
+  lines: TranscriptLine[];
+  totalDurationSec: number;
+  targetMinutes: ChapterTargetMinutes;
+  maxGapSec?: number;
+}): PlannedChapter[] {
+  const { chapters, fallbackSegments, lines, totalDurationSec, targetMinutes } = params;
+  const maxGapSec = params.maxGapSec ?? 600;
+  if (chapters.length === 0 || totalDurationSec <= maxGapSec) return chapters;
+
+  const gaps: Array<{ startSec: number; endSec: number }> = [];
+  if (chapters[0].startSec >= maxGapSec) gaps.push({ startSec: 0, endSec: chapters[0].startSec });
+  for (let i = 0; i < chapters.length - 1; i++) {
+    if (chapters[i + 1].startSec - chapters[i].endSec >= maxGapSec) {
+      gaps.push({ startSec: chapters[i].endSec, endSec: chapters[i + 1].startSec });
+    }
+  }
+  const lastEnd = chapters[chapters.length - 1].endSec;
+  if (totalDurationSec - lastEnd >= maxGapSec) {
+    gaps.push({ startSec: lastEnd, endSec: totalDurationSec });
+  }
+  if (gaps.length === 0) return chapters;
+
+  const recovered: RawPlannedChapter[] = [];
+  for (const gap of gaps) {
+    const stats = inspectGapSpokenContent(lines, gap.startSec, gap.endSec);
+    if (stats.spokenChars < MIN_SPOKEN_CHARS_FOR_GAP) continue;
+    const fromFallback = mergeFallbackSegmentsForGap(fallbackSegments, gap.startSec, gap.endSec);
+    if (fromFallback.length > 0) {
+      recovered.push(...fromFallback);
+      continue;
+    }
+    const startSec = Math.max(gap.startSec, Math.floor(stats.firstSec));
+    const endSec = Math.min(gap.endSec, Math.ceil(stats.lastSec) + 10);
+    if (endSec - startSec >= 120) {
+      const rangeLabel = formatTimeRange(startSec, endSec);
+      recovered.push({
+        title: `完整补录主题段（${rangeLabel}）`,
+        startSec,
+        endSec,
+        summary: `自动补齐汇总阶段遗漏的 ${Math.round((endSec - startSec) / 60)} 分钟真实演讲内容。`,
+        outline: [`完整覆盖 ${rangeLabel} 区间核心演讲与讨论`],
+        suggestedMode: 'dual',
+      });
+    }
+  }
+
+  return recovered.length === 0
+    ? chapters
+    : normalizeChapters([...chapters, ...recovered], 0, totalDurationSec, targetMinutes);
 }

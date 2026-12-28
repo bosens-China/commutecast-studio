@@ -7,7 +7,7 @@ import type { ChapterTargetMinutes, TtsEngine } from '../types.ts';
 const SPEECH_RATE_CHARS_PER_MIN: Record<TtsEngine | 'default', number> = {
   gemini: 295,
   mimo: 255,
-  local: 255,
+  local: 295,
   default: 280,
 };
 
