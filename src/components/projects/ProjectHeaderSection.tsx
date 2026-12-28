@@ -71,7 +71,7 @@ export function ProjectHeaderSection({
 
       <div className="rounded-xl bg-muted/35 p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-start gap-4 min-w-0">
-          <div className="relative h-24 w-40 sm:h-24 sm:w-44 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-slate-800 via-zinc-900 to-indigo-950 text-zinc-200">
+          <div className="relative w-full aspect-video max-h-44 sm:h-24 sm:w-44 sm:aspect-auto sm:max-h-none shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-slate-800 via-zinc-900 to-indigo-950 text-zinc-200">
             {project.coverUrl && !coverFailed ? (
               <img
                 src={project.coverUrl}

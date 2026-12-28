@@ -56,18 +56,18 @@ export function SettingsView({
         onValueChange={(v) => onChangeTab(v as SettingsTab)}
         className="space-y-5 max-w-5xl"
       >
-        <TabsList className="h-9 w-full sm:w-fit">
-          <TabsTrigger value="general" className="px-2.5 sm:px-4 text-xs sm:text-sm">
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            外观与常规
+        <TabsList className="grid grid-cols-3 sm:inline-flex h-9 w-full sm:w-fit">
+          <TabsTrigger value="general" className="px-2 sm:px-4 text-xs sm:text-sm">
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">外观与常规</span>
           </TabsTrigger>
-          <TabsTrigger value="keys" className="px-2.5 sm:px-4 text-xs sm:text-sm">
-            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-            密钥与用量
+          <TabsTrigger value="keys" className="px-2 sm:px-4 text-xs sm:text-sm">
+            <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">密钥与用量</span>
           </TabsTrigger>
-          <TabsTrigger value="engines" className="px-2.5 sm:px-4 text-xs sm:text-sm">
-            <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-            引擎与硬件
+          <TabsTrigger value="engines" className="px-2 sm:px-4 text-xs sm:text-sm">
+            <Cpu className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">引擎与硬件</span>
           </TabsTrigger>
         </TabsList>
 
@@ -81,18 +81,20 @@ export function SettingsView({
             </CardHeader>
             <CardContent className="space-y-3">
               <Tabs value={theme} onValueChange={(v) => onChangeTheme(v as ThemePreference)}>
-                <TabsList className="h-9 w-full sm:w-fit">
-                  <TabsTrigger value="system" className="px-2.5 sm:px-3.5 text-xs sm:text-sm">
-                    <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
-                    跟随系统（默认）
+                <TabsList className="grid grid-cols-3 sm:inline-flex h-9 w-full sm:w-fit">
+                  <TabsTrigger value="system" className="px-2 sm:px-3.5 text-xs sm:text-sm">
+                    <Monitor className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      跟随系统<span className="hidden sm:inline">（默认）</span>
+                    </span>
                   </TabsTrigger>
-                  <TabsTrigger value="light" className="px-2.5 sm:px-3.5 text-xs sm:text-sm">
-                    <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                    浅色
+                  <TabsTrigger value="light" className="px-2 sm:px-3.5 text-xs sm:text-sm">
+                    <Sun className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>浅色</span>
                   </TabsTrigger>
-                  <TabsTrigger value="dark" className="px-2.5 sm:px-3.5 text-xs sm:text-sm">
-                    <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                    深色
+                  <TabsTrigger value="dark" className="px-2 sm:px-3.5 text-xs sm:text-sm">
+                    <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>深色</span>
                   </TabsTrigger>
                 </TabsList>
               </Tabs>

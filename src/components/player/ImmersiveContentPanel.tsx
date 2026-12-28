@@ -24,8 +24,17 @@ export function ImmersiveContentPanel({
     if (episode.segments.length === 0) {
       return <p className="text-sm text-foreground/50 py-16">该单集暂无可同步的台词记录。</p>;
     }
+    const isShortScript = episode.segments.length <= 4;
+    const containerCls = isShortScript
+      ? mobile
+        ? 'min-h-full flex flex-col justify-center gap-4 py-6'
+        : 'min-h-full flex flex-col justify-center gap-5 py-8'
+      : mobile
+        ? 'flex flex-col gap-3.5 py-[10vh]'
+        : 'flex flex-col gap-4 py-[18vh]';
+
     return (
-      <div className={mobile ? 'flex flex-col gap-3.5 py-[14vh]' : 'flex flex-col gap-4 py-[22vh]'}>
+      <div className={containerCls}>
         {episode.segments.map((seg, idx) => {
           const isActive = idx === activeSegmentIndex;
           const timing = segmentTimings[idx];

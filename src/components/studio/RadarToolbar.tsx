@@ -75,7 +75,7 @@ export function RadarToolbar({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
           {payload?.hasGeminiKey && itemCount > 0 && (
             <Button
               type="button"
@@ -83,7 +83,7 @@ export function RadarToolbar({
               size="sm"
               disabled={pickingAi}
               onClick={onAiPicks}
-              className="h-7 sm:h-8 px-2 sm:px-2.5 text-xs"
+              className="h-8 px-2.5 text-xs"
             >
               {pickingAi ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -100,7 +100,7 @@ export function RadarToolbar({
               size="sm"
               disabled={translating}
               onClick={onTranslate}
-              className="h-7 sm:h-8 px-2 sm:px-2.5 text-xs"
+              className="h-8 px-2.5 text-xs"
             >
               {translating ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -116,7 +116,7 @@ export function RadarToolbar({
             size="sm"
             disabled={refreshing}
             onClick={onRefresh}
-            className="h-7 sm:h-8 px-2 sm:px-2.5 text-xs"
+            className="h-8 px-2.5 text-xs"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
@@ -129,7 +129,7 @@ export function RadarToolbar({
             variant="ghost"
             size="sm"
             onClick={onOpenManage}
-            className="h-7 sm:h-8 px-2 sm:px-2.5 text-xs"
+            className="h-8 px-2.5 text-xs"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             管理频道

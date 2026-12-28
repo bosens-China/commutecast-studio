@@ -270,12 +270,13 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
             </>
           )}
         </span>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full sm:w-auto flex flex-wrap items-center justify-end gap-2">
           {geminiReady && (
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="flex-1 sm:flex-none"
               disabled={busyPlan || busyExtract || !singleExtractUrl}
               onClick={() => void handlePlanChapterBook()}
             >
@@ -293,6 +294,7 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
                 type="button"
                 variant="outline"
                 size="sm"
+                className="flex-1 sm:flex-none"
                 disabled={busyExtract || busyPlan || !singleExtractUrl}
                 onClick={() => void handleYouTubeExtractFineTune()}
               >
@@ -306,6 +308,7 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
               <Button
                 type="button"
                 size="sm"
+                className="w-full sm:w-auto"
                 disabled={parsedUrls.validItems.length === 0 || busyPlan}
                 onClick={handleYouTubeAutoEnqueue}
               >
@@ -318,6 +321,7 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
             <Button
               type="button"
               size="sm"
+              className="w-full sm:w-auto"
               disabled={busyExtract || busyPlan || !singleExtractUrl}
               onClick={() => void handleYouTubeExtractFineTune()}
             >

@@ -312,10 +312,16 @@ export function OnboardingBanner({
         </div>
 
         <DialogFooter className="mx-0 mb-0 shrink-0 px-5 py-3.5 border-t border-border bg-muted/40 flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={handleClose} className="h-8">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleClose}
+            className="h-8 w-full sm:w-auto"
+          >
             先逛逛，稍后配置
           </Button>
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="w-full sm:w-auto flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center sm:justify-end gap-2">
             {readiness.hasMissingKey && (
               <Button
                 type="button"
@@ -325,7 +331,7 @@ export function OnboardingBanner({
                   handleClose();
                   onOpenKeysView();
                 }}
-                className="h-8"
+                className="h-8 w-full sm:w-auto"
               >
                 去配置密钥
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -340,7 +346,7 @@ export function OnboardingBanner({
                   handleClose();
                   onOpenEngineSettings();
                 }}
-                className="h-8"
+                className="h-8 w-full sm:w-auto"
               >
                 引擎与硬件修复
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -351,7 +357,7 @@ export function OnboardingBanner({
               size="sm"
               disabled={saving}
               onClick={() => void handleFinish()}
-              className="h-8"
+              className="h-8 w-full sm:w-auto"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
               完成配置

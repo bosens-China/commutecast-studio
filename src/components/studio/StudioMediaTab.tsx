@@ -90,7 +90,7 @@ export function StudioMediaTab({
 
   return (
     <>
-      <CardContent className="py-5 space-y-3">
+      <CardContent className="px-4 sm:px-6 py-5 space-y-3">
         <input
           ref={fileInputRef}
           type="file"
@@ -136,17 +136,18 @@ export function StudioMediaTab({
         onChangeCustomNote={onChangeCustomNote}
       />
 
-      <CardFooter className="flex-wrap justify-between gap-2.5 border-t border-border pt-4">
-        <span className="text-xs text-muted-foreground truncate">
+      <CardFooter className="px-4 sm:px-6 flex-wrap justify-between gap-2.5 border-t border-border pt-4">
+        <span className="text-xs text-muted-foreground truncate max-w-full">
           {asrDisabledReason ||
             `当前转写引擎：${engineSettings.asrMode === 'local' ? `本地 ${engineSettings.asrLocalModel}` : '云端 Gemini 3.5 Transcribe'}`}
         </span>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full sm:w-auto flex flex-wrap items-center justify-end gap-2">
           <ActionTooltip tip={asrDisabledReason}>
             <Button
               type="button"
               variant={audioAutoReady ? 'outline' : 'default'}
               size="sm"
+              className="w-full sm:w-auto"
               disabled={busyExtract || !selectedFile || Boolean(asrDisabledReason)}
               onClick={() => void handleAudioExtractFineTune()}
             >
@@ -158,6 +159,7 @@ export function StudioMediaTab({
             <Button
               type="button"
               size="sm"
+              className="w-full sm:w-auto"
               disabled={!selectedFile}
               onClick={() => {
                 if (!selectedFile) return;

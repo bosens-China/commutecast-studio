@@ -37,10 +37,17 @@ export function SpinningVinylDisc({
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="h-full w-full bg-gradient-to-br from-sky-500/85 via-indigo-500/85 to-rose-400/80 dark:from-indigo-600/85 dark:via-slate-800 dark:to-emerald-700/80 flex flex-col items-center justify-center gap-2 text-white/90">
-              <Headphones className={compact ? 'h-7 w-7' : 'h-16 w-16'} />
+            <div className="relative h-full w-full bg-gradient-to-br from-sky-500/85 via-indigo-500/85 to-rose-400/80 dark:from-indigo-600/85 dark:via-slate-800 dark:to-emerald-700/80 flex flex-col items-center justify-center gap-3 text-white/95">
+              <div className="pointer-events-none absolute inset-[9%] rounded-full border border-white/20" />
+              <div
+                className={`relative flex items-center justify-center rounded-full bg-white/15 ring-1 ring-white/25 backdrop-blur-xs shadow-sm ${
+                  compact ? 'h-12 w-12' : 'h-24 w-24'
+                }`}
+              >
+                <Headphones className={compact ? 'h-5 w-5' : 'h-10 w-10'} />
+              </div>
               {!compact && (
-                <div className="flex items-end gap-1 h-5">
+                <div className="flex items-end gap-1.5 h-5">
                   <span className="w-1 h-2.5 rounded-full bg-white/60" />
                   <span className="w-1 h-5 rounded-full bg-white/90" />
                   <span className="w-1 h-3.5 rounded-full bg-white/75" />
@@ -51,9 +58,11 @@ export function SpinningVinylDisc({
             </div>
           )}
         </div>
-        <div
-          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/75 dark:border-white/25 bg-white/65 dark:bg-zinc-950/75 backdrop-blur-sm shadow-inner ${compact ? 'h-3.5 w-3.5' : 'h-8 w-8'}`}
-        />
+        {showCover && coverSrc && (
+          <div
+            className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/75 dark:border-white/25 bg-white/65 dark:bg-zinc-950/75 backdrop-blur-sm shadow-inner ${compact ? 'h-3.5 w-3.5' : 'h-7 w-7'}`}
+          />
+        )}
       </div>
     </div>
   );

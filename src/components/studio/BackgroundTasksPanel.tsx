@@ -172,18 +172,20 @@ export function BackgroundTasksPanel({
           const kind = task.kind ?? 'youtube';
           return (
             <div key={task.id} className="p-4 space-y-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-start gap-3 min-w-0">
                   {task.coverUrl && (
                     <img
                       src={task.coverUrl}
                       alt=""
-                      className="h-11 w-16 rounded object-cover shrink-0 border border-border bg-muted"
+                      className="h-12 w-[84px] rounded-md object-cover shrink-0 border border-border bg-muted"
                     />
                   )}
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="secondary">{KIND_BADGE[kind]}</Badge>
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <Badge variant="secondary" className="shrink-0">
+                        {KIND_BADGE[kind]}
+                      </Badge>
                       {task.branchLabel && (
                         <Badge
                           variant="outline"
@@ -192,10 +194,13 @@ export function BackgroundTasksPanel({
                           <span className="truncate">{task.branchLabel}</span>
                         </Badge>
                       )}
-                      <span className="text-sm font-medium text-foreground truncate max-w-full">
-                        {task.title || task.url || '未命名任务'}
-                      </span>
                     </div>
+                    <p
+                      title={task.title || task.url || '未命名任务'}
+                      className="text-sm font-medium leading-snug text-foreground line-clamp-2 break-words"
+                    >
+                      {task.title || task.url || '未命名任务'}
+                    </p>
                     {task.originalTitle && task.originalTitle !== task.title && (
                       <p className="text-xs text-muted-foreground truncate">
                         原题：{task.originalTitle}
@@ -215,7 +220,7 @@ export function BackgroundTasksPanel({
                       )}
                       <span
                         className={cn(
-                          'truncate',
+                          'truncate tabular-nums',
                           task.status === 'failed' && 'text-destructive',
                           task.status === 'running' && 'text-foreground font-medium'
                         )}
@@ -230,7 +235,7 @@ export function BackgroundTasksPanel({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end sm:self-start">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
                   {task.status === 'completed' && task.projectId && onOpenProject && !ep && (
                     <Button
                       type="button"

@@ -125,8 +125,11 @@ export function SeriesAlbumCard({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-zinc-200/80">
-                    <Headphones className="h-8 w-8 opacity-80" aria-hidden="true" />
+                  <div className="relative flex h-full w-full items-center justify-center text-zinc-100/90">
+                    <div className="pointer-events-none absolute h-28 w-28 rounded-full border border-white/[0.08] bg-white/[0.03]" />
+                    <div className="relative flex h-12 w-12 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/15 backdrop-blur-xs">
+                      <Headphones className="h-5 w-5 opacity-90" aria-hidden="true" />
+                    </div>
                   </div>
                 )}
 

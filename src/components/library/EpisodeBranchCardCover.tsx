@@ -67,9 +67,12 @@ export function EpisodeBranchCardCover({
           className="h-full w-full object-cover"
         />
       ) : (
-        <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-zinc-200/80 px-4">
-          <Headphones className="h-7 w-7 opacity-85" aria-hidden="true" />
-          <span className="text-xs tracking-wide text-zinc-300/80 truncate max-w-full">
+        <div className="relative h-full w-full flex flex-col items-center justify-center gap-2.5 text-zinc-100/90 px-4">
+          <div className="pointer-events-none absolute h-28 w-28 rounded-full border border-white/[0.08] bg-white/[0.03]" />
+          <div className="relative flex h-12 w-12 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/15 backdrop-blur-xs">
+            <Headphones className="h-5 w-5 opacity-90" aria-hidden="true" />
+          </div>
+          <span className="relative text-xs font-medium tracking-wide text-zinc-200/85 truncate max-w-[85%]">
             {episode.speakers.join(' · ') || '中文播客'}
           </span>
         </div>
@@ -107,7 +110,7 @@ export function EpisodeBranchCardCover({
       <Badge
         variant="secondary"
         title={rawBadgeText}
-        className="absolute top-2.5 right-2.5 z-10 max-w-[60%] border-white/15 bg-black/65 text-white backdrop-blur-sm text-xs"
+        className="absolute top-2.5 right-2.5 z-10 min-w-0 shrink max-w-[60%] border-white/15 bg-black/65 text-white backdrop-blur-sm text-xs"
       >
         <span className="truncate">{badgeText}</span>
       </Badge>
