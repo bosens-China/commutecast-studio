@@ -1,0 +1,7 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["src/main.tsx", "src/utils/*.test.ts"],
+  "project": ["src/**/*.{ts,tsx,css}"],
+  "ignore": ["src/components/ui/**", "src/lib/utils.ts"],
+  "ignoreDependencies": ["autoprefixer"]
+}
