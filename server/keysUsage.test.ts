@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from './app.ts';
 import { saveConfig } from './config.ts';
+import { closeDb } from './db/database.ts';
 import { executeWithGeminiPool } from './geminiPool.ts';
 import { calculateUsageCost, getUsageSummary, recordUsage, resetUsageLedger } from './usage.ts';
 
@@ -34,6 +35,7 @@ after(async () => {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
+  closeDb(tempHome);
   await fs.rm(tempHome, { recursive: true, force: true });
 });
 

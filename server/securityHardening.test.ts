@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createApp } from './app.ts';
 import { parseCliArgs } from './cli.ts';
+import { closeDb } from './db/database.ts';
 import { batchQueue, pickNextQueuedTask } from './queue.ts';
 import { type RewriteModelCaller, runRewriteAgent } from './rewriteAgent.ts';
 import { normalizeRewritePayload } from './rewriteSchema.ts';
@@ -169,6 +170,7 @@ describe('HTTP API Security Hardening', () => {
       batchQueue.resetLoadedCache();
       if (prevHome === undefined) delete process.env.COMMUTECAST_HOME;
       else process.env.COMMUTECAST_HOME = prevHome;
+      closeDb(tmpHome);
       await fs.rm(tmpHome, { recursive: true, force: true });
     }
   });

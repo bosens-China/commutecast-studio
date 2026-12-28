@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createApp } from './app.ts';
+import { closeDb } from './db/database.ts';
 import {
   computeAvailableRadarMonths,
   filterRadarItems,
@@ -218,6 +219,7 @@ test('GET /api/radar and source toggle/delete/empty/reset routes work end-to-end
   } finally {
     if (prevHome === undefined) delete process.env.COMMUTECAST_HOME;
     else process.env.COMMUTECAST_HOME = prevHome;
+    closeDb(tmpHome);
     await fs.rm(tmpHome, { recursive: true, force: true });
   }
 });

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from './app.ts';
+import { closeDb } from './db/database.ts';
 import {
   cleanupJobCache,
   getDefaultOutputDir,
@@ -46,6 +47,7 @@ after(async () => {
   if (originalGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
   else process.env.GEMINI_API_KEY = originalGeminiKey;
 
+  closeDb(tempHome);
   await fs.rm(tempHome, { recursive: true, force: true });
 });
 

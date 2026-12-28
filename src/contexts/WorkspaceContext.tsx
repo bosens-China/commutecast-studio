@@ -295,11 +295,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const isListenRoute = pathname.startsWith('/listen/');
+  const hasConfiguredCloudKey = Boolean(
+    ws.serverConfig?.hasGeminiApiKey || ws.serverConfig?.hasMimoApiKey
+  );
   const showOnboarding =
     onboardingForcedOpen ||
     (!isListenRoute &&
       ws.serverConfig !== null &&
       !ws.serverConfig.setupCompleted &&
+      !hasConfiguredCloudKey &&
       !onboardingDismissed);
 
   const value: WorkspaceContextValue = {
