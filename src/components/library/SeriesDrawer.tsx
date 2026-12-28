@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   FolderOpen,
   Headphones,
   ListPlus,
@@ -30,7 +31,7 @@ import { cn } from 'cn';
 import type { PodcastEpisode } from '../../types';
 import { getEpisodeCoverSrc, type PlayEpisodeOptions } from '../../hooks/useAudioPlayer';
 import { formatFileSize, formatTimestamp } from '../../utils/podcastPipeline';
-import type { SeriesLibraryItem } from './libraryGrouping';
+import { isSafeHttpUrl, openSafeExternalUrl, type SeriesLibraryItem } from './libraryGrouping';
 
 interface SeriesDrawerProps {
   series: SeriesLibraryItem | null;
@@ -157,6 +158,17 @@ export function SeriesDrawer({
                   >
                     <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                     去章节本继续生成
+                  </Button>
+                )}
+                {isSafeHttpUrl(series.sourceUrl) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openSafeExternalUrl(series.sourceUrl)}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    打开原网页
                   </Button>
                 )}
               </div>
@@ -324,6 +336,14 @@ export function SeriesDrawer({
                             <Share2 aria-hidden="true" />
                             分享播放链接
                           </DropdownMenuItem>
+                          {isSafeHttpUrl(current.sourceUrl) && (
+                            <DropdownMenuItem
+                              onClick={() => openSafeExternalUrl(current.sourceUrl)}
+                            >
+                              <ExternalLink aria-hidden="true" />
+                              打开原网页
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem onClick={() => onReveal(current)}>
                             <FolderOpen aria-hidden="true" />
                             在文件夹中打开

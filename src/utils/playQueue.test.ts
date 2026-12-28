@@ -6,7 +6,7 @@ import {
   dedupeEpisodesById,
   reorderQueueItems,
 } from '../hooks/playQueueUtils';
-import { buildLibraryDisplayItems } from '../components/library/libraryGrouping';
+import { buildLibraryDisplayItems, isSafeHttpUrl } from '../components/library/libraryGrouping';
 
 function makeEpisode(
   patch: Partial<PodcastEpisode> & { id: string; title: string }
@@ -218,5 +218,17 @@ describe('playQueueUtils & libraryGrouping', () => {
       deduped.map((e) => e.id),
       ['ep-ch1-old', 'ep-ch2', 'ep-ch1-new']
     );
+  });
+
+  it('validates safe http/https URLs and rejects unsafe schemes', () => {
+    assert.equal(isSafeHttpUrl('https://www.youtube.com/watch?v=PfyIEgLzNYI'), true);
+    assert.equal(isSafeHttpUrl('http://example.com/article'), true);
+    assert.equal(isSafeHttpUrl('  https://example.com  '), true);
+    assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+    assert.equal(isSafeHttpUrl('data:text/html,1'), false);
+    assert.equal(isSafeHttpUrl('file:///etc/passwd'), false);
+    assert.equal(isSafeHttpUrl('   '), false);
+    assert.equal(isSafeHttpUrl(''), false);
+    assert.equal(isSafeHttpUrl(undefined), false);
   });
 });

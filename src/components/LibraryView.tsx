@@ -1,14 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Headphones, Search, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { CheckCircle2, X } from 'lucide-react';
 import type { PodcastEpisode, SourceProjectSummary } from '../types';
 import type { PlayEpisodeOptions } from '../hooks/useAudioPlayer';
 import { shareEpisodeLink } from '../utils/shareEpisode';
 import { EpisodeBranchCard } from './library/EpisodeBranchCard';
-import { LibraryDeleteDialog, type LibraryDeleteTarget } from './library/LibraryDeleteDialog';
-import { buildLibraryDisplayItems, type SeriesLibraryItem } from './library/libraryGrouping';
+import {
+  LibraryBatchToolbar,
+  LibraryEmptyState,
+  LibraryHeaderBar,
+} from './library/LibraryBatchToolbar';
+import {
+  LibraryDeleteDialog,
+  getDeleteTargetEpisodes,
+  narrowDeleteTarget,
+  type LibraryDeleteTarget,
+} from './library/LibraryDeleteDialog';
+import {
+  buildLibraryDisplayItems,
+  downloadEpisodeAudio,
+  filterEpisodesByQuery,
+  revealEpisodeInFolder,
+  type SeriesLibraryItem,
+} from './library/libraryGrouping';
 import { RenameEpisodeDialog } from './library/RenameEpisodeDialog';
 import { SeriesAlbumCard } from './library/SeriesAlbumCard';
 import { SeriesDrawer } from './library/SeriesDrawer';
@@ -52,6 +65,8 @@ export function LibraryView({
   const [outputDir, setOutputDir] = useState<string>('~/Music/CommuteCast');
   const [renamingEpisode, setRenamingEpisode] = useState<PodcastEpisode | null>(null);
   const [openSeriesProjectId, setOpenSeriesProjectId] = useState<string | null>(null);
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<LibraryDeleteTarget | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -86,41 +101,51 @@ export function LibraryView({
 
   const projectTitleMap = useMemo(() => new Map(projects.map((p) => [p.id, p.title])), [projects]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return episodes;
-    return episodes.filter(
-      (ep) =>
-        ep.title.toLowerCase().includes(q) ||
-        (ep.originalTitle?.toLowerCase().includes(q) ?? false) ||
-        (ep.projectId
-          ? (projectTitleMap.get(ep.projectId)?.toLowerCase().includes(q) ?? false)
-          : false) ||
-        ep.sourceAuthor.toLowerCase().includes(q) ||
-        (ep.branchLabel?.toLowerCase().includes(q) ?? false) ||
-        ep.engineLabel.toLowerCase().includes(q) ||
-        ep.speakers.some((s) => s.toLowerCase().includes(q))
-    );
-  }, [episodes, projectTitleMap, search]);
+  const filtered = useMemo(
+    () => filterEpisodesByQuery(episodes, projectTitleMap, search),
+    [episodes, projectTitleMap, search]
+  );
 
   const displayItems = useMemo(
     () => buildLibraryDisplayItems(filtered, projects),
     [filtered, projects]
   );
 
+  const filteredIdSet = useMemo(() => new Set(filtered.map((ep) => ep.id)), [filtered]);
+  const selectedSet = useMemo(
+    () => new Set(selectedIds.filter((id) => filteredIdSet.has(id))),
+    [selectedIds, filteredIdSet]
+  );
+  const selectedEpisodes = useMemo(
+    () => filtered.filter((ep) => selectedSet.has(ep.id)),
+    [filtered, selectedSet]
+  );
+
   const activeSeries = useMemo<SeriesLibraryItem | null>(() => {
     if (!openSeriesProjectId) return null;
-    const found = displayItems.find(
-      (item): item is SeriesLibraryItem =>
-        item.kind === 'series' && item.projectId === openSeriesProjectId
+    return (
+      displayItems.find(
+        (item): item is SeriesLibraryItem =>
+          item.kind === 'series' && item.projectId === openSeriesProjectId
+      ) ?? null
     );
-    return found ?? null;
   }, [displayItems, openSeriesProjectId]);
 
-  const handleReveal = (ep: PodcastEpisode) => {
-    void fetch(`/api/episodes/${encodeURIComponent(ep.id)}/reveal`, { method: 'POST' }).catch(
-      () => {}
-    );
+  const toggleEpisodeIds = (ids: string[]) => {
+    const allChecked = ids.every((id) => selectedSet.has(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev.filter((id) => filteredIdSet.has(id)));
+      for (const id of ids) {
+        if (allChecked) next.delete(id);
+        else next.add(id);
+      }
+      return Array.from(next);
+    });
+  };
+
+  const exitBatchMode = () => {
+    setBatchMode(false);
+    setSelectedIds([]);
   };
 
   const handleShare = (ep: PodcastEpisode) => {
@@ -140,18 +165,6 @@ export function LibraryView({
     if (queue[0]) onPlayEpisode(queue[0], { queue });
   };
 
-  const handleDownload = (ep: PodcastEpisode) => {
-    const isMp3 = ep.audioMimeType.includes('mpeg') || ep.audioMimeType.includes('mp3');
-    const ext = isMp3 ? 'mp3' : 'wav';
-    const safeTitle = ep.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 48);
-    const link = document.createElement('a');
-    link.href = ep.audioUrl || `/api/episodes/${encodeURIComponent(ep.id)}/audio`;
-    link.download = `${safeTitle || 'commutecast-episode'}.${ext}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  };
-
   const handleConfirmRename = async (patch: { title: string; branchLabel?: string }) => {
     if (!renamingEpisode) return;
     if (onRenameEpisode) {
@@ -163,45 +176,43 @@ export function LibraryView({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
-    if (!res.ok) {
-      throw new Error('重命名接口暂不可用，请刷新页面或检查服务状态');
-    }
+    if (!res.ok) throw new Error('重命名接口暂不可用，请刷新页面或检查服务状态');
   };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setIsDeleting(true);
     setDeleteError(null);
+    const deletedIds = new Set<string>();
     try {
-      const deletedIds = new Set<string>();
-      if (deleteTarget.mode === 'series') {
-        for (const ep of deleteTarget.episodes) {
-          await onDeleteEpisode(ep.id);
-          deletedIds.add(ep.id);
-        }
-        setOpenSeriesProjectId(null);
-      } else if (deleteTarget.mode === 'group') {
-        for (const ep of deleteTarget.branches) {
-          await onDeleteEpisode(ep.id);
-          deletedIds.add(ep.id);
-        }
-      } else {
-        await onDeleteEpisode(deleteTarget.episode.id);
-        deletedIds.add(deleteTarget.episode.id);
+      for (const ep of getDeleteTargetEpisodes(deleteTarget)) {
+        await onDeleteEpisode(ep.id);
+        deletedIds.add(ep.id);
       }
-      if (openSeriesProjectId && deleteTarget.mode !== 'series') {
+      if (deleteTarget.mode === 'batch') {
+        exitBatchMode();
+        showNotice(`已批量删除 ${deletedIds.size} 期播客`);
+      }
+      if (deleteTarget.mode === 'series') {
+        setOpenSeriesProjectId(null);
+      } else if (openSeriesProjectId) {
         const remainingChapters = new Set(
           episodes
             .filter((ep) => ep.projectId === openSeriesProjectId && !deletedIds.has(ep.id))
             .map((ep) => ep.chapterId || ep.groupId || ep.id)
         );
-        if (remainingChapters.size < 2) {
-          setOpenSeriesProjectId(null);
-        }
+        if (remainingChapters.size < 2) setOpenSeriesProjectId(null);
       }
       setDeleteTarget(null);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : '删除失败，请稍后重试');
+      if (deletedIds.size > 0) {
+        setSelectedIds((prev) => prev.filter((id) => !deletedIds.has(id)));
+        setDeleteTarget((prev) => (prev ? narrowDeleteTarget(prev, deletedIds) : null));
+      }
+      const msg = err instanceof Error ? err.message : '删除失败，请稍后重试';
+      setDeleteError(
+        deletedIds.size > 0 ? `已删除 ${deletedIds.size} 期，剩余项删除失败：${msg}` : msg
+      );
     } finally {
       setIsDeleting(false);
     }
@@ -209,38 +220,34 @@ export function LibraryView({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">播客库</h1>
-            {episodes.length > 0 && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
-                {displayItems.length} 项 · {episodes.length} 期
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            成品 MP3 已持久化至 <code className="text-foreground text-xs">{outputDir}</code>
-            <span className="hidden lg:inline">，同系列多章自动折叠为合集，支持右键快捷管理。</span>
-            <span className="lg:hidden">，同系列多章自动折叠为合集，点卡片可展开或管理。</span>
-          </p>
-        </div>
+      <LibraryHeaderBar
+        episodeCount={episodes.length}
+        displayItemCount={displayItems.length}
+        outputDir={outputDir}
+        search={search}
+        batchMode={batchMode}
+        onChangeSearch={(value) => {
+          setSearch(value);
+          setSelectedIds([]);
+        }}
+        onToggleBatchMode={() => (batchMode ? exitBatchMode() : setBatchMode(true))}
+      />
 
-        <div className="relative w-full sm:w-72">
-          <Search
-            className="h-4 w-4 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="搜索播客库"
-            placeholder="搜索标题、系列、作者或版本"
-            className="pl-8"
-          />
-        </div>
-      </div>
+      {batchMode && episodes.length > 0 && (
+        <LibraryBatchToolbar
+          selectedCount={selectedEpisodes.length}
+          totalCount={filtered.length}
+          allSelected={filtered.length > 0 && selectedEpisodes.length === filtered.length}
+          onToggleSelectAll={(checked) =>
+            setSelectedIds(checked ? filtered.map((ep) => ep.id) : [])
+          }
+          onRequestBatchDelete={() => {
+            setDeleteError(null);
+            setDeleteTarget({ mode: 'batch', episodes: selectedEpisodes });
+          }}
+          onExitBatchMode={exitBatchMode}
+        />
+      )}
 
       {(branchNotice || inlineNotice) && (
         <div className="rounded-lg border border-emerald-600/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
@@ -250,10 +257,7 @@ export function LibraryView({
           </div>
           <button
             type="button"
-            onClick={() => {
-              if (inlineNotice) setInlineNotice(null);
-              else onDismissBranchNotice?.();
-            }}
+            onClick={() => (inlineNotice ? setInlineNotice(null) : onDismissBranchNotice?.())}
             aria-label="关闭提示"
             className="opacity-70 hover:opacity-100 shrink-0"
           >
@@ -263,32 +267,9 @@ export function LibraryView({
       )}
 
       {episodes.length === 0 ? (
-        <Card className="py-12 text-center">
-          <CardContent className="flex flex-col items-center gap-4">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <Headphones className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <h2 className="text-base font-medium">播客库里还没有单集</h2>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                在制作台粘贴 YouTube 链接、上传音视频或文本，一键生成后会自动保存至 {outputDir}{' '}
-                并展示在这里。
-              </p>
-            </div>
-            <Button type="button" onClick={onGoCreateNew}>
-              前往制作第一期播客
-            </Button>
-          </CardContent>
-        </Card>
+        <LibraryEmptyState kind="empty" outputDir={outputDir} onGoCreateNew={onGoCreateNew} />
       ) : displayItems.length === 0 ? (
-        <Card className="py-10 text-center">
-          <CardContent className="flex flex-col items-center gap-2">
-            <p className="text-sm font-medium">未找到匹配「{search}」的播客</p>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setSearch('')}>
-              清空搜索关键词
-            </Button>
-          </CardContent>
-        </Card>
+        <LibraryEmptyState kind="no-match" search={search} onClearSearch={() => setSearch('')} />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
           {displayItems.map((item) =>
@@ -301,6 +282,9 @@ export function LibraryView({
                   isPlaying &&
                   item.allEpisodes.some((ep) => ep.id === playingEpisodeId)
                 }
+                selectionMode={batchMode}
+                selectedCount={item.allEpisodes.filter((ep) => selectedSet.has(ep.id)).length}
+                onToggleSelect={() => toggleEpisodeIds(item.allEpisodes.map((ep) => ep.id))}
                 onOpenDrawer={(s) => setOpenSeriesProjectId(s.projectId)}
                 onPlaySeries={handlePlaySeries}
                 onOpenProject={onOpenProject}
@@ -315,6 +299,9 @@ export function LibraryView({
                 branches={item.branches}
                 playingEpisodeId={playingEpisodeId}
                 isPlaying={isPlaying}
+                selectionMode={batchMode}
+                selectedCount={item.branches.filter((ep) => selectedSet.has(ep.id)).length}
+                onToggleSelect={() => toggleEpisodeIds(item.branches.map((ep) => ep.id))}
                 onPlay={(ep) => onPlayEpisode(ep)}
                 onTogglePlay={onTogglePlay}
                 onOpenImmersive={(ep) => onOpenImmersive(ep)}
@@ -323,8 +310,8 @@ export function LibraryView({
                 onShare={handleShare}
                 onEditBranch={onEditBranch}
                 onRequestRename={(ep) => setRenamingEpisode(ep)}
-                onReveal={handleReveal}
-                onDownload={handleDownload}
+                onReveal={revealEpisodeInFolder}
+                onDownload={downloadEpisodeAudio}
                 onDeleteEpisode={(ep, isMultiBranch) => {
                   setDeleteError(null);
                   setDeleteTarget(
@@ -359,8 +346,8 @@ export function LibraryView({
         onEditBranch={onEditBranch}
         onRequestRename={(ep) => setRenamingEpisode(ep)}
         onShare={handleShare}
-        onReveal={handleReveal}
-        onDownload={handleDownload}
+        onReveal={revealEpisodeInFolder}
+        onDownload={downloadEpisodeAudio}
         onDeleteEpisode={(ep, siblingCount) => {
           setDeleteError(null);
           setDeleteTarget(

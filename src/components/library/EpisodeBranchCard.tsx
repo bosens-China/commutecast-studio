@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   BookOpen,
   Download,
+  ExternalLink,
   FolderOpen,
   ListPlus,
   Maximize2,
@@ -15,6 +16,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { cn } from 'cn';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -33,11 +36,15 @@ import type { PodcastEpisode } from '../../types';
 import { getEpisodeCoverSrc } from '../../hooks/useAudioPlayer';
 import { formatFileSize } from '../../utils/podcastPipeline';
 import { EpisodeBranchCardCover } from './EpisodeBranchCardCover';
+import { formatShortEpisodeDate, isSafeHttpUrl, openSafeExternalUrl } from './libraryGrouping';
 
 interface EpisodeBranchCardProps {
   branches: PodcastEpisode[];
   playingEpisodeId: string | null;
   isPlaying: boolean;
+  selectionMode?: boolean;
+  selectedCount?: number;
+  onToggleSelect?: () => void;
   onPlay: (ep: PodcastEpisode) => void;
   onTogglePlay: () => void;
   onOpenImmersive: (ep: PodcastEpisode) => void;
@@ -52,19 +59,13 @@ interface EpisodeBranchCardProps {
   onDeleteAllBranches: (branches: PodcastEpisode[]) => void;
 }
 
-function formatShortDate(ts: number): string {
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(ts));
-}
-
 export function EpisodeBranchCard({
   branches,
   playingEpisodeId,
   isPlaying,
+  selectionMode = false,
+  selectedCount = 0,
+  onToggleSelect,
   onPlay,
   onTogglePlay,
   onOpenImmersive,
@@ -90,6 +91,11 @@ export function EpisodeBranchCard({
   const isCurrentActive = playingEpisodeId === current.id;
   const isCurrentPlaying = isCurrentActive && isPlaying;
   const hasMultipleBranches = branches.length > 1;
+  const hasSourceUrl = isSafeHttpUrl(current.sourceUrl);
+  const allSelected = selectedCount > 0 && selectedCount >= branches.length;
+  const partiallySelected = selectedCount > 0 && selectedCount < branches.length;
+  const PlayStateIcon = isCurrentPlaying ? Pause : Play;
+  const playLabel = isCurrentPlaying ? '暂停' : '播放';
 
   const handleStep = (delta: number) => {
     setBranchIdx((safeIdx + delta + branches.length) % branches.length);
@@ -106,18 +112,42 @@ export function EpisodeBranchCard({
         className="block h-full rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         title="右键卡片可快速重命名、打开文件夹或删除"
       >
-        <Card className="h-full overflow-hidden py-0 gap-0 flex flex-col transition-colors hover:border-foreground/25">
-          <EpisodeBranchCardCover
-            episode={current}
-            coverSrc={coverSrc}
-            showCover={showCover}
-            safeIdx={safeIdx}
-            branchCount={branches.length}
-            isCurrentActive={isCurrentActive}
-            isCurrentPlaying={isCurrentPlaying}
-            onCoverError={() => setFailedCoverIds((prev) => ({ ...prev, [current.id]: true }))}
-            onStepBranch={handleStep}
-          />
+        <Card
+          onClick={selectionMode ? onToggleSelect : undefined}
+          className={cn(
+            'h-full overflow-hidden py-0 gap-0 flex flex-col transition-colors hover:border-foreground/25',
+            selectionMode && 'cursor-pointer select-none',
+            selectionMode &&
+              (allSelected || partiallySelected) &&
+              'ring-2 ring-primary border-primary/50'
+          )}
+        >
+          <div className="relative">
+            {selectionMode && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute top-2.5 left-2.5 z-20 rounded-md bg-background/90 backdrop-blur-xs p-1 shadow-sm border border-border/70"
+              >
+                <Checkbox
+                  checked={allSelected}
+                  indeterminate={partiallySelected}
+                  aria-label={`选择「${current.title}」`}
+                  onCheckedChange={() => onToggleSelect?.()}
+                />
+              </div>
+            )}
+            <EpisodeBranchCardCover
+              episode={current}
+              coverSrc={coverSrc}
+              showCover={showCover}
+              safeIdx={safeIdx}
+              branchCount={selectionMode ? 1 : branches.length}
+              isCurrentActive={isCurrentActive}
+              isCurrentPlaying={isCurrentPlaying}
+              onCoverError={() => setFailedCoverIds((prev) => ({ ...prev, [current.id]: true }))}
+              onStepBranch={handleStep}
+            />
+          </div>
 
           {/* Metadata Body */}
           <div className="p-4 flex-1 flex flex-col gap-1.5 min-w-0">
@@ -137,13 +167,17 @@ export function EpisodeBranchCard({
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">{formatFileSize(current.byteSize)}</span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{formatShortDate(current.createdAt)}</span>
+              <span className="tabular-nums">{formatShortEpisodeDate(current.createdAt)}</span>
             </div>
             {current.projectId && onOpenProject && (
               <button
                 type="button"
-                onClick={() => onOpenProject(current.projectId!)}
-                className="self-start inline-flex items-center gap-1 pt-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                tabIndex={selectionMode ? -1 : undefined}
+                onClick={selectionMode ? undefined : () => onOpenProject(current.projectId!)}
+                className={cn(
+                  'self-start inline-flex items-center gap-1 pt-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors',
+                  selectionMode && 'pointer-events-none opacity-60'
+                )}
               >
                 <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>查看所属章节本</span>
@@ -152,7 +186,12 @@ export function EpisodeBranchCard({
           </div>
 
           {/* Single Non-Wrapping Action Footer */}
-          <div className="px-2.5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-nowrap items-center justify-between gap-2">
+          <div
+            className={cn(
+              'px-2.5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-nowrap items-center justify-between gap-2',
+              selectionMode && 'pointer-events-none opacity-50'
+            )}
+          >
             <div className="flex items-center gap-1.5 shrink-0">
               <Button
                 type="button"
@@ -161,17 +200,8 @@ export function EpisodeBranchCard({
                 className="h-8 px-2.5 text-xs"
                 onClick={handlePlayToggle}
               >
-                {isCurrentPlaying ? (
-                  <>
-                    <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                    暂停
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                    播放
-                  </>
-                )}
+                <PlayStateIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                {playLabel}
               </Button>
 
               <Button
@@ -226,6 +256,12 @@ export function EpisodeBranchCard({
                       查看所属章节本
                     </DropdownMenuItem>
                   )}
+                  {hasSourceUrl && (
+                    <DropdownMenuItem onClick={() => openSafeExternalUrl(current.sourceUrl)}>
+                      <ExternalLink aria-hidden="true" />
+                      打开原网页
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onClick={() => onShare(current)}>
                     <Share2 aria-hidden="true" />
                     分享播放链接
@@ -278,17 +314,8 @@ export function EpisodeBranchCard({
 
       <ContextMenuContent className="min-w-44">
         <ContextMenuItem onClick={handlePlayToggle}>
-          {isCurrentPlaying ? (
-            <>
-              <Pause aria-hidden="true" />
-              暂停
-            </>
-          ) : (
-            <>
-              <Play aria-hidden="true" />
-              播放
-            </>
-          )}
+          <PlayStateIcon aria-hidden="true" />
+          {playLabel}
         </ContextMenuItem>
         <ContextMenuItem onClick={() => onOpenImmersive(current)}>
           <Maximize2 aria-hidden="true" />
@@ -308,6 +335,12 @@ export function EpisodeBranchCard({
           <ContextMenuItem onClick={() => onOpenProject(current.projectId!)}>
             <BookOpen aria-hidden="true" />
             查看所属章节本
+          </ContextMenuItem>
+        )}
+        {hasSourceUrl && (
+          <ContextMenuItem onClick={() => openSafeExternalUrl(current.sourceUrl)}>
+            <ExternalLink aria-hidden="true" />
+            打开原网页
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />

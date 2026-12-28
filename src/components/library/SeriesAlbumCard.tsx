@@ -1,8 +1,18 @@
 import { useState } from 'react';
-import { BookOpen, Headphones, Layers, MoreHorizontal, Play, Trash2 } from 'lucide-react';
+import {
+  BookOpen,
+  ExternalLink,
+  Headphones,
+  Layers,
+  MoreHorizontal,
+  Play,
+  Trash2,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { cn } from 'cn';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -19,11 +29,14 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { getEpisodeCoverSrc } from '../../hooks/useAudioPlayer';
 import { formatTimestamp } from '../../utils/podcastPipeline';
-import type { SeriesLibraryItem } from './libraryGrouping';
+import { isSafeHttpUrl, openSafeExternalUrl, type SeriesLibraryItem } from './libraryGrouping';
 
 interface SeriesAlbumCardProps {
   series: SeriesLibraryItem;
   isSeriesPlaying: boolean;
+  selectionMode?: boolean;
+  selectedCount?: number;
+  onToggleSelect?: () => void;
   onOpenDrawer: (series: SeriesLibraryItem) => void;
   onPlaySeries: (series: SeriesLibraryItem) => void;
   onOpenProject?: (projectId: string) => void;
@@ -33,6 +46,9 @@ interface SeriesAlbumCardProps {
 export function SeriesAlbumCard({
   series,
   isSeriesPlaying,
+  selectionMode = false,
+  selectedCount = 0,
+  onToggleSelect,
   onOpenDrawer,
   onPlaySeries,
   onOpenProject,
@@ -42,6 +58,9 @@ export function SeriesAlbumCard({
 
   const coverSrc = series.coverUrl || getEpisodeCoverSrc(series.coverEpisode);
   const showCover = Boolean(coverSrc && !coverFailed);
+  const hasSourceUrl = isSafeHttpUrl(series.sourceUrl);
+  const allSelected = selectedCount > 0 && selectedCount >= series.episodeCount;
+  const partiallySelected = selectedCount > 0 && selectedCount < series.episodeCount;
   const badgeText = series.totalChapterCount
     ? `系列 · 已生成 ${series.generatedChapterCount} / ${series.totalChapterCount} 章`
     : `系列 · ${series.generatedChapterCount} 章`;
@@ -63,54 +82,93 @@ export function SeriesAlbumCard({
             className="mx-2 h-1.5 rounded-t-md border-x border-t border-border/80 bg-muted/45"
           />
 
-          <Card className="flex-1 overflow-hidden py-0 gap-0 flex flex-col transition-colors hover:border-foreground/25">
-            <button
-              type="button"
-              onClick={() => onOpenDrawer(series)}
-              aria-label={`展开系列「${series.title}」全部章节`}
-              className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-slate-800 via-zinc-900 to-indigo-950 text-left group/cover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-            >
-              {showCover ? (
-                <img
-                  src={coverSrc!}
-                  alt=""
-                  loading="lazy"
-                  onError={() => setCoverFailed(true)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-zinc-200/80">
-                  <Headphones className="h-8 w-8 opacity-80" aria-hidden="true" />
+          <Card
+            onClick={selectionMode ? onToggleSelect : undefined}
+            className={cn(
+              'flex-1 overflow-hidden py-0 gap-0 flex flex-col transition-colors hover:border-foreground/25',
+              selectionMode && 'cursor-pointer select-none',
+              selectionMode &&
+                (allSelected || partiallySelected) &&
+                'ring-2 ring-primary border-primary/50'
+            )}
+          >
+            <div className="relative">
+              {selectionMode && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute top-2.5 left-2.5 z-20 rounded-md bg-background/90 backdrop-blur-xs p-1 shadow-sm border border-border/70"
+                >
+                  <Checkbox
+                    checked={allSelected}
+                    indeterminate={partiallySelected}
+                    aria-label={`选择整套系列「${series.title}」（共 ${series.episodeCount} 期）`}
+                    onCheckedChange={() => onToggleSelect?.()}
+                  />
                 </div>
               )}
-
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-
-              <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 min-w-0">
-                <Badge
-                  variant="secondary"
-                  className="min-w-0 shrink max-w-[85%] bg-black/70 text-white border border-white/15 backdrop-blur-xs gap-1"
-                >
-                  <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span className="truncate tabular-nums">{badgeText}</span>
-                </Badge>
-              </div>
-
-              <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-xs text-white/95 tabular-nums backdrop-blur-xs">
-                  共 {formatTimestamp(series.totalDurationSec)}
-                </span>
-                {isSeriesPlaying && (
-                  <span className="rounded-md bg-primary/90 px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
-                    连播中
-                  </span>
+              <button
+                type="button"
+                onClick={selectionMode ? undefined : () => onOpenDrawer(series)}
+                aria-label={
+                  selectionMode
+                    ? `选择系列「${series.title}」`
+                    : `展开系列「${series.title}」全部章节`
+                }
+                className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-slate-800 via-zinc-900 to-indigo-950 text-left group/cover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                {showCover ? (
+                  <img
+                    src={coverSrc!}
+                    alt=""
+                    loading="lazy"
+                    onError={() => setCoverFailed(true)}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-zinc-200/80">
+                    <Headphones className="h-8 w-8 opacity-80" aria-hidden="true" />
+                  </div>
                 )}
-              </div>
-            </button>
+
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+
+                <div
+                  className={cn(
+                    'absolute top-2.5 right-2.5 flex items-center justify-between gap-2 min-w-0',
+                    selectionMode ? 'left-11' : 'left-2.5'
+                  )}
+                >
+                  <Badge
+                    variant="secondary"
+                    className="min-w-0 shrink max-w-[90%] bg-black/70 text-white border border-white/15 backdrop-blur-xs gap-1"
+                  >
+                    <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate tabular-nums">{badgeText}</span>
+                  </Badge>
+                </div>
+
+                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+                  <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-xs text-white/95 tabular-nums backdrop-blur-xs">
+                    共 {formatTimestamp(series.totalDurationSec)}
+                  </span>
+                  {selectionMode && selectedCount > 0 ? (
+                    <span className="rounded-md bg-primary/90 px-1.5 py-0.5 text-xs font-medium text-primary-foreground tabular-nums">
+                      {partiallySelected
+                        ? `已选 ${selectedCount} / ${series.episodeCount} 期`
+                        : `已选 ${series.episodeCount} 期`}
+                    </span>
+                  ) : isSeriesPlaying ? (
+                    <span className="rounded-md bg-primary/90 px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
+                      连播中
+                    </span>
+                  ) : null}
+                </div>
+              </button>
+            </div>
 
             <button
               type="button"
-              onClick={() => onOpenDrawer(series)}
+              onClick={selectionMode ? undefined : () => onOpenDrawer(series)}
               className="p-4 flex-1 flex flex-col gap-1.5 min-w-0 text-left hover:bg-muted/20 transition-colors"
             >
               <h2 className="text-sm font-semibold leading-snug text-foreground line-clamp-2">
@@ -131,7 +189,12 @@ export function SeriesAlbumCard({
               </div>
             </button>
 
-            <div className="px-2.5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-nowrap items-center justify-between gap-2">
+            <div
+              className={cn(
+                'px-2.5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-nowrap items-center justify-between gap-2',
+                selectionMode && 'pointer-events-none opacity-50'
+              )}
+            >
               <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   type="button"
@@ -184,6 +247,12 @@ export function SeriesAlbumCard({
                       查看所属章节本
                     </DropdownMenuItem>
                   )}
+                  {hasSourceUrl && (
+                    <DropdownMenuItem onClick={() => openSafeExternalUrl(series.sourceUrl)}>
+                      <ExternalLink aria-hidden="true" />
+                      打开原网页
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem variant="destructive" onClick={() => onDeleteSeries(series)}>
                     <Trash2 aria-hidden="true" />
@@ -209,6 +278,12 @@ export function SeriesAlbumCard({
           <ContextMenuItem onClick={() => onOpenProject(series.projectId)}>
             <BookOpen aria-hidden="true" />
             查看所属章节本
+          </ContextMenuItem>
+        )}
+        {hasSourceUrl && (
+          <ContextMenuItem onClick={() => openSafeExternalUrl(series.sourceUrl)}>
+            <ExternalLink aria-hidden="true" />
+            打开原网页
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />

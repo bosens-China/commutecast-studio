@@ -17,6 +17,7 @@ export interface SeriesLibraryItem {
   title: string;
   originalTitle?: string;
   author: string;
+  sourceUrl?: string;
   coverUrl?: string;
   coverEpisode: PodcastEpisode;
   latestCreatedAt: number;
@@ -36,6 +37,69 @@ interface SingleLibraryItem {
 }
 
 export type LibraryDisplayItem = SeriesLibraryItem | SingleLibraryItem;
+
+export function isSafeHttpUrl(url?: string | null): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function openSafeExternalUrl(url?: string | null): void {
+  if (!isSafeHttpUrl(url)) return;
+  window.open(url!.trim(), '_blank', 'noopener,noreferrer');
+}
+
+export function filterEpisodesByQuery(
+  episodes: PodcastEpisode[],
+  projectTitleMap: Map<string, string>,
+  query: string
+): PodcastEpisode[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return episodes;
+  return episodes.filter(
+    (ep) =>
+      ep.title.toLowerCase().includes(q) ||
+      (ep.originalTitle?.toLowerCase().includes(q) ?? false) ||
+      (ep.projectId
+        ? (projectTitleMap.get(ep.projectId)?.toLowerCase().includes(q) ?? false)
+        : false) ||
+      ep.sourceAuthor.toLowerCase().includes(q) ||
+      (ep.branchLabel?.toLowerCase().includes(q) ?? false) ||
+      ep.engineLabel.toLowerCase().includes(q) ||
+      ep.speakers.some((s) => s.toLowerCase().includes(q))
+  );
+}
+
+export function revealEpisodeInFolder(ep: PodcastEpisode): void {
+  void fetch(`/api/episodes/${encodeURIComponent(ep.id)}/reveal`, { method: 'POST' }).catch(
+    () => {}
+  );
+}
+
+export function formatShortEpisodeDate(ts: number): string {
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(ts));
+}
+
+export function downloadEpisodeAudio(ep: PodcastEpisode): void {
+  const isMp3 = ep.audioMimeType.includes('mpeg') || ep.audioMimeType.includes('mp3');
+  const ext = isMp3 ? 'mp3' : 'wav';
+  const safeTitle = ep.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 48);
+  const link = document.createElement('a');
+  link.href = ep.audioUrl || `/api/episodes/${encodeURIComponent(ep.id)}/audio`;
+  link.download = `${safeTitle || 'commutecast-episode'}.${ext}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
 
 function normalizeSeriesTitle(
   project: SourceProjectSummary | undefined,
@@ -110,6 +174,7 @@ export function buildLibraryDisplayItems(
         title: normalizeSeriesTitle(project, sortedChapters),
         originalTitle: project?.originalTitle,
         author: project?.author || sortedChapters[0]?.primaryEpisode.sourceAuthor || '未知来源',
+        sourceUrl: project?.sourceUrl || sortedChapters[0]?.primaryEpisode.sourceUrl,
         coverUrl: project?.coverUrl,
         coverEpisode: sortedChapters[0].primaryEpisode,
         latestCreatedAt,
