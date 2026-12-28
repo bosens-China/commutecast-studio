@@ -10,11 +10,14 @@ import type {
   PresetVoiceOption,
   PublicConfig,
   QueueStateResponse,
+  SourceProjectSummary,
   UsageFailoverEvent,
   VoiceProfile,
   WorkflowSession,
   WorkflowStep,
 } from '../types';
+import { fetchProjects } from '../api/projectsApi';
+import { extractProjectFromWsPayload } from '../components/projects/projectHelpers';
 import { saveEngineSettings, saveSessionDraft, type SessionDraft } from '../utils/storage';
 import { sharedWsClient } from '../utils/wsClient';
 
@@ -43,6 +46,7 @@ export function useWorkspaceSync({
   const [failoverBanner, setFailoverBanner] = useState<UsageFailoverEvent | null>(null);
   const [episodes, setEpisodes] = useState<PodcastEpisode[]>([]);
   const [episodesLoaded, setEpisodesLoaded] = useState(false);
+  const [projects, setProjects] = useState<SourceProjectSummary[]>([]);
   const [voiceProfiles, setVoiceProfiles] = useState<VoiceProfile[]>([]);
   const [mimoPresets, setMimoPresets] = useState<PresetVoiceOption[]>([]);
   const [geminiPresets, setGeminiPresets] = useState<PresetVoiceOption[]>([]);
@@ -53,6 +57,15 @@ export function useWorkspaceSync({
     activeTaskId: null,
     tasks: [],
   });
+
+  const refreshProjects = useCallback(async () => {
+    try {
+      const list = await fetchProjects();
+      setProjects(list);
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const refreshVoices = useCallback(async () => {
     try {
@@ -121,8 +134,8 @@ export function useWorkspaceSync({
     } finally {
       setEpisodesLoaded(true);
     }
-    await refreshVoices();
-  }, [refreshVoices, setEngineSettings, setSession]);
+    await Promise.all([refreshVoices(), refreshProjects()]);
+  }, [refreshProjects, refreshVoices, setEngineSettings, setSession]);
 
   useEffect(() => {
     sharedWsClient.connect();
@@ -138,6 +151,21 @@ export function useWorkspaceSync({
               : [ep, ...prev]
           );
         }
+      } else if (msg.type === 'project:updated') {
+        const deletedId =
+          msg.payload.deleted === true && typeof msg.payload.id === 'string'
+            ? msg.payload.id
+            : null;
+        if (deletedId) {
+          setProjects((prev) => prev.filter((p) => p.id !== deletedId));
+        } else {
+          const updated = extractProjectFromWsPayload(msg.payload);
+          if (updated) {
+            setProjects((prev) => [updated, ...prev.filter((p) => p.id !== updated.id)]);
+          } else {
+            void refreshProjects();
+          }
+        }
       } else if (msg.type === 'doctor:status')
         setDoctorReport(msg.payload as unknown as DoctorReport);
       else if (msg.type === 'usage:failover')
@@ -148,7 +176,7 @@ export function useWorkspaceSync({
       unsub();
       sharedWsClient.disconnect();
     };
-  }, [refreshAll]);
+  }, [refreshAll, refreshProjects]);
 
   useEffect(() => {
     const jobId = initialDraft?.activeJobId;
@@ -263,6 +291,9 @@ export function useWorkspaceSync({
     episodes,
     setEpisodes,
     episodesLoaded,
+    projects,
+    setProjects,
+    refreshProjects,
     voiceProfiles,
     mimoPresets,
     geminiPresets,

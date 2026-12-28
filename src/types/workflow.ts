@@ -27,7 +27,7 @@ type BatchTaskStage =
 
 export interface BatchTask {
   id: string;
-  kind?: 'youtube' | 'audio' | 'text' | 'branch';
+  kind?: 'youtube' | 'audio' | 'text' | 'branch' | 'chapter';
   url: string;
   videoId: string;
   title: string;
@@ -35,6 +35,8 @@ export interface BatchTask {
   coverUrl?: string;
   groupId?: string;
   branchLabel?: string;
+  projectId?: string;
+  chapterId?: string;
   author?: string;
   videoDescription?: string;
   priority: TaskPriority;

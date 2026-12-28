@@ -3,21 +3,18 @@ import { AlertCircle, Loader2, Sparkles, Upload } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { CardContent, CardFooter } from '@/components/ui/card';
-import type { EngineSettings, ExperimentResult } from '../../types';
+import type { EngineSettings, ExperimentResult, PodcastMode } from '../../types';
 import { ActionTooltip } from '../ui/action-tooltip';
 import { StudioQuickPrefs } from './StudioQuickPrefs';
-import type { ChapterTargetMinutes, PodcastMode } from '../../types';
 
 interface StudioMediaTabProps {
   podcastMode: PodcastMode;
-  chapterTargetMinutes: ChapterTargetMinutes;
   customPromptNote: string;
   windowMinutes: number;
   engineSettings: EngineSettings;
   asrDisabledReason: string | null;
   audioAutoReady: boolean;
   onChangePodcastMode: (mode: PodcastMode) => void;
-  onChangeChapterTargetMinutes: (minutes: ChapterTargetMinutes) => void;
   onChangeCustomNote: (note: string) => void;
   onEnqueueAudioTask: (file: File) => void;
   onExtractedForFineTune: (payload: {
@@ -29,14 +26,12 @@ interface StudioMediaTabProps {
 
 export function StudioMediaTab({
   podcastMode,
-  chapterTargetMinutes,
   customPromptNote,
   windowMinutes,
   engineSettings,
   asrDisabledReason,
   audioAutoReady,
   onChangePodcastMode,
-  onChangeChapterTargetMinutes,
   onChangeCustomNote,
   onEnqueueAudioTask,
   onExtractedForFineTune,
@@ -136,10 +131,8 @@ export function StudioMediaTab({
 
       <StudioQuickPrefs
         podcastMode={podcastMode}
-        chapterTargetMinutes={chapterTargetMinutes}
         customPromptNote={customPromptNote}
         onChangePodcastMode={onChangePodcastMode}
-        onChangeChapterTargetMinutes={onChangeChapterTargetMinutes}
         onChangeCustomNote={onChangeCustomNote}
       />
 

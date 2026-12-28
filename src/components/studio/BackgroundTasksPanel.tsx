@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
   Clock,
   Eraser,
@@ -37,6 +38,7 @@ export interface BackgroundTasksPanelProps {
   onClearCompletedHistory: () => void;
   onPlayEpisode?: (episode: PodcastEpisode) => void;
   onOpenImmersive?: (episode: PodcastEpisode) => void;
+  onOpenProject?: (projectId: string) => void;
 }
 
 const STAGE_LABELS: Record<BatchTask['stage'], string> = {
@@ -53,6 +55,7 @@ const KIND_BADGE: Record<NonNullable<BatchTask['kind']>, string> = {
   audio: '音视频',
   text: '文本',
   branch: '分支',
+  chapter: '章节',
 };
 
 export function BackgroundTasksPanel({
@@ -68,6 +71,7 @@ export function BackgroundTasksPanel({
   onClearCompletedHistory,
   onPlayEpisode,
   onOpenImmersive,
+  onOpenProject,
 }: BackgroundTasksPanelProps) {
   const attachInputRef = useRef<HTMLInputElement | null>(null);
   const attachTaskIdRef = useRef<string | null>(null);
@@ -227,6 +231,17 @@ export function BackgroundTasksPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end sm:self-start">
+                  {task.status === 'completed' && task.projectId && onOpenProject && !ep && (
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      onClick={() => onOpenProject(task.projectId!)}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      打开章节本选章
+                    </Button>
+                  )}
                   {task.status === 'completed' && ep && (
                     <>
                       {onPlayEpisode && (
@@ -238,6 +253,17 @@ export function BackgroundTasksPanel({
                         >
                           <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
                           收听
+                        </Button>
+                      )}
+                      {task.projectId && onOpenProject && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => onOpenProject(task.projectId!)}
+                        >
+                          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                          章节本
                         </Button>
                       )}
                       {onOpenImmersive && (

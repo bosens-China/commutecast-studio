@@ -18,7 +18,6 @@ export {
   parseYouTubeCaptionXml,
 } from './youtube';
 export {
-  CHAPTER_TARGET_OPTIONS,
   DEFAULT_VOICE_SPEAKER,
   PODCAST_MODE_LABELS,
   buildSkillPromptPackage,

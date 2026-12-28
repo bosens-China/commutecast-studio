@@ -17,6 +17,7 @@ type WsEventType =
   | 'doctor:status'
   | 'queue:updated'
   | 'episode:created'
+  | 'project:updated'
   | 'install:log'
   | 'install:status'
   | 'usage:recorded'
@@ -149,6 +150,7 @@ interface UsageRecord {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  cachedTokens?: number;
   audioDurationSec?: number;
   searchUsed?: boolean;
   failoverFromFree?: boolean;
@@ -168,6 +170,8 @@ export interface UsageSummary {
   failoverCount: number;
   totalInputTokens: number;
   totalOutputTokens: number;
+  totalCachedTokens?: number;
+  cacheSavedCostCny?: number;
   totalAudioMinutes: number;
   estimatedCostCny: number;
   estimatedCostUsd: number;
@@ -183,6 +187,7 @@ export interface UsageSummary {
     paidCalls: number;
     inputTokens: number;
     outputTokens: number;
+    cachedTokens?: number;
     audioMinutes: number;
     estimatedCostCny: number;
     savedCostCny: number;

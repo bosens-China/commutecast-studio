@@ -79,18 +79,20 @@ export function UsageDashboardCard() {
   };
 
   const totalTokens = (summary?.totalInputTokens ?? 0) + (summary?.totalOutputTokens ?? 0);
+  const totalCachedTokens = summary?.totalCachedTokens ?? 0;
+  const cacheSavedCostCny = summary?.cacheSavedCostCny ?? 0;
   const audioMinutes = (summary?.totalAudioMinutes ?? 0).toFixed(1);
 
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
-        <div className="space-y-0.5">
+        <div className="flex flex-col gap-0.5">
           <CardTitle className="text-sm flex items-center gap-1.5">
             <BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            本地用量与费用账本（~/.commutecast/usage.json）
+            本地用量与费用账本
           </CardTitle>
           <CardDescription className="text-xs">
-            实时统计免费 Key 省下的金额、付费 Key 预估费用与拥堵/超限自动切换次数（1 USD = 7.25
+            实时统计免费额度省下金额、上下文缓存命中节约、付费预估费用与自动接力次数（1 USD = 7.25
             CNY）。
           </CardDescription>
         </div>
@@ -150,8 +152,8 @@ export function UsageDashboardCard() {
           </Alert>
         )}
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-lg bg-muted/45 p-3.5 space-y-1">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
             <div className="text-xs text-muted-foreground">免费累计省下</div>
             <div className="text-lg font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
               {formatCny(summary?.savedCostCny ?? 0)}
@@ -161,7 +163,7 @@ export function UsageDashboardCard() {
             </div>
           </div>
 
-          <div className="rounded-lg bg-muted/45 p-3.5 space-y-1">
+          <div className="rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
             <div className="text-xs text-muted-foreground">付费预估费用</div>
             <div className="text-lg font-semibold tabular-nums text-foreground">
               {formatCny(summary?.estimatedCostCny ?? 0)}
@@ -171,7 +173,21 @@ export function UsageDashboardCard() {
             </div>
           </div>
 
-          <div className="rounded-lg bg-muted/45 p-3.5 space-y-1">
+          <div className="rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
+            <div className="text-xs text-muted-foreground">上下文缓存节约</div>
+            <div
+              className={`text-lg font-semibold tabular-nums ${
+                cacheSavedCostCny > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'
+              }`}
+            >
+              {formatCny(cacheSavedCostCny)}
+            </div>
+            <div className="text-xs text-muted-foreground tabular-nums">
+              命中 {formatTokens(totalCachedTokens)} Token
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
             <div className="text-xs text-muted-foreground">免费→付费接力</div>
             <div className="text-lg font-semibold tabular-nums text-foreground">
               {summary?.failoverCount ?? 0} 次
@@ -179,7 +195,7 @@ export function UsageDashboardCard() {
             <div className="text-xs text-muted-foreground">超限或拥堵自动切</div>
           </div>
 
-          <div className="rounded-lg bg-muted/45 p-3.5 space-y-1">
+          <div className="col-span-2 lg:col-span-1 rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
             <div className="text-xs text-muted-foreground">Token / 音频时长</div>
             <div className="text-lg font-semibold tabular-nums text-foreground">
               {formatTokens(totalTokens)}
@@ -203,12 +219,15 @@ export function UsageDashboardCard() {
                       {row.model}
                     </span>
                     <span className="text-xs tabular-nums text-muted-foreground shrink-0">
-                      {row.calls} 次 · {formatTokens(row.inputTokens + row.outputTokens)} tok
+                      {row.calls} 次 · {formatTokens(row.inputTokens + row.outputTokens)} Token
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
                     <span className="text-emerald-600 dark:text-emerald-400">
                       省下 {formatCny(row.savedCostCny)}
+                      {(row.cachedTokens ?? 0) > 0
+                        ? ` · 缓存 ${formatTokens(row.cachedTokens ?? 0)}`
+                        : ''}
                     </span>
                     <span className="text-foreground">付费 {formatCny(row.estimatedCostCny)}</span>
                   </div>
@@ -224,6 +243,7 @@ export function UsageDashboardCard() {
                     <TableHead className="pl-2">模型</TableHead>
                     <TableHead className="text-right">调用</TableHead>
                     <TableHead className="text-right">Token</TableHead>
+                    <TableHead className="text-right">缓存命中</TableHead>
                     <TableHead className="text-right">省下</TableHead>
                     <TableHead className="text-right pr-2">预估费用</TableHead>
                   </TableRow>
@@ -235,6 +255,9 @@ export function UsageDashboardCard() {
                       <TableCell className="text-right tabular-nums text-xs">{row.calls}</TableCell>
                       <TableCell className="text-right tabular-nums text-xs">
                         {formatTokens(row.inputTokens + row.outputTokens)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
+                        {(row.cachedTokens ?? 0) > 0 ? formatTokens(row.cachedTokens ?? 0) : '—'}
                       </TableCell>
                       <TableCell className="text-right tabular-nums text-xs text-emerald-600 dark:text-emerald-400">
                         {formatCny(row.savedCostCny)}
@@ -294,9 +317,14 @@ export function UsageDashboardCard() {
                     {rec.searchUsed && (
                       <span className="text-xs text-blue-600 dark:text-blue-400">+搜索</span>
                     )}
+                    {(rec.cachedTokens ?? 0) > 0 && (
+                      <span className="text-xs text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        缓存 {formatTokens(rec.cachedTokens ?? 0)}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-3 tabular-nums text-xs text-muted-foreground shrink-0">
-                    <span>{formatTokens(rec.inputTokens + rec.outputTokens)} tok</span>
+                    <span>{formatTokens(rec.inputTokens + rec.outputTokens)} Token</span>
                     <span
                       className={
                         rec.keyTier === 'free'

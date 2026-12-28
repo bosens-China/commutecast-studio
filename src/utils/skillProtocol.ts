@@ -3,7 +3,7 @@ import { formatTimestamp, formatTranscriptLines } from './youtube';
 
 export { DEFAULT_VOICE_SPEAKER, parseChapterPodcastScript } from './scriptParser';
 
-export const CHAPTER_TARGET_OPTIONS: Record<
+const CHAPTER_TARGET_OPTIONS: Record<
   ChapterTargetMinutes,
   { label: string; shortLabel: string; charBudget: number; rangeLabel: string }
 > = {

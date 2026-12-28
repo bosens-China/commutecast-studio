@@ -1,7 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import type {
   AppView,
-  ChapterTargetMinutes,
   EngineSettings,
   PodcastCastMember,
   PodcastChapter,
@@ -160,22 +159,6 @@ export function useWorkspaceActions({
     [handleUpdateSettings, setServerConfig]
   );
 
-  const handleChangeChapterTargetMinutes = useCallback(
-    (minutes: ChapterTargetMinutes) => {
-      setSession((p) => ({ ...p, chapterTargetMinutes: minutes }));
-      void fetch('/api/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ defaultChapterTargetMinutes: minutes }),
-      })
-        .then(async (r) => {
-          if (r.ok) setServerConfig((await r.json()) as PublicConfig);
-        })
-        .catch(() => {});
-    },
-    [setSession, setServerConfig]
-  );
-
   const handleDirectTextToSynthesize = useCallback(
     (rawText: string, title?: string) => {
       const parsed = parsePodcastScript(rawText);
@@ -327,7 +310,6 @@ export function useWorkspaceActions({
     handleApplyChapters,
     handleSelectChapter,
     handleSelectProfile,
-    handleChangeChapterTargetMinutes,
     handleDirectTextToSynthesize,
     handleLoadSample,
     handleEnqueueYouTubeUrls,

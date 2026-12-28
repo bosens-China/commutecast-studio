@@ -22,6 +22,7 @@ export interface StudioRightRailProps {
   onLoadSample: () => void;
   onPlayEpisode?: (episode: PodcastEpisode) => void;
   onOpenImmersive?: (episode: PodcastEpisode) => void;
+  onOpenProject?: (projectId: string) => void;
   onOpenLibrary?: () => void;
 }
 
@@ -54,6 +55,7 @@ export function StudioRightRail({
   onLoadSample,
   onPlayEpisode,
   onOpenImmersive,
+  onOpenProject,
   onOpenLibrary,
 }: StudioRightRailProps) {
   const [failedCoverIds, setFailedCoverIds] = useState<Record<string, boolean>>({});
@@ -79,6 +81,7 @@ export function StudioRightRail({
           onClearCompletedHistory={onClearCompletedHistory}
           onPlayEpisode={onPlayEpisode}
           onOpenImmersive={onOpenImmersive}
+          onOpenProject={onOpenProject}
         />
       ) : (
         <Card size="sm">

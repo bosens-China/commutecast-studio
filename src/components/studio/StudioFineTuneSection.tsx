@@ -1,7 +1,6 @@
 import { AudioWaveform, FileText, Sparkles } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type {
-  ChapterTargetMinutes,
   EngineSettings,
   ExperimentResult,
   LocalTtsCapabilities,
@@ -45,7 +44,6 @@ interface StudioFineTuneSectionProps {
   latestEpisode: PodcastEpisode | null;
   onSelectStep: (step: WorkflowStep) => void;
   onUpdateSession: (patch: Partial<WorkflowSession>) => void;
-  onChangeChapterTargetMinutes: (minutes: ChapterTargetMinutes) => void;
   onSetSegments: (segments: ScriptSegment[]) => void;
   onSetDirectText: (res: ExperimentResult, title?: string) => void;
   onApplyChapters: (
@@ -218,7 +216,6 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
           localFallbackIsSingleDefault={localFallbackIsSingleDefault}
           rewriteDisabledReason={readiness.rewriteDisabledReason}
           onChangePodcastMode={(podcastMode) => props.onUpdateSession({ podcastMode })}
-          onChangeChapterTargetMinutes={props.onChangeChapterTargetMinutes}
           onChangeRewriteModel={(rewriteModel) => props.onUpdateSession({ rewriteModel })}
           onChangeEnableSearch={(enableSearch) => props.onUpdateSession({ enableSearch })}
           onChangeCustomNote={(customPromptNote) => props.onUpdateSession({ customPromptNote })}

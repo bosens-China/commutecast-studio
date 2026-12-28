@@ -53,7 +53,6 @@ interface RewriteStageProps {
   localFallbackIsSingleDefault?: boolean;
   rewriteDisabledReason: string | null;
   onChangePodcastMode: (mode: PodcastMode) => void;
-  onChangeChapterTargetMinutes: (minutes: ChapterTargetMinutes) => void;
   onChangeRewriteModel: (model: RewriteModel) => void;
   onChangeEnableSearch: (enabled: boolean) => void;
   onChangeCustomNote: (note: string) => void;
@@ -318,7 +317,6 @@ export function RewriteStage(props: RewriteStageProps) {
           pasteNotice={pasteNotice}
           onChangeModeTab={setModeTab}
           onChangePodcastMode={props.onChangePodcastMode}
-          onChangeChapterTargetMinutes={props.onChangeChapterTargetMinutes}
           onChangeRewriteModel={props.onChangeRewriteModel}
           onChangeEnableSearch={props.onChangeEnableSearch}
           onChangeCustomNote={props.onChangeCustomNote}

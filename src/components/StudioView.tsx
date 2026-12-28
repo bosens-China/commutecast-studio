@@ -3,7 +3,6 @@ import { PanelRightClose, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type {
   BatchTask,
-  ChapterTargetMinutes,
   EngineSettings,
   ExperimentResult,
   LocalTtsCapabilities,
@@ -14,6 +13,8 @@ import type {
   RewriteQualityReport,
   ScriptSegment,
   SettingsTab,
+  SourceProjectDetail,
+  SourceProjectSummary,
   SpeakerVoiceConfig,
   VideoMeta,
   VoiceProfile,
@@ -23,6 +24,7 @@ import type {
 import type { ReadinessSummary } from '../utils/readiness';
 import { StudioInputCard } from './studio/StudioInputCard';
 import { BackgroundTasksPanel } from './studio/BackgroundTasksPanel';
+import { LongVideoProjectsCard } from './studio/LongVideoProjectsCard';
 import { StudioFineTuneSection } from './studio/StudioFineTuneSection';
 import { StudioRightRail } from './studio/StudioRightRail';
 
@@ -40,12 +42,12 @@ export interface StudioViewProps {
   hasGeminiPaidKey: boolean;
   episodes: PodcastEpisode[];
   latestEpisode: PodcastEpisode | null;
+  projects: SourceProjectSummary[];
   queueTasks: BatchTask[];
   queueEnabled: boolean;
   onToggleFineTune: (open: boolean) => void;
   onSelectStep: (step: WorkflowStep) => void;
   onUpdateSession: (patch: Partial<WorkflowSession>) => void;
-  onChangeChapterTargetMinutes: (minutes: ChapterTargetMinutes) => void;
   onSetSegments: (segments: ScriptSegment[]) => void;
   onApplyChapters: (
     title: string,
@@ -76,6 +78,8 @@ export interface StudioViewProps {
   onPlayEpisode?: (episode: PodcastEpisode) => void;
   onOpenImmersive?: (episode: PodcastEpisode) => void;
   onOpenLibrary?: () => void;
+  onOpenProject: (projectId: string) => void;
+  onProjectCreated: (project: SourceProjectDetail) => void;
   onOpenVoiceLibrary: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onRefreshVoices: () => Promise<void>;
@@ -89,6 +93,7 @@ export function StudioView(props: StudioViewProps) {
     readiness,
     voiceNames,
     episodes,
+    projects,
     queueTasks,
     queueEnabled,
   } = props;
@@ -146,6 +151,8 @@ export function StudioView(props: StudioViewProps) {
     <StudioInputCard
       videoUrl={session.videoUrl}
       existingActiveVideoIds={existingActiveVideoIds}
+      projects={projects}
+      rewriteModel={session.rewriteModel}
       directTextInitial={session.directText?.rawText ?? ''}
       podcastMode={session.podcastMode}
       chapterTargetMinutes={session.chapterTargetMinutes}
@@ -159,7 +166,6 @@ export function StudioView(props: StudioViewProps) {
       synthesizeDisabledReason={readiness.synthesizeDisabledReason}
       onChangeUrl={(videoUrl) => props.onUpdateSession({ videoUrl })}
       onChangePodcastMode={(podcastMode) => props.onUpdateSession({ podcastMode })}
-      onChangeChapterTargetMinutes={props.onChangeChapterTargetMinutes}
       onChangeCustomNote={(customPromptNote) => props.onUpdateSession({ customPromptNote })}
       onEnqueueYouTubeUrls={props.onEnqueueYouTubeUrls}
       onEnqueueAudioTask={props.onEnqueueAudioTask}
@@ -176,6 +182,8 @@ export function StudioView(props: StudioViewProps) {
         props.onToggleFineTune(true);
       }}
       onOpenSettings={props.onOpenSettings}
+      onOpenProject={props.onOpenProject}
+      onProjectCreated={props.onProjectCreated}
     />
   );
 
@@ -193,6 +201,7 @@ export function StudioView(props: StudioViewProps) {
       onClearCompletedHistory={props.onClearCompletedHistory}
       onPlayEpisode={props.onPlayEpisode}
       onOpenImmersive={props.onOpenImmersive}
+      onOpenProject={props.onOpenProject}
     />
   );
 
@@ -214,7 +223,6 @@ export function StudioView(props: StudioViewProps) {
       latestEpisode={props.latestEpisode}
       onSelectStep={props.onSelectStep}
       onUpdateSession={props.onUpdateSession}
-      onChangeChapterTargetMinutes={props.onChangeChapterTargetMinutes}
       onSetSegments={props.onSetSegments}
       onSetDirectText={handleSetDirectText}
       onApplyChapters={props.onApplyChapters}
@@ -266,9 +274,12 @@ export function StudioView(props: StudioViewProps) {
           {fineTuneNode}
         </div>
       ) : (
-        <div className="space-y-6 min-w-0">
+        <div className="flex flex-col gap-6 min-w-0">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-7 min-w-0">{inputCardNode}</div>
+            <div className="lg:col-span-7 min-w-0 flex flex-col gap-6">
+              {inputCardNode}
+              <LongVideoProjectsCard projects={projects} onOpenProject={props.onOpenProject} />
+            </div>
             <div className="lg:col-span-5 min-w-0">
               <StudioRightRail
                 queueTasks={queueTasks}
@@ -284,6 +295,7 @@ export function StudioView(props: StudioViewProps) {
                 onLoadSample={props.onLoadSample}
                 onPlayEpisode={props.onPlayEpisode}
                 onOpenImmersive={props.onOpenImmersive}
+                onOpenProject={props.onOpenProject}
                 onOpenLibrary={props.onOpenLibrary}
               />
             </div>

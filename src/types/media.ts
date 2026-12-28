@@ -77,6 +77,9 @@ export interface PodcastEpisode {
   branchLabel?: string;
   parentEpisodeId?: string;
   sourceJobId?: string;
+  projectId?: string;
+  chapterId?: string;
+  chapterIndex?: number;
   ttsEngine?: TtsEngine;
   speakerBindings?: SpeakerBinding[];
   sourceUrl: string;
