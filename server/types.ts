@@ -48,6 +48,7 @@ export interface AppConfig {
   defaultWindowMinutes: number;
   defaultChapterTargetMinutes: ChapterTargetMinutes;
   speechPacing: SpeechPacingPreset;
+  listenerProfile?: string;
   setupCompleted: boolean;
   workflowProfile: WorkflowProfile;
   defaultCookiesBrowser: CookiesBrowser;

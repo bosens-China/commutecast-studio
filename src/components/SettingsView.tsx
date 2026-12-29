@@ -31,6 +31,7 @@ import type {
 import { ApiKeyPoolCard } from './keys/ApiKeyPoolCard';
 import { UsageDashboardCard } from './keys/UsageDashboardCard';
 import { EngineSettingsView } from './EngineSettingsView';
+import { ListenerProfileCard } from './ListenerProfileCard';
 
 const SPEECH_PACING_OPTIONS: Array<{
   value: SpeechPacingPreset;
@@ -259,6 +260,8 @@ export function SettingsView({
               )}
             </CardContent>
           </Card>
+
+          <ListenerProfileCard config={config} onConfigUpdated={onConfigUpdated} />
 
           <Card>
             <CardHeader>

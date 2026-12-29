@@ -37,6 +37,7 @@ export interface OptimizeScriptInput {
   model?: GeminiRewriteModel;
   enableSearch?: boolean;
   customNote?: string;
+  listenerProfile?: string;
   videoTitle?: string;
   videoDescription?: string;
   voiceCount?: number;
@@ -177,6 +178,7 @@ export async function runRewriteAgent(
     loadConfig(),
   ]);
   const speechPacing: SpeechPacingPreset = input.speechPacing ?? config.speechPacing ?? 'balanced';
+  const listenerProfile = (input.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
 
   const defaultVoiceId =
     catalog.presets[0]?.id ||
@@ -198,9 +200,9 @@ export async function runRewriteAgent(
     '核心硬性约束：',
     '1. 严格忠实原作者原意：完整保留作者核心观点、立场、论证逻辑与关键数据，严禁歪曲原意或凭空编造数据；润色、类比与背景科普仅用于帮助听众听懂原意。',
     '2. 去除所有视觉指代词（看屏幕/如图/点击按钮）、Markdown 符号（**、```）、URL 与舞台动作括号（（笑声）/[鼓掌]）。',
-    '3. 技术视频听觉转译：代码演示讲「输入→转换→解决的痛点」；架构图按「数据从入口到出口」顺次口播；性能图表转为「快了多少倍 + 体感类比」。',
-    '4. 生僻术语 10 秒背景科普：首次出现冷门技术词/缩写（如 AST、零拷贝、RAG、eBPF、Rolldown）时，顺嘴用 1 句大白话交代背景和作用；如已开启联网搜索工具，优先核实不确定的新技术名词、版本与人名。',
-    '5. 深度本地化与发音友好：海外价格、单位、欧美产品梗转为中文听众秒懂的参照；避免让 TTS 读劈叉的符号堆叠。',
+    '3. 具体小例子落地与因果闭环：代码演示讲「输入→转换→解决的痛点」；架构图按「入口到出口」口播；抽象或跨领域概念先拆清 2–3 个承重墙名词并配 1 个具体小例子再讲机制，把「痛点→设计原因→收益/代价」讲透；看似矛盾的现象必补齐中间程度差/阈值差，严禁逻辑跳步让听众靠猜。',
+    '4. 陌生名词与英文单词自然介绍背景：保留真实行业/技术英文词，不强行硬译成别扭纯中文；首次出现陌生专业词或英文单词时，用自然口语顺嘴交代 1 句背景与用途（可按需带出中文意思，跳过听众画像已懂的本行常识）；如已开启联网搜索工具，优先核实不确定的新技术名词、版本与人名。',
+    '5. 单位本地化与发音友好：英文计量单位转为中文日常说法（如 gigabytes→G、milliseconds→毫秒、billion→十亿）；海外价格与产品梗转为中文听众秒懂的参照；避免让 TTS 读劈叉的符号堆叠。',
     '6. 脱屏降密与自然回顾：每段只讲透 1 个小点，控制在 70–150 字（绝对不超过 240 字），每 2–3 个要点用自然日常口语顺嘴回顾主线（切勿把规则术语念出口），并附带 2–6 字清晰语气提示（style）。',
     '7. 不设人为分段数量上限，请按目标音频时长与中文字数预算写饱满；20–30 分钟原素材若目标为 20–30 分钟一章，请合并为 1 个饱满深度章，不要切碎。',
     '8. 角色名纯净不含〔〕括号；原素材为单人演讲时严禁编造多人圆桌（multi）。',
@@ -210,6 +212,9 @@ export async function runRewriteAgent(
   const initialPrompt = [
     skillProtocol,
     catalog.catalogMarkdown,
+    listenerProfile
+      ? `### 听众背景与讲解偏好（Listener Profile）\n以下为听众长期偏好，请在不违背原作者原意与事实的前提下，据此校准科普深度、因果铺垫与信息密度：\n${listenerProfile}`
+      : '',
     `动态配置：\n- 播客形式要求：${MODE_INSTRUCTIONS[requestedMode]}\n- 原素材实测说话人数：${sourceDetectedSpeakers} 人\n- 单章目标音频时长与字数预算：${formatChapterTargetGuidance(targetMinutes, catalog.engine, speechPacing)}`,
     isLongTranscript
       ? '- 超长素材多章策略：请通读全部素材，先在内心按主题/演讲边界合并规划若干独立章节（每章对齐目标时长），然后完整输出所有章节，绝不中途省略或截断。'

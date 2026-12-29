@@ -75,6 +75,7 @@ interface SkillPromptPackageOptions {
   mode?: PodcastMode;
   targetChapterMinutes?: ChapterTargetMinutes;
   targetDurationLabel?: string;
+  listenerProfile?: string;
   customNote?: string;
   engineHint?: string;
   allowCustomVoiceProposal?: boolean;
@@ -145,9 +146,9 @@ const CANONICAL_SKILL_V2_BASE = `# CommuteCast Studio 播客改写协作 Skill�
 
 ## 核心铁律
 1. **彻底去视觉化**：严禁“看屏幕左边/如图/点击这个按钮”等视觉指代词。
-2. **代码/架构图/对比图听觉转译**：代码演示讲「输入→转换→解决的痛点」；架构图按「数据从入口到出口」顺次口播；性能图表转为「快了多少倍 + 体感类比」。
-3. **生僻术语 10 秒背景科普**：首次出现冷门技术词/缩写（如 AST、零拷贝、RAG、eBPF、Rolldown）时，顺嘴用 1 句大白话交代背景和作用。
-4. **深度本地化与发音友好**：海外价格、单位、欧美产品梗转为中文听众秒懂的参照；避免让 TTS 读劈叉的符号堆叠。
+2. **具体小例子落地与因果闭环**：代码演示讲「输入→转换→解决的痛点」；架构图按「入口到出口」口播；抽象或跨领域机制先拆清关键名词并配 1 个具体小例子再报指标；看似矛盾的现象必补齐中间阈值差防逻辑跳步。
+3. **陌生名词与英文单词自然介绍背景**：保留真实行业/技术英文词，不强行硬译成别扭纯中文；首次出现陌生专业词或英文单词时，自然顺嘴用 1 句大白话交代背景与用途（可选带出中文意思）。
+4. **单位本地化与发音友好**：英文计量单位转为中文日常说法（如 gigabytes→G、milliseconds→毫秒）；避免让 TTS 读劈叉的符号堆叠。
 5. **校验专有名词**：结合视频简介与上下文修正自动字幕错字。
 6. **口语化与呼吸感**：每轮发言 **2–4 句短句（60–180 字）**，自然口语过渡。
 7. **内容驱动形式约束**：
@@ -194,6 +195,7 @@ export function buildSkillPromptPackage(options: SkillPromptPackageOptions): str
     mode = 'auto',
     targetChapterMinutes = 45,
     targetDurationLabel,
+    listenerProfile,
     customNote,
     engineHint,
     allowCustomVoiceProposal,
@@ -242,6 +244,11 @@ export function buildSkillPromptPackage(options: SkillPromptPackageOptions): str
   } else if (allowCustomVoiceProposal === false) {
     dynamicLines.push(
       '- 自定义声线提案：禁止！当前引擎仅支持上方固定 `voice_id` 列表，请直接从列表中选择。'
+    );
+  }
+  if (listenerProfile?.trim()) {
+    dynamicLines.push(
+      `- 听众背景与讲解偏好（请严格按此知识水位与节奏定制，且仍遵守忠实原意铁律）：\n  ${listenerProfile.trim().replace(/\n+/g, '\n  ')}`
     );
   }
   if (customNote?.trim()) dynamicLines.push(`- 用户补充要求：${customNote.trim()}`);

@@ -44,6 +44,7 @@ export const configPatchSchema = z.object({
     .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
     .optional(),
   speechPacing: SPEECH_PACING_ENUM.optional(),
+  listenerProfile: z.string().max(1200).optional(),
   setupCompleted: z.boolean().optional(),
   workflowProfile: z.enum(['hybrid-free', 'cloud-full', 'local-offline']).optional(),
   defaultCookiesBrowser: z.enum(COOKIES_BROWSERS).optional(),
@@ -77,6 +78,7 @@ function getDefaultConfig(): AppConfig {
     defaultWindowMinutes: 45,
     defaultChapterTargetMinutes: 45,
     speechPacing: 'balanced',
+    listenerProfile: '',
     setupCompleted: false,
     workflowProfile: 'hybrid-free',
     defaultCookiesBrowser: 'none',
@@ -126,6 +128,9 @@ export async function saveConfig(patch: ConfigPatch): Promise<AppConfig> {
     ...current,
     ...validated,
   };
+  if (validated.listenerProfile !== undefined) {
+    next.listenerProfile = validated.listenerProfile.trim();
+  }
 
   if (validated.ttsEngine) {
     next.ttsMode = validated.ttsEngine === 'local' ? 'local' : 'cloud';

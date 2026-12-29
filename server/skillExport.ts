@@ -149,6 +149,7 @@ export interface ExportSkillOptions {
   voiceCount?: number;
   voices?: string[];
   customNote?: string;
+  listenerProfile?: string;
 }
 
 export interface SkillTemplateResult {
@@ -173,6 +174,7 @@ export async function buildSkillTemplateMarkdown(options?: {
   mode?: PodcastMode;
   targetChapterMinutes?: ChapterTargetMinutes;
   speechPacing?: SpeechPacingPreset;
+  listenerProfile?: string;
 }): Promise<SkillTemplateResult> {
   const [skillDoc, catalog, config] = await Promise.all([
     loadCanonicalSkillMarkdown(),
@@ -182,6 +184,7 @@ export async function buildSkillTemplateMarkdown(options?: {
   const mode: PodcastMode = options?.mode ?? 'auto';
   const targetMinutes: ChapterTargetMinutes = options?.targetChapterMinutes ?? 45;
   const speechPacing: SpeechPacingPreset = options?.speechPacing ?? config.speechPacing;
+  const listenerProfile = (options?.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
 
   const contextLines: string[] = [
     '## 运行时动态补充栏（CommuteCast Studio Skill v2 实时模板）',
@@ -190,6 +193,11 @@ export async function buildSkillTemplateMarkdown(options?: {
     `- **期望播客形式**：${MODE_LABELS[mode]}`,
     `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes, catalog.engine, speechPacing)}`,
     TECH_LISTENING_GUIDANCE,
+    ...(listenerProfile
+      ? [
+          `- **听众背景与讲解偏好（请严格按此知识水位与节奏定制，且仍遵守忠实原意铁律）**：\n  ${listenerProfile.replace(/\n+/g, '\n  ')}`,
+        ]
+      : []),
     `- **顶部 YAML Frontmatter 规范**：请务必以 \`---\` 包裹输出 \`protocol: commutecast-v2\`、\`title\`、\`mode\`、\`mode_reason\`、\`engine_hint: ${catalog.engine}\`、\`target_minutes: ${targetMinutes}\` 与 \`cast\`（含 \`role\`、\`voice_id\`、\`persona\`${catalog.allowCustomVoiceProposal ? '，按需含 `voice_design_prompt`' : ''}）。`,
     '',
     catalog.catalogMarkdown,
@@ -251,6 +259,12 @@ export async function buildSkillExportMarkdown(options: ExportSkillOptions): Pro
   }
   if (options.voices && options.voices.length > 0) {
     contextLines.push(`- **用户补充音色人设**：${options.voices.join('；')}`);
+  }
+  const listenerProfile = (options.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
+  if (listenerProfile) {
+    contextLines.push(
+      `- **听众背景与讲解偏好（请严格按此知识水位与节奏定制，且仍遵守忠实原意铁律）**：\n  ${listenerProfile.replace(/\n+/g, '\n  ')}`
+    );
   }
   if (options.customNote?.trim()) {
     contextLines.push(`- **用户额外要求**：${options.customNote.trim()}`);

@@ -72,6 +72,7 @@ export function StudioRoutePage({ search }: { search: StudioSearch }) {
       geminiPresets={ws.geminiPresets}
       localCapabilities={ws.localCapabilities}
       hasGeminiPaidKey={Boolean(ws.serverConfig?.hasGeminiPaidKey)}
+      listenerProfile={ws.serverConfig?.listenerProfile}
       episodes={ws.episodes}
       latestEpisode={ws.latestEpisode}
       projects={ws.projects}

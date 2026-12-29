@@ -50,6 +50,7 @@ interface RewriteStageProps {
   engineSettings: EngineSettings;
   voiceNames: string[];
   hasGeminiPaidKey: boolean;
+  listenerProfile?: string;
   localFallbackIsSingleDefault?: boolean;
   rewriteDisabledReason: string | null;
   onChangePodcastMode: (mode: PodcastMode) => void;
@@ -115,6 +116,7 @@ export function RewriteStage(props: RewriteStageProps) {
         targetChapterMinutes: chapterTargetMinutes,
         engineHint: engineSettings.ttsEngine,
         allowCustomVoiceProposal: engineSettings.ttsEngine !== 'gemini',
+        listenerProfile: props.listenerProfile,
         customNote: customPromptNote,
         availableVoiceCount: Math.max(1, voiceNames.length),
         voicePersonas: voiceNames.map((name) => ({ name })),
@@ -128,6 +130,7 @@ export function RewriteStage(props: RewriteStageProps) {
       podcastMode,
       chapterTargetMinutes,
       engineSettings.ttsEngine,
+      props.listenerProfile,
       customPromptNote,
       voiceNames,
     ]
@@ -306,6 +309,7 @@ export function RewriteStage(props: RewriteStageProps) {
           chapterTargetMinutes={chapterTargetMinutes}
           rewriteModel={props.rewriteModel}
           enableSearch={props.enableSearch}
+          listenerProfile={props.listenerProfile}
           customPromptNote={customPromptNote}
           ttsEngine={engineSettings.ttsEngine}
           voiceNames={voiceNames}

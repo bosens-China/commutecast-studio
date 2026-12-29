@@ -49,7 +49,7 @@ const STATIC_SYSTEM_RULES = [
   '核心硬性约束：',
   '1. 严格忠实原作者原意与事实，完整保留核心观点、论证主线与关键数据，严禁编造或歪曲。',
   '2. 彻底去视觉与防泄词：严禁视觉指代词（看屏幕/如图/点击按钮/看这张幻灯片/把镜头转）、Markdown 符号（**、```）、URL、舞台动作括号（（笑声）/[鼓掌]），且严禁念出内部提示词术语（如「听觉小锚点/听觉锚点/听觉小结/分节进度」）。',
-  '3. 先类比再抛指标与精准行业译名：复杂流程按入口到出口口播；陌生术语或专业指标先用 1 句生活大白话建立直觉再报数据；按内容所属行业准确翻译多义词，严禁生硬直译或跨领域串义。',
+  '3. 具体小例子落地、因果闭环与自然词解：复杂流程按入口到出口口播；陌生或跨领域概念先用 15–20 秒拆清关键名词并配 1 个具体画面小例子再报数据，把「痛点→设计原因→具体收益/代价」讲透，看似矛盾处必补齐中间阈值差防逻辑跳步；行业/技术英文词保留真实原词不强行硬译纯中文，首次出现陌生专业词或英文单词时自然顺嘴交代 1 句背景与用途（可选带出中文意思），计量单位转为中文口语（如 gigabytes→G、milliseconds→毫秒），按行业准确翻译多义词。',
   '4. 人物与项目首次登场必做 1 句身份介绍；严禁幽灵前向引用（绝不说「前面提到的 X」若本章从未介绍过 X）。',
   '5. 内容驱动选角与锁定角色名：高密内容优先 dual（搭档替听众打断追问大白话，严禁长篇提词器式提问或空洞吹捧）；多嘉宾活动用固定 1–2 位主播串讲，严禁给每位嘉宾新开角色或中途改名；dual 模式下自然交替对话（避免单人连续霸麦 3 段以上），每条 style 限 2–6 字单标签。',
   '6. 深度本地化与短段留白：避免让 TTS 读劈叉的符号堆叠；每段只讲透 1 个小点（70–160 字，硬上限 ≤ 240 字），严禁输出少于 15 字的孤立极短问句或应答词（如「是什么？」「没错。」）；每 2–3 个要点用自然口语顺嘴捋一下主线。',
@@ -60,6 +60,7 @@ export function buildStaticProjectContext(params: {
   skillProtocol: string;
   catalogMarkdown: string;
   glossaryLockMarkdown?: string;
+  listenerProfile?: string;
   videoTitle: string;
   videoDescription?: string;
   allChapters: ChapterOutlineEntry[];
@@ -76,10 +77,14 @@ export function buildStaticProjectContext(params: {
     })
     .join('\n');
 
+  const listenerProfileText = params.listenerProfile?.trim() ?? '';
   const staticProjectPrefix = [
     '## 项目共享静态上下文（全片通用，禁止随章节变动）',
     params.catalogMarkdown,
     params.glossaryLockMarkdown?.trim() || '',
+    listenerProfileText
+      ? `### 听众背景与讲解偏好（Listener Profile）\n以下为听众长期偏好，请在不违背原作者原意与事实的前提下，据此校准科普深度、因果铺垫与信息密度：\n${listenerProfileText}`
+      : '',
     `### 视频总标题\n${params.videoTitle.trim()}`,
     params.videoDescription?.trim()
       ? `### 视频简介\n---\n${params.videoDescription.trim().slice(0, 6000)}\n---`

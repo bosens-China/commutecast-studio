@@ -64,6 +64,7 @@ export interface WriteChapterScriptInput {
   keyPolicy?: GeminiKeyPolicy;
   enableSearch?: boolean;
   customNote?: string;
+  listenerProfile?: string;
   ttsEngine?: TtsEngine;
   speechPacing?: SpeechPacingPreset;
   paddingSec?: number;
@@ -103,7 +104,9 @@ export async function writeChapterScript(
   input: WriteChapterScriptInput,
   caller: ChapterWriterCaller = defaultChapterWriterCaller
 ): Promise<WriteChapterScriptResult> {
-  const effectivePolicy = input.keyPolicy ?? (await loadConfig()).geminiKeyPolicy;
+  const config = await loadConfig();
+  const effectivePolicy = input.keyPolicy ?? config.geminiKeyPolicy;
+  const listenerProfile = (input.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
   const allowModelFallback = !input.model;
   let activeModel: GeminiRewriteModel = input.model
     ? input.model === 'gemini-3.5-flash-lite'
@@ -193,6 +196,7 @@ export async function writeChapterScript(
     skillProtocol,
     catalogMarkdown: catalog.catalogMarkdown,
     glossaryLockMarkdown,
+    listenerProfile,
     videoTitle: input.videoTitle,
     videoDescription: input.videoDescription,
     allChapters: input.allChapters,

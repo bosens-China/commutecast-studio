@@ -16,6 +16,7 @@ interface RewriteModeTabsCardProps {
   chapterTargetMinutes: ChapterTargetMinutes;
   rewriteModel: RewriteModel;
   enableSearch: boolean;
+  listenerProfile?: string;
   customPromptNote: string;
   ttsEngine: TtsEngine;
   voiceNames: string[];
@@ -48,6 +49,7 @@ export function RewriteModeTabsCard({
   chapterTargetMinutes,
   rewriteModel,
   enableSearch,
+  listenerProfile,
   customPromptNote,
   ttsEngine,
   voiceNames,
@@ -111,6 +113,7 @@ export function RewriteModeTabsCard({
             podcastMode={podcastMode}
             targetChapterMinutes={chapterTargetMinutes}
             ttsEngine={ttsEngine}
+            listenerProfile={listenerProfile}
             customNote={customPromptNote}
             voiceCount={Math.max(1, voiceNames.length)}
             voiceNames={voiceNames}

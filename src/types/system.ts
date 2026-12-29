@@ -143,6 +143,7 @@ export interface PublicConfig {
   defaultWindowMinutes: number;
   defaultChapterTargetMinutes?: ChapterTargetMinutes;
   speechPacing?: SpeechPacingPreset;
+  listenerProfile?: string;
   defaultCookiesBrowser: CookiesBrowser;
   setupCompleted?: boolean;
   workflowProfile?: WorkflowProfile;

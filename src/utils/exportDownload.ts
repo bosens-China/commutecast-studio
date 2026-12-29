@@ -22,6 +22,7 @@ export interface ExportSkillBundleOptions {
   ttsEngine?: TtsEngine;
   voiceCount: number;
   voices: SkillPromptVoicePersona[];
+  listenerProfile?: string;
   customNote?: string;
   videoTitle?: string;
   videoAuthor?: string;
@@ -72,6 +73,7 @@ export async function exportSkillMarkdownBundle(
     targetChapterMinutes: options.targetChapterMinutes,
     engineHint: options.ttsEngine,
     allowCustomVoiceProposal: options.ttsEngine ? options.ttsEngine !== 'gemini' : undefined,
+    listenerProfile: options.listenerProfile,
     customNote: options.customNote,
     availableVoiceCount: options.voiceCount,
     voicePersonas: options.voices,

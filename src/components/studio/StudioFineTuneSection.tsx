@@ -41,6 +41,7 @@ interface StudioFineTuneSectionProps {
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
   hasGeminiPaidKey: boolean;
+  listenerProfile?: string;
   latestEpisode: PodcastEpisode | null;
   onSelectStep: (step: WorkflowStep) => void;
   onUpdateSession: (patch: Partial<WorkflowSession>) => void;
@@ -213,6 +214,7 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
           engineSettings={engineSettings}
           voiceNames={voiceNames}
           hasGeminiPaidKey={hasGeminiPaidKey}
+          listenerProfile={props.listenerProfile}
           localFallbackIsSingleDefault={localFallbackIsSingleDefault}
           rewriteDisabledReason={readiness.rewriteDisabledReason}
           onChangePodcastMode={(podcastMode) => props.onUpdateSession({ podcastMode })}

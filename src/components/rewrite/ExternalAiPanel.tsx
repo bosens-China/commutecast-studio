@@ -38,6 +38,7 @@ interface ExternalAiPanelProps {
   podcastMode: PodcastMode;
   targetChapterMinutes: ChapterTargetMinutes;
   ttsEngine?: TtsEngine;
+  listenerProfile?: string;
   customNote: string;
   voiceCount: number;
   voiceNames: string[];
@@ -58,6 +59,7 @@ export function ExternalAiPanel({
   podcastMode,
   targetChapterMinutes,
   ttsEngine,
+  listenerProfile,
   customNote,
   voiceCount,
   voiceNames,
@@ -131,6 +133,7 @@ export function ExternalAiPanel({
         ttsEngine,
         voiceCount,
         voices: voiceNames.map((name) => ({ name })),
+        listenerProfile,
         customNote,
         videoTitle,
         videoAuthor,

@@ -40,6 +40,7 @@ export interface StudioViewProps {
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
   hasGeminiPaidKey: boolean;
+  listenerProfile?: string;
   episodes: PodcastEpisode[];
   latestEpisode: PodcastEpisode | null;
   projects: SourceProjectSummary[];
@@ -220,6 +221,7 @@ export function StudioView(props: StudioViewProps) {
       geminiPresets={props.geminiPresets}
       localCapabilities={props.localCapabilities}
       hasGeminiPaidKey={props.hasGeminiPaidKey}
+      listenerProfile={props.listenerProfile}
       latestEpisode={props.latestEpisode}
       onSelectStep={props.onSelectStep}
       onUpdateSession={props.onUpdateSession}
