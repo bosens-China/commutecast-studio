@@ -1,13 +1,5 @@
 import { useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  ArrowRight,
-  AudioWaveform,
-  Check,
-  Copy,
-  FileText,
-  Sparkles,
-} from 'lucide-react';
+import { AlertCircle, ArrowRight, AudioWaveform, Sparkles } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { ChapterTargetMinutes, ExperimentResult, PodcastMode, TtsEngine } from '../../types';
-import { buildSkillPromptPackage } from '../../utils/podcastPipeline';
+import { DirectTextSkillBar } from './DirectTextSkillBar';
 
 export interface DirectTextTabProps {
   initialText: string;
@@ -69,7 +61,7 @@ function buildDirectTextResult(trimmed: string): ExperimentResult {
 export function DirectTextTab({
   initialText,
   podcastMode = 'auto',
-  targetChapterMinutes = 20,
+  targetChapterMinutes = 45,
   ttsEngine,
   voiceNames = [],
   customNote = '',
@@ -90,54 +82,8 @@ export function DirectTextTab({
     setManualText(initialText);
     if (!initialText) setManualTitle('');
   }
-  const [copiedSkill, setCopiedSkill] = useState(false);
-  const [copyingSkill, setCopyingSkill] = useState(false);
 
   const detected = useMemo(() => detectStandardScriptFormat(manualText), [manualText]);
-
-  const handleCopySkillTemplate = async () => {
-    setCopyingSkill(true);
-    setErrorText(null);
-    let markdown = '';
-    try {
-      const params = new URLSearchParams();
-      if (ttsEngine) params.set('ttsEngine', ttsEngine);
-      params.set('mode', podcastMode);
-      params.set('targetChapterMinutes', String(targetChapterMinutes));
-      const res = await fetch(`/api/skill/template?${params.toString()}`);
-      if (res.ok) {
-        const data = (await res.json()) as { markdown?: string };
-        if (typeof data.markdown === 'string' && data.markdown.trim()) {
-          markdown = data.markdown;
-        }
-      }
-    } catch {
-      // fall back to client protocol builder
-    }
-
-    if (!markdown) {
-      markdown = buildSkillPromptPackage({
-        transcript: '（请在此处粘贴你的文章、笔记或视频字幕）',
-        mode: podcastMode,
-        targetChapterMinutes,
-        engineHint: ttsEngine,
-        allowCustomVoiceProposal: ttsEngine ? ttsEngine !== 'gemini' : undefined,
-        customNote,
-        availableVoiceCount: Math.max(1, voiceNames.length),
-        voicePersonas: voiceNames.map((name) => ({ name })),
-      });
-    }
-
-    try {
-      await navigator.clipboard.writeText(markdown);
-      setCopiedSkill(true);
-      window.setTimeout(() => setCopiedSkill(false), 2000);
-    } catch {
-      setErrorText('浏览器未授予剪贴板写入权限，请稍后重试。');
-    } finally {
-      setCopyingSkill(false);
-    }
-  };
 
   const handleEnqueue = (skipRewrite: boolean) => {
     const t = manualText.trim();
@@ -172,40 +118,19 @@ export function DirectTextTab({
 
   return (
     <>
-      <CardContent className="px-4 sm:px-6 py-5 space-y-4">
-        <div className="rounded-lg bg-muted/45 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-              <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
-              <span>Skill 协作规范</span>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              支持直接粘贴 Skill v2（YAML 头部）或〔角色名〕台词稿；纯文本默认自动单人朗读。
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0 w-full sm:w-auto"
-            disabled={copyingSkill}
-            onClick={() => void handleCopySkillTemplate()}
-          >
-            {copiedSkill ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                已复制 Skill 提示词
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                复制 Skill 提示词
-              </>
-            )}
-          </Button>
-        </div>
+      <CardContent className="px-4 sm:px-6 py-5 flex flex-col gap-4">
+        <DirectTextSkillBar
+          manualTitle={manualTitle}
+          manualText={manualText}
+          isStandardScript={detected.isStandard}
+          podcastMode={podcastMode}
+          targetChapterMinutes={targetChapterMinutes}
+          ttsEngine={ttsEngine}
+          voiceNames={voiceNames}
+          customNote={customNote}
+        />
 
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="direct-text-title">素材标题（可选）</Label>
           <Input
             id="direct-text-title"
@@ -214,7 +139,7 @@ export function DirectTextTab({
             placeholder="例如：早间科技周报"
           />
         </div>
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Label htmlFor="direct-text-body">播客原文或角色台词</Label>
             <div className="flex items-center gap-2 text-xs">

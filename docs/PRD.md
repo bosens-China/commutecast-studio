@@ -1,7 +1,7 @@
 # 晨途播客工坊（CommuteCast Studio）产品需求文档（PRD）
 
-> **文档状态**：现行产品基线（已完成 v4 长视频多阶段 Agent、KV Cache 优化与 SQLite 统一存储升级并验收）  
-> **最后更新**：2026-12-28  
+> **文档状态**：现行产品基线（已完成 v4 长视频多阶段 Model + Harness 架构、KV Cache、TTS 声学门禁、外部网页 AI 一键协作与 SQLite 统一存储升级）  
+> **最后更新**：2026-12-29  
 > **产品定位**：面向开车通勤、做家务、散步、睡前等不看屏幕场景的个人化「素材提取 → AI 播客脚本改写 → 多角色语音合成」本地优先工作流工具  
 > **关联文档**：[文档索引](./index.md) ｜ [播客改写协作 Skill 与脚本协议](./podcast-skill.md)
 
@@ -17,9 +17,9 @@
 
 系统同时覆盖三类使用习惯，用户可按预算和折腾意愿自由组合，**不强绑付费云端**：
 
-1. **免费云端精选（默认首推）**：免登录抓字幕 → 外部 AI / Gemini 免费改写 → 小米 MiMo-V2.5 限免或 Gemini 免费 TTS，**6 秒高音质出片免下模型**。
+1. **免费云端精选（默认首推）**：免登录抓字幕 → 外部网页 AI 一键协作（默认支持**一键复制 Skill + 原文并打开 Google Gemini / Google AI Studio**，直接复用个人网页会员）或 Gemini 免费 API 改写 → 小米 MiMo-V2.5 限免或 Gemini 免费 TTS，**6 秒高音质出片免下模型**。
 2. **双 Key 全自动**：绑定 Gemini 免费/付费双 Key（免费优先 → 429 自动无缝切付费 + 可选 Google 搜索核实新名词）+ MiMo / Gemini TTS → 扔进链接全自动产出成品。
-3. **本机离线私享（M1 Pro / RX 7700 XT）**：全流程运行在本机硬件，0 外部依赖、支持无限时长与零样本声音克隆。
+3. **本机语音私享（M1 Pro / RX 7700 XT）**：本地部署聚焦**本地 ASR 转写与本地 TTS 合成 / 零样本声音克隆**（不跑本地 LLM 写稿，脚本改写仍由外部网页 AI 一键协作或云端 Gemini API 完成），兼顾 0 语音边际成本、隐私与无限时长。
 
 ---
 
@@ -30,6 +30,7 @@
 | **Apple M1 Pro**   | 16 GB / 32 GB 统一内存     | MLX（`mlx-audio`）                           | **主力本地语音盒子**       | 串行跑 Qwen3-ASR-1.7B（约 2.5–4.5 GB）与 Qwen3-TTS-1.7B / Fish Speech（约 4–6 GB）流畅无压力             |
 | **AMD RX 7700 XT** | 12 GB GDDR6 显存（RDNA 3） | Linux/WSL2 ROCm 6.x 或 Windows ONNX/DirectML | 本地 GPU 批处理 / 备选算力 | 12 GB 显存单跑 ASR（约 5 GB）或 CosyVoice 2 / Fish Speech / Qwen3-TTS（约 6–8 GB）充裕，**串行显存复用** |
 
+- **本地算力定位边界**：本地硬件专注串行承载 **本地 ASR（字幕转写）与本地 TTS（语音合成/零样本克隆）**，**不承担本地 LLM 写稿**；播客改写由「外部网页 AI（一键复制并打开 Gemini / Google AI Studio）」或「内置 Gemini API」负责，避免本地大语言模型拖慢长文质量与显存。
 - **Google Colab 定位**：不作为日常在线推理后端，仅用于未来一次性训练/微调专属声线权重，导出后回本地推理。
 
 ---
@@ -38,8 +39,8 @@
 
 1. **TanStack Router 真实路由与 PC / H5 双壳层（`router.tsx`、`Sidebar`、`MobileBottomNav` & `TopBar`）**：接入 `@tanstack/react-router`（`/` 默认进入 `/radar`，覆盖 `/radar`、`/studio`、`/library`、`/listen/:episodeId`、`/voices`、`/settings` 真实路径与 SPA 回退）；PC 端采用左侧固定边栏（顶部「精选雷达 / 制作台 / 播客库 / 音色库」、底部统一「设置」入口与无重复标签的「环境就绪 · 快速向导」状态条）与满宽工作台；H5 移动端切换为顶部极简栏 + 底部原生感固定 5 Tab 导航栏与悬浮迷你播。
 2. **统一极简制作台与零中断一键后台生成（`StudioView` & `StudioRightRail`）**：PC 端默认左 7 / 右 5 双栏（左：YouTube 单条/批量、音视频、粘贴文本输入与单行快捷偏好；右：实时后台任务队列 + 「最近播客速听」），打开「分步精调」平滑切为右侧精调工作区（1.素材 / 2.改写 / 3.合成）；H5 自动单列堆叠。云端/本地就绪后一键静默入队生成，仅未配 Gemini 需外部协作时中断。
-   - **粘贴文本实时 Skill 卡片（`DirectTextTab`）**：调用 `GET /api/skill/template` 展示并一键复制含当前引擎真实音色的完整 Skill v2 规范；自动识别 `Skill v2 YAML` / `〔角色〕` / 纯文本并匹配最佳主按钮。
-   - **复制优先外部协作（`ExternalAiPanel` & `WindowPreviewList`）**：适配现代 LLM 1M 上下文，将「复制完整 Skill + 原文」设为首要按钮，`.md` 导出降为次要按钮，分段预览默认折叠。
+   - **粘贴文本实时 Skill 卡片（`DirectTextTab` & `DirectTextSkillBar`）**：预拉取 `GET /api/skill/template` 展示并一键复制含当前引擎真实音色的完整 Skill v2 规范；内置 **「复制并去 Gemini」** / **「复制并去 AI Studio」** 快捷按钮（下方已填入非标准文章/笔记时自动打包 Skill + 原文，否则复制 Skill 模板）；自动识别 `Skill v2 YAML` / `〔角色〕` / 纯文本并匹配最佳主按钮。
+   - **复制优先外部网页 AI 一键协作（`ExternalAiPanel` & `externalAiLinks.ts`）**：适配现代 LLM 1M 上下文，除「复制完整 Skill + 原文」主按钮外，默认提供 **「复制并打开 Gemini」**（`https://gemini.google.com/app`）与 **「复制并打开 AI Studio」**（`https://aistudio.google.com/prompts/new_chat`）一键复制并新标签页直达（`noopener,noreferrer`，自动处理剪贴板拒权与弹窗拦截提示），`.md` 导出降为次要按钮，分段预览默认折叠。
 3. **技术视频听觉增强与中文标题翻译（`docs/podcast-skill.md`、`rewriteAgent` & `titleTranslate`）**：
    - Skill v2 升级为 10 条脱屏听觉改编铁律：首位明确「严格忠实原作者核心观点、立场与数据」，并涵盖「代码/架构图/性能图听觉转译」「生僻术语 10 秒大白话背景科普」「深度本地化与 TTS 发音友好」「脱屏降密短段（70–150 字只讲 1 个要点 + 听觉回顾锚点）」。
    - 内置预设新增 **`tech-deep-plain`（技术干货大白话，双人约 15–20 分钟）**；升级为 9 项确定性零 Token 质检 + 最多 2 轮自动返工修复、可选 Google Search Grounding（含后台队列 `enableSearchGrounding` 持久开关，仅在配置付费 Key 时生效）与无 55,000 字截断。
@@ -56,8 +57,10 @@
 10. **YouTube 精选雷达、按月期数归档与标题/简介持久批量翻译（`radar.ts`、`radarPresets.ts`、`radarTranslate.ts`、`WeeklyRadarSection` & `RadarSourcesDialog`）**：独立首位菜单 `/radar`，免登录、免 YouTube API Key 拉取频道与「稍后听」播单公开 RSS，持久归档至 SQLite（保留历史月份不自动清空，支持「近 30 天（默认）/ 近 7 天 / 按月期数如 `2026年12月期`」切换并默认全量展示）；内置面向程序员（前端与构建、Rust/Go/Python 与系统底层、AI 底层与新软件形态）及理性经济/全球纪实的 31 个一手高信噪比频道包并支持自由增删；默认过滤 Shorts 与短于 10 分钟碎片视频，自动标注「已入库 / 排队中」防重；已配 Gemini Key 时刷新自动批量调用 `gemini-3.5-flash-lite`（走现有密钥池与用量账本）将外语**标题与简介**一并翻译并持久复用（已译条目不再重复翻译），并可选触发「AI 挑 3 期」，勾选后一键批量入队生成播客。
 11. **长视频多阶段 Agent、点菜式章节本与 SQLite 统一存储（`server/db/`、`server/longVideo/`、`ProjectDetailView` & `cliProjects.ts`）**：
     - **原生 SQLite 统一存储**：基于 Node.js 内置 `node:sqlite`（`DatabaseSync` + WAL + 外键约束 + `schema_migrations`；Docker 基础镜像升级至 `node:24-bookworm-slim`），将长视频项目本、章节进度、播客单集、音色库元数据、后台队列、精选雷达与 API 用量账本统一收口至 `~/.commutecast/commutecast.db`；首次启动无损导入旧 JSON 并归档至 `~/.commutecast/legacy-json-backup/`；`config.json`（含密钥 `0o600`）与大文件（MP3/封面/干声/字幕目录）保留磁盘，且被项目本引用的字幕目录受保护免受 7 天自动清理。
-    - **无损字幕保真 + 多阶段 Agent 与科学 3 档语速单源联动**：本地零删词清洗，完整保留 `[HH:MM:SS]` 时间锚点；常规视频（≤ 60 分钟）一键全自动出 MP3，超长视频（> 60 分钟）先由 Planner Agent 按「约 60–100 分钟原始素材归组 1 个厚实主题大章 + 时间轴与大纲严格对齐」规划全片目录，并按当前科学语速档位（`深度慢听 220` / `舒适通勤 255（默认）` / `高效明快 300` 字/分）落盘 `recommendedMinutes` 与 `densityReason`；单章精写自动注入静态 KV 缓存 **Glossary Lock 术语锁定表**、拆分为 3–6 个零复读连续子节精写（含 9 项确定性零 Token 质检、边界去重与超 260 字断句兜底），产出真实 30–60 分钟高质量纯听觉音频。
-    - **按章切片 + Gemini 隐式 KV Cache**：用户勾选任意章节后，后端仅截取 `[startSec - 30s, endSec + 30s]` 原始字幕送入单章精写 Agent；Prompt 严格遵循静态前缀置顶（`Skill v2 + 音色目录 + 全场章节总目录`）以复用 Gemini 自动隐式前缀缓存，并直接读取接口返回的 `total_input_tokens` / `total_output_tokens` / `total_cached_tokens` 统计缓存节约。
+    - **Model + Harness 长视频架构与科学 3 档语速单源联动**：
+      - **Planner Harness**：本地零删词清洗完整保留 `[HH:MM:SS]` 时间锚点；超长视频（> 60 分钟）采用 Map-Reduce（`gemini-3.5-flash-lite` 扫描 + 强模型 Reduce）与**迭代缺口补全（iterative gap recovery）**，确保全片时间轴零遗漏且大纲严格对齐，并按当前科学语速档位（`深度慢听 220` / `舒适通勤 255（默认）` / `高效明快 300` 字/分）落盘 `recommendedMinutes` 与 `densityReason`。
+      - **Writer & KV Cache Harness**：按章 `[startSec - 30s, endSec + 30s]` 切片并做**停顿感知切分（pause-aware splitting）**，注入**非投毒 Glossary Lock 术语锁定表**；Prompt 静态前缀置顶且显式开启 `store: true` 复用 Gemini 隐式 KV Cache（实测跨节与返工轮高命中率，用量账本直接读取 `total_cached_tokens`）；精写默认采用 `gemini-helium` 配 `thinking_level: 'medium'`（兼顾推理深度与 KV Cache TTL），触发 `429` 时自动无缝切换 `gemini-3.5-flash-lite` 续写；配合**全局跨节去重、防提前收尾（anti-premature-ending）**与 9 项确定性零 Token 质检，产出真实 30–60 分钟高质量纯听觉音频。
+      - **TTS Harness（`ttsHarness.ts`、`mimoTts.ts` & `synthesizeEngines.ts`）**：合成前执行**罗马数字发音护栏（Roman-numeral guard）**（区分序数词与字母缩写，不污染展示脚本）；每段切片经**声学体检门禁（acoustic sanity gate）**检测空音频、死静音、截断、失控跑飞与异常长静音并自动重试/兜底；非限流 **4xx 客户端错误快速失败（fail-fast）** 避免无效退避；同步修复 MiMo `voiceclone` 干声 `data-URL` 载荷格式与 Gemini 多角色（multi-speaker）合成配置。
     - **点菜式章节工作台与 CLI**：保持 4 个主菜单，制作台展示「长视频章节本」进度卡片与同 `videoId` 复用提示，独立可刷新详情页 `/projects/:projectId` 支持多选勾选批量入队、已生成章节绿勾试听与跨天续做；播客库单集支持直达所属章节本；CLI 新增 `commutecast projects list|plan|generate [--chapters 1,3] --format json`。
 
 ---
@@ -119,7 +122,7 @@
 
 ### 4.7 首次进入轻向导、精准能力守门与渐进式界面减负
 
-- **首次进入轻向导（独立弹窗）**：首次打开或点击侧边栏底部/移动端顶栏状态入口时以独立 `Dialog` 弹窗呈现（不混入 `/radar` 列表、不强制跳转页面，且不遮挡 `/listen/:episodeId` 分享播放直链），提供 3 路线轻量选择卡片（**免费云端精选（推荐） / 双 Key 全自动 / 本机离线私享**，支持跳过先逛逛），选择模式后同步默认引擎、展示该路线缺失项与对应引擎默认预置音色试听，并支持一键前往音色库定制。
+- **首次进入轻向导（独立弹窗）**：首次打开或点击侧边栏底部/移动端顶栏状态入口时以独立 `Dialog` 弹窗呈现（不混入 `/radar` 列表、不强制跳转页面，且不遮挡 `/listen/:episodeId` 分享播放直链），提供 3 路线轻量选择卡片（**免费云端精选（推荐） / 双 Key 全自动 / 本机语音私享**，支持跳过先逛逛），选择模式后同步默认引擎、展示该路线缺失项与对应引擎默认预置音色试听，并支持一键前往音色库定制。
 - **精准能力守门（Tooltip + 禁用保护）**：按各步骤真实依赖精准禁用不可用操作（如缺失 `ffmpeg`、本地 ASR/TTS 未启动或对应 API Key 未配置），悬停 Tooltip 明确说明原因并提供一键跳转修复。**绝不禁用**零依赖的 YouTube 字幕提取、直接文本输入与外部 AI `.md` 导出/粘贴回流。
 - **渐进式界面减负**：云端模式下自动将全绿的体检卡、本机模型预下载与 `mlx-audio` 启停卡收起为单行折叠条；Cookie / 分窗 / 手动部署命令与长 Skill 预览默认收起至折叠开关内，保持主路径清爽直觉。
 
