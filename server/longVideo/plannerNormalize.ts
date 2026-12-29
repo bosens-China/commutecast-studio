@@ -46,11 +46,7 @@ export const PLANNER_CHAPTER_SCHEMA: Record<string, unknown> = {
           startSec: { type: 'integer', description: '来自字幕真实 [HH:MM:SS] 锚点的起始秒数' },
           endSec: { type: 'integer', description: '来自字幕真实 [HH:MM:SS] 锚点的结束秒数' },
           summary: { type: 'string', description: '1–2 句中文概要说明本节讲了什么' },
-          outline: {
-            type: 'array',
-            items: { type: 'string' },
-            description: '2–5 条核心听觉看点',
-          },
+          outline: { type: 'array', items: { type: 'string' }, description: '2–5 条核心听觉看点' },
           suggestedMode: { type: 'string', enum: ['solo', 'dual', 'multi'] },
           recommendedMinutes: {
             type: 'integer',
@@ -62,16 +58,10 @@ export const PLANNER_CHAPTER_SCHEMA: Record<string, unknown> = {
             description: '兼容字段，与 recommendedMinutes 一致',
           },
         },
-        required: [
-          'title',
-          'startSec',
-          'endSec',
-          'summary',
-          'outline',
-          'suggestedMode',
-          'recommendedMinutes',
-          'densityReason',
-        ],
+        required:
+          'title,startSec,endSec,summary,outline,suggestedMode,recommendedMinutes,densityReason'.split(
+            ','
+          ),
       },
     },
   },
@@ -96,50 +86,44 @@ export function buildPlannerSystemInstruction(pacing?: SpeechPacingPreset): stri
   ].join('\n');
 }
 
-function stripJsonFence(raw: string): string {
-  const trimmed = raw.trim();
-  const fenced = /^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i.exec(trimmed);
-  return fenced ? fenced[1].trim() : trimmed;
-}
-
 export function parseRawChapters(rawJson: string): RawPlannedChapter[] {
-  const parsed = JSON.parse(stripJsonFence(rawJson)) as { chapters?: RawPlannedChapter[] };
+  const trimmed = rawJson.trim();
+  const fenced = /^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i.exec(trimmed);
+  const parsed = JSON.parse(fenced ? fenced[1].trim() : trimmed) as {
+    chapters?: RawPlannedChapter[];
+  };
   return Array.isArray(parsed.chapters) ? parsed.chapters : [];
 }
 
 function toResolvedMode(raw?: string): ResolvedPodcastMode {
-  if (raw === 'solo' || raw === 'dual' || raw === 'multi') return raw;
-  return 'dual';
+  return raw === 'solo' || raw === 'dual' || raw === 'multi' ? raw : 'dual';
 }
 
-function resolveChapterRecommendedMinutes(params: {
-  rawRecommended?: number;
-  rawEstimated?: number;
-  chapterSpanSec: number;
-  totalSpanSec: number;
-  targetMinutes: ChapterTargetMinutes;
-  speechPacing?: SpeechPacingPreset;
-}): { minutes: number; defaultReason: string } {
+function resolveChapterRecommendedMinutes(
+  rawRecommended: number | undefined,
+  rawEstimated: number | undefined,
+  chapterSpanSec: number,
+  totalSpanSec: number,
+  targetMinutes: ChapterTargetMinutes,
+  speechPacing?: SpeechPacingPreset
+): { minutes: number; defaultReason: string } {
   const validNum = (v?: number) =>
     typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined;
-  const rawCandidate = validNum(params.rawRecommended) ?? validNum(params.rawEstimated);
-  const approxChars = Math.round((params.chapterSpanSec / 60) * 750);
-  const isWholeVideoShort = params.totalSpanSec > 0 && params.totalSpanSec < 1500;
+  const approxChars = Math.round((chapterSpanSec / 60) * 750);
+  const isWholeVideoShort = totalSpanSec > 0 && totalSpanSec < 1500;
   const budget = resolveAdaptiveChapterBudget({
-    sourceDurationSec: isWholeVideoShort
-      ? params.chapterSpanSec
-      : Math.max(params.chapterSpanSec, 1800),
+    sourceDurationSec: isWholeVideoShort ? chapterSpanSec : Math.max(chapterSpanSec, 1800),
     sourceCharCount: isWholeVideoShort ? approxChars : Math.max(16_000, approxChars),
-    speechPacing: params.speechPacing,
-    aiRecommendedMinutes: rawCandidate,
-    fallbackTargetMinutes: params.targetMinutes,
+    speechPacing,
+    aiRecommendedMinutes: validNum(rawRecommended) ?? validNum(rawEstimated),
+    fallbackTargetMinutes: targetMinutes,
   });
   const minutes = isWholeVideoShort
     ? budget.targetMinutes
     : Math.max(MIN_LONG_MINUTES, Math.min(MAX_LONG_MINUTES, budget.targetMinutes));
   return {
     minutes,
-    defaultReason: `原片段约 ${Math.max(1, Math.round(params.chapterSpanSec / 60))} 分钟，${budget.strategyReason}`,
+    defaultReason: `原片段约 ${Math.max(1, Math.round(chapterSpanSec / 60))} 分钟，${budget.strategyReason}`,
   };
 }
 
@@ -164,17 +148,16 @@ export function normalizeChapters(
       const clampedEnd = Math.max(clampedStart + 1, Math.min(upperBound, end));
       const title = (item.title || '').trim();
       if (!title) return null;
-      const outline = (item.outline ?? []).map((x) => String(x).trim()).filter((x) => x.length > 0);
+      const outline = (item.outline ?? []).map((x) => String(x).trim()).filter(Boolean);
       const summary = (item.summary || outline[0] || title).trim();
-      const resolved = resolveChapterRecommendedMinutes({
-        rawRecommended: item.recommendedMinutes,
-        rawEstimated: item.estimatedMinutes,
-        chapterSpanSec: clampedEnd - clampedStart,
+      const resolved = resolveChapterRecommendedMinutes(
+        item.recommendedMinutes,
+        item.estimatedMinutes,
+        clampedEnd - clampedStart,
         totalSpanSec,
         targetMinutes,
-        speechPacing,
-      });
-      const densityReason = (item.densityReason || '').trim() || resolved.defaultReason;
+        speechPacing
+      );
       return {
         title,
         startSec: clampedStart,
@@ -184,7 +167,7 @@ export function normalizeChapters(
         suggestedMode: toResolvedMode(item.suggestedMode),
         estimatedMinutes: resolved.minutes,
         recommendedMinutes: resolved.minutes,
-        densityReason,
+        densityReason: (item.densityReason || '').trim() || resolved.defaultReason,
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
@@ -193,52 +176,34 @@ export function normalizeChapters(
   const deduped: Omit<PlannedChapter, 'index' | 'timeRange'>[] = [];
   for (const curr of valid) {
     const prev = deduped[deduped.length - 1];
-    if (!prev) {
+    if (!prev || curr.startSec >= prev.endSec) {
       deduped.push({ ...curr });
       continue;
     }
-
-    if (curr.startSec < prev.endSec) {
-      const overlap = Math.min(prev.endSec, curr.endSec) - curr.startSec;
-      const currSpan = Math.max(1, curr.endSec - curr.startSec);
-      const prevSpan = Math.max(1, prev.endSec - prev.startSec);
-      const overlapRatio = overlap / Math.min(currSpan, prevSpan);
-
-      if (overlapRatio >= 0.55 || curr.endSec <= prev.endSec + 15) {
-        prev.endSec = Math.max(prev.endSec, curr.endSec);
-        prev.recommendedMinutes = Math.max(prev.recommendedMinutes, curr.recommendedMinutes);
-        prev.estimatedMinutes = prev.recommendedMinutes;
-        for (const bullet of curr.outline) {
-          if (!prev.outline.includes(bullet) && prev.outline.length < 6) {
-            prev.outline.push(bullet);
-          }
-        }
-        continue;
+    const overlap = Math.min(prev.endSec, curr.endSec) - curr.startSec;
+    const overlapRatio =
+      overlap /
+      Math.min(Math.max(1, curr.endSec - curr.startSec), Math.max(1, prev.endSec - prev.startSec));
+    if (overlapRatio >= 0.55 || curr.endSec <= prev.endSec + 15) {
+      prev.endSec = Math.max(prev.endSec, curr.endSec);
+      prev.recommendedMinutes = Math.max(prev.recommendedMinutes, curr.recommendedMinutes);
+      prev.estimatedMinutes = prev.recommendedMinutes;
+      for (const bullet of curr.outline) {
+        if (!prev.outline.includes(bullet) && prev.outline.length < 6) prev.outline.push(bullet);
       }
-      const adjustedStart = prev.endSec;
-      if (curr.endSec - adjustedStart < 15) {
-        prev.endSec = Math.max(prev.endSec, curr.endSec);
-        continue;
-      }
-      deduped.push({ ...curr, startSec: adjustedStart });
       continue;
     }
-
-    deduped.push({ ...curr });
+    if (curr.endSec - prev.endSec < 15) {
+      prev.endSec = Math.max(prev.endSec, curr.endSec);
+      continue;
+    }
+    deduped.push({ ...curr, startSec: prev.endSec });
   }
 
   return deduped.map((ch, idx) => ({
     index: idx + 1,
-    title: ch.title,
-    startSec: ch.startSec,
-    endSec: ch.endSec,
+    ...ch,
     timeRange: formatTimeRange(ch.startSec, ch.endSec),
-    summary: ch.summary,
-    outline: ch.outline,
-    suggestedMode: ch.suggestedMode,
-    estimatedMinutes: ch.estimatedMinutes,
-    recommendedMinutes: ch.recommendedMinutes,
-    densityReason: ch.densityReason,
   }));
 }
 
@@ -268,7 +233,8 @@ function inspectGapSpokenContent(
 function mergeFallbackSegmentsForGap(
   segments: PlannedChapter[],
   gapStart: number,
-  gapEnd: number
+  gapEnd: number,
+  maxGapSec: number
 ): RawPlannedChapter[] {
   const clipped = segments
     .map((seg) => ({
@@ -278,13 +244,16 @@ function mergeFallbackSegmentsForGap(
     }))
     .filter((seg) => seg.endSec - seg.startSec >= 60)
     .sort((a, b) => a.startSec - b.startSec);
-
   if (clipped.length === 0) return [];
 
   const groups: PlannedChapter[][] = [];
   let current: PlannedChapter[] = [];
   for (const seg of clipped) {
-    if (current.length > 0 && seg.endSec - current[0].startSec > MAX_MERGED_GAP_CHAPTER_SEC) {
+    const prev = current[current.length - 1];
+    if (
+      (current.length > 0 && seg.endSec - current[0].startSec > MAX_MERGED_GAP_CHAPTER_SEC) ||
+      (prev !== undefined && seg.startSec - prev.endSec >= maxGapSec)
+    ) {
       groups.push(current);
       current = [];
     }
@@ -293,8 +262,6 @@ function mergeFallbackSegmentsForGap(
   if (current.length > 0) groups.push(current);
 
   return groups.map((group) => {
-    const startSec = group[0].startSec;
-    const endSec = group[group.length - 1].endSec;
     const titles = Array.from(new Set(group.map((g) => g.title.trim()).filter(Boolean)));
     const title =
       titles.length <= 2 ? titles.join(' 与 ') : `${titles[0]} 等 ${titles.length} 场主题分享`;
@@ -306,8 +273,8 @@ function mergeFallbackSegmentsForGap(
       .join('；');
     return {
       title,
-      startSec,
-      endSec,
+      startSec: group[0].startSec,
+      endSec: group[group.length - 1].endSec,
       summary: summary || title,
       outline: outline.length > 0 ? outline : [title],
       suggestedMode: group.some((g) => g.suggestedMode === 'dual')
@@ -315,6 +282,62 @@ function mergeFallbackSegmentsForGap(
         : group[0].suggestedMode,
     };
   });
+}
+
+function findTimelineGaps(
+  chapters: Array<{ startSec: number; endSec: number }>,
+  totalDurationSec: number,
+  maxGapSec: number
+): Array<{ startSec: number; endSec: number }> {
+  const gaps: Array<{ startSec: number; endSec: number }> = [];
+  if (chapters.length === 0) return gaps;
+  if (chapters[0].startSec >= maxGapSec) gaps.push({ startSec: 0, endSec: chapters[0].startSec });
+  for (let i = 0; i < chapters.length - 1; i++) {
+    if (chapters[i + 1].startSec - chapters[i].endSec >= maxGapSec) {
+      gaps.push({ startSec: chapters[i].endSec, endSec: chapters[i + 1].startSec });
+    }
+  }
+  const lastEnd = chapters[chapters.length - 1].endSec;
+  if (totalDurationSec - lastEnd >= maxGapSec) {
+    gaps.push({ startSec: lastEnd, endSec: totalDurationSec });
+  }
+  return gaps;
+}
+
+function buildSyntheticGapChapters(
+  lines: TranscriptLine[],
+  gapStart: number,
+  gapEnd: number
+): RawPlannedChapter[] {
+  const stats = inspectGapSpokenContent(lines, gapStart, gapEnd);
+  if (stats.spokenChars < MIN_SPOKEN_CHARS_FOR_GAP) return [];
+  const spokenStart = Math.max(gapStart, Math.floor(stats.firstSec));
+  const spokenEnd = Math.min(gapEnd, Math.ceil(stats.lastSec) + 10);
+  const totalSpan = spokenEnd - spokenStart;
+  if (totalSpan < 120) return [];
+
+  const bucketCount = Math.max(1, Math.ceil(totalSpan / MAX_MERGED_GAP_CHAPTER_SEC));
+  const bucketSpan = totalSpan / bucketCount;
+  const created: RawPlannedChapter[] = [];
+  for (let b = 0; b < bucketCount; b++) {
+    const subStart = Math.floor(spokenStart + b * bucketSpan);
+    const subEnd = Math.ceil(spokenStart + (b + 1) * bucketSpan);
+    const sub = bucketCount === 1 ? stats : inspectGapSpokenContent(lines, subStart, subEnd);
+    if (sub.spokenChars < MIN_SPOKEN_CHARS_FOR_GAP) continue;
+    const s = Math.max(subStart, Math.floor(sub.firstSec));
+    const e = Math.min(subEnd, Math.ceil(sub.lastSec) + 10);
+    if (e - s < 120) continue;
+    const rangeLabel = formatTimeRange(s, e);
+    created.push({
+      title: `完整补录主题段（${rangeLabel}）`,
+      startSec: s,
+      endSec: e,
+      summary: `自动补齐汇总阶段遗漏的 ${Math.round((e - s) / 60)} 分钟真实演讲内容。`,
+      outline: [`完整覆盖 ${rangeLabel} 区间核心演讲与讨论`],
+      suggestedMode: 'dual',
+    });
+  }
+  return created;
 }
 
 export function fillChapterTimelineGaps(params: {
@@ -331,50 +354,26 @@ export function fillChapterTimelineGaps(params: {
   const maxGapSec = params.maxGapSec ?? 600;
   if (chapters.length === 0 || totalDurationSec <= maxGapSec) return chapters;
 
-  const gaps: Array<{ startSec: number; endSec: number }> = [];
-  if (chapters[0].startSec >= maxGapSec) gaps.push({ startSec: 0, endSec: chapters[0].startSec });
-  for (let i = 0; i < chapters.length - 1; i++) {
-    if (chapters[i + 1].startSec - chapters[i].endSec >= maxGapSec) {
-      gaps.push({ startSec: chapters[i].endSec, endSec: chapters[i + 1].startSec });
-    }
-  }
-  const lastEnd = chapters[chapters.length - 1].endSec;
-  if (totalDurationSec - lastEnd >= maxGapSec) {
-    gaps.push({ startSec: lastEnd, endSec: totalDurationSec });
-  }
-  if (gaps.length === 0) return chapters;
+  let current = chapters;
+  const norm = (list: RawPlannedChapter[]) =>
+    normalizeChapters(list, 0, totalDurationSec, targetMinutes, speechPacing);
+  const initialGaps = findTimelineGaps(current, totalDurationSec, maxGapSec);
+  if (initialGaps.length === 0) return current;
 
-  const recovered: RawPlannedChapter[] = [];
-  for (const gap of gaps) {
-    const stats = inspectGapSpokenContent(lines, gap.startSec, gap.endSec);
-    if (stats.spokenChars < MIN_SPOKEN_CHARS_FOR_GAP) continue;
-    const fromFallback = mergeFallbackSegmentsForGap(fallbackSegments, gap.startSec, gap.endSec);
-    if (fromFallback.length > 0) {
-      recovered.push(...fromFallback);
-      continue;
-    }
-    const startSec = Math.max(gap.startSec, Math.floor(stats.firstSec));
-    const endSec = Math.min(gap.endSec, Math.ceil(stats.lastSec) + 10);
-    if (endSec - startSec >= 120) {
-      const rangeLabel = formatTimeRange(startSec, endSec);
-      recovered.push({
-        title: `完整补录主题段（${rangeLabel}）`,
-        startSec,
-        endSec,
-        summary: `自动补齐汇总阶段遗漏的 ${Math.round((endSec - startSec) / 60)} 分钟真实演讲内容。`,
-        outline: [`完整覆盖 ${rangeLabel} 区间核心演讲与讨论`],
-        suggestedMode: 'dual',
-      });
-    }
-  }
+  const fallbackRecovered = initialGaps.flatMap((gap) =>
+    inspectGapSpokenContent(lines, gap.startSec, gap.endSec).spokenChars < MIN_SPOKEN_CHARS_FOR_GAP
+      ? []
+      : mergeFallbackSegmentsForGap(fallbackSegments, gap.startSec, gap.endSec, maxGapSec)
+  );
+  if (fallbackRecovered.length > 0) current = norm([...current, ...fallbackRecovered]);
 
-  return recovered.length === 0
-    ? chapters
-    : normalizeChapters(
-        [...chapters, ...recovered],
-        0,
-        totalDurationSec,
-        targetMinutes,
-        speechPacing
-      );
+  // Iteratively recover any remaining uncovered spoken sub-gaps >= maxGapSec.
+  for (let pass = 0; pass < 3; pass++) {
+    const synthetic = findTimelineGaps(current, totalDurationSec, maxGapSec).flatMap((gap) =>
+      buildSyntheticGapChapters(lines, gap.startSec, gap.endSec)
+    );
+    if (synthetic.length === 0) break;
+    current = norm([...current, ...synthetic]);
+  }
+  return current;
 }

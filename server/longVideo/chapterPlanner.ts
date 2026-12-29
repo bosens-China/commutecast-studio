@@ -1,6 +1,8 @@
+import { loadConfig } from '../config.ts';
 import { executeWithGeminiPool } from '../geminiPool.ts';
 import type {
   ChapterTargetMinutes,
+  GeminiKeyPolicy,
   GeminiRewriteModel,
   SpeechPacingPreset,
   TranscriptLine,
@@ -33,6 +35,7 @@ export interface PlanChaptersInput {
   targetChapterMinutes?: ChapterTargetMinutes;
   speechPacing?: SpeechPacingPreset;
   model?: GeminiRewriteModel;
+  keyPolicy?: GeminiKeyPolicy;
   jobId?: string;
   maxSinglePassChars?: number;
   maxCharsPerChunk?: number;
@@ -80,30 +83,20 @@ const defaultPlannerCaller: PlannerModelCaller = async ({
         ? '全片章节汇总去重'
         : '全片章节规划';
   const poolRes = await executeWithGeminiPool(
-    {
-      model,
-      operation: 'rewrite',
-      jobId,
-      label: `Gemini 长视频${stageLabel} (${model})`,
-    },
+    { model, operation: 'rewrite', jobId, label: `Gemini 长视频${stageLabel} (${model})` },
     ({ ai }) =>
       ai.interactions.create({
         model,
         system_instruction: systemInstruction,
         input,
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema,
-        },
+        store: true,
+        ...(model === 'gemini-helium' ? { generation_config: { thinking_level: 'medium' } } : {}),
+        response_format: { type: 'text', mime_type: 'application/json', schema },
       })
   );
 
   const rawJson = poolRes.data.output_text?.trim();
-  if (!rawJson) {
-    throw new Error(`长视频${stageLabel}未返回有效 JSON 结果，请重试。`);
-  }
+  if (!rawJson) throw new Error(`长视频${stageLabel}未返回有效 JSON 结果，请重试。`);
   const usage = extractInteractionUsage(
     poolRes.data.usage,
     `${systemInstruction}\n${input}`,
@@ -117,36 +110,42 @@ const defaultPlannerCaller: PlannerModelCaller = async ({
   };
 };
 
-async function recordPlannerUsage(
-  model: GeminiRewriteModel,
-  res: {
-    keyTier: 'free' | 'paid';
-    failoverFromFree: boolean;
-    inputTokens: number;
-    outputTokens: number;
-    cachedTokens: number;
-  },
-  jobId?: string
-): Promise<void> {
-  await recordUsage({
-    provider: 'gemini',
-    keyTier: res.keyTier,
-    operation: 'rewrite',
-    model,
-    inputTokens: res.inputTokens,
-    outputTokens: res.outputTokens,
-    cachedTokens: res.cachedTokens,
-    failoverFromFree: res.failoverFromFree,
-    status: 'ok',
-    jobId,
-  }).catch(() => undefined);
+function isQuotaExhaustedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: number; code?: number | string; message?: string };
+  return (
+    e.status === 429 ||
+    e.code === 429 ||
+    /429|resource_exhausted|rate limit|too many requests|quota|spending cap/i.test(e.message || '')
+  );
+}
+
+async function resolvePlannerStageModels(
+  pinnedModel?: GeminiRewriteModel,
+  explicitPolicy?: GeminiKeyPolicy
+) {
+  if (pinnedModel) {
+    return { mapModel: pinnedModel, reduceModel: pinnedModel, singlePassModel: pinnedModel };
+  }
+  const policy =
+    explicitPolicy ??
+    (await loadConfig()
+      .then((c) => c.geminiKeyPolicy)
+      .catch(() => 'free-first-fallback-paid' as GeminiKeyPolicy));
+  const strong: GeminiRewriteModel =
+    policy === 'free-only' ? 'gemini-3.5-flash-lite' : 'gemini-helium';
+  return {
+    mapModel: 'gemini-3.5-flash-lite' as GeminiRewriteModel,
+    reduceModel: strong,
+    singlePassModel: strong,
+  };
 }
 
 /**
  * Multi-stage Long-Video Planner Agent:
  * - Single-pass for <= 140k chars timestamped transcripts.
- * - Map-Reduce (chronological chunk scan -> boundary dedup & alignment) for ultra-long videos
- *   such as 10h ViteConf 2026 (423k chars) so hours 2-10 are never dropped.
+ * - Map-Reduce (fast flash-lite Map scan -> stronger reasoning Reduce dedup & alignment) for
+ *   ultra-long videos so later hours are never dropped while keeping cost low.
  */
 export async function planVideoChapters(
   input: PlanChaptersInput,
@@ -156,8 +155,7 @@ export async function planVideoChapters(
     throw new Error('缺少带时间戳的原始字幕行，无法规划章节目录。');
   }
 
-  const model: GeminiRewriteModel =
-    input.model === 'gemini-helium' ? 'gemini-helium' : 'gemini-3.5-flash-lite';
+  const stageModels = await resolvePlannerStageModels(input.model, input.keyPolicy);
   const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 45;
   const speechPacing: SpeechPacingPreset = input.speechPacing ?? 'balanced';
   const systemInstruction = buildPlannerSystemInstruction(speechPacing);
@@ -175,21 +173,46 @@ export async function planVideoChapters(
     ? `视频简介（可参考演讲议程与专有名词）：\n${input.videoDescription.trim().slice(0, 5000)}`
     : '';
 
+  const emit = (progressPct: number, message: string) => {
+    if (input.jobId) wsHub.emitProgress(input.jobId, { stage: 'rewriting', progressPct, message });
+  };
   const totalUsage: GeminiTokenUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
   const trackCall = async (
     stage: 'single-pass' | 'map' | 'reduce',
     prompt: string,
     chunkIndex?: number
-  ) => {
-    const res = await caller({
-      model,
-      systemInstruction,
-      input: prompt,
-      schema: PLANNER_CHAPTER_SCHEMA,
-      stage,
-      chunkIndex,
-      jobId: input.jobId,
-    });
+  ): Promise<{ rawJson: string; modelUsed: GeminiRewriteModel }> => {
+    let stageModel =
+      stage === 'map'
+        ? stageModels.mapModel
+        : stage === 'reduce'
+          ? stageModels.reduceModel
+          : stageModels.singlePassModel;
+    const invoke = (model: GeminiRewriteModel) =>
+      caller({
+        model,
+        systemInstruction,
+        input: prompt,
+        schema: PLANNER_CHAPTER_SCHEMA,
+        stage,
+        chunkIndex,
+        jobId: input.jobId,
+      });
+    let res: Awaited<ReturnType<PlannerModelCaller>>;
+    try {
+      res = await invoke(stageModel);
+    } catch (err) {
+      if (!input.model && stageModel === 'gemini-helium' && isQuotaExhaustedError(err)) {
+        stageModel = 'gemini-3.5-flash-lite';
+        emit(
+          stage === 'reduce' ? 84 : 32,
+          'gemini-helium 触发配额/限流（429），自动切换 gemini-3.5-flash-lite 完成目录规划...'
+        );
+        res = await invoke(stageModel);
+      } else {
+        throw err;
+      }
+    }
     const resolved = extractInteractionUsage(
       {
         total_input_tokens: res.inputTokens,
@@ -203,13 +226,18 @@ export async function planVideoChapters(
     totalUsage.outputTokens += resolved.outputTokens;
     totalUsage.cachedTokens += resolved.cachedTokens;
     if (shouldRecord) {
-      await recordPlannerUsage(
-        model,
-        { keyTier: res.keyTier, failoverFromFree: res.failoverFromFree, ...resolved },
-        input.jobId
-      );
+      await recordUsage({
+        provider: 'gemini',
+        operation: 'rewrite',
+        model: stageModel,
+        status: 'ok',
+        jobId: input.jobId,
+        keyTier: res.keyTier,
+        failoverFromFree: res.failoverFromFree,
+        ...resolved,
+      }).catch(() => undefined);
     }
-    return res.rawJson;
+    return { rawJson: res.rawJson, modelUsed: stageModel };
   };
 
   const isUltraLong = effectiveDurationSec > 3600;
@@ -223,13 +251,7 @@ export async function planVideoChapters(
     : `成片时长自适应规划要求：按原素材信息密度给出合理的 recommendedMinutes（≥ 25 分钟素材落在 30–60 分钟区间，不足 25 分钟素材按原长比例不注水）与简洁 densityReason，不要硬拆碎章。`;
 
   if (fullTimestamped.length <= maxSinglePassChars) {
-    if (input.jobId) {
-      wsHub.emitProgress(input.jobId, {
-        stage: 'rewriting',
-        progressPct: 30,
-        message: '正在通读完整字幕并按内容密度规划 30–60 分钟深度播客目录...',
-      });
-    }
+    emit(30, '正在通读完整字幕并按内容密度规划 30–60 分钟深度播客目录...');
     const prompt = [
       `视频标题：${input.videoTitle}`,
       `视频总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
@@ -241,7 +263,7 @@ export async function planVideoChapters(
       .filter(Boolean)
       .join('\n\n');
 
-    const rawJson = await trackCall('single-pass', prompt);
+    const { rawJson, modelUsed } = await trackCall('single-pass', prompt);
     const chapters = fillChapterTimelineGaps({
       chapters: normalizeChapters(
         parseRawChapters(rawJson),
@@ -261,7 +283,7 @@ export async function planVideoChapters(
       chapters,
       strategy: 'single-pass',
       chunkCount: 1,
-      modelUsed: model,
+      modelUsed,
       usage: totalUsage,
     };
   }
@@ -270,13 +292,10 @@ export async function planVideoChapters(
   const localSegments: RawPlannedChapter[] = [];
 
   for (const chunk of chunks) {
-    if (input.jobId) {
-      wsHub.emitProgress(input.jobId, {
-        stage: 'rewriting',
-        progressPct: Math.min(72, 15 + Math.round(((chunk.index + 1) / chunks.length) * 55)),
-        message: `长视频分段扫描第 ${chunk.index + 1}/${chunks.length} 段（${formatTimeRange(chunk.startSec, chunk.endSec)}）...`,
-      });
-    }
+    emit(
+      Math.min(72, 15 + Math.round(((chunk.index + 1) / chunks.length) * 55)),
+      `长视频分段扫描第 ${chunk.index + 1}/${chunks.length} 段（${formatTimeRange(chunk.startSec, chunk.endSec)}）...`
+    );
     const mapPrompt = [
       `视频标题：${input.videoTitle}`,
       `全片总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
@@ -288,24 +307,19 @@ export async function planVideoChapters(
       .filter(Boolean)
       .join('\n\n');
 
-    const rawMapJson = await trackCall('map', mapPrompt, chunk.index);
-    const clampedLocal = normalizeChapters(
-      parseRawChapters(rawMapJson),
-      chunk.startSec,
-      chunk.endSec,
-      targetMinutes,
-      speechPacing
+    const { rawJson: rawMapJson } = await trackCall('map', mapPrompt, chunk.index);
+    localSegments.push(
+      ...normalizeChapters(
+        parseRawChapters(rawMapJson),
+        chunk.startSec,
+        chunk.endSec,
+        targetMinutes,
+        speechPacing
+      )
     );
-    localSegments.push(...clampedLocal);
   }
 
-  if (input.jobId) {
-    wsHub.emitProgress(input.jobId, {
-      stage: 'rewriting',
-      progressPct: 82,
-      message: `已提取 ${localSegments.length} 个局部议题，正在汇总去重并生成全片章节目录...`,
-    });
-  }
+  emit(82, `已提取 ${localSegments.length} 个局部议题，正在汇总去重并生成全片章节目录...`);
 
   const localCatalogLines = localSegments.map(
     (seg, idx) =>
@@ -330,7 +344,7 @@ export async function planVideoChapters(
     .filter(Boolean)
     .join('\n\n');
 
-  const rawReduceJson = await trackCall('reduce', reducePrompt);
+  const { rawJson: rawReduceJson, modelUsed } = await trackCall('reduce', reducePrompt);
   let finalChapters = normalizeChapters(
     parseRawChapters(rawReduceJson),
     0,
@@ -338,7 +352,6 @@ export async function planVideoChapters(
     targetMinutes,
     speechPacing
   );
-
   const localNormalized = normalizeChapters(
     localSegments,
     0,
@@ -371,7 +384,7 @@ export async function planVideoChapters(
     chapters: finalChapters,
     strategy: 'map-reduce',
     chunkCount: chunks.length,
-    modelUsed: model,
+    modelUsed,
     usage: totalUsage,
   };
 }

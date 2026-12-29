@@ -32,10 +32,18 @@ function isUsefulTerm(term: string): boolean {
   );
 }
 
+interface ScoredTerm {
+  canonical: string;
+  score: number;
+  occurrences: number;
+  authoritative: boolean;
+}
+
 function collectFromText(
   text: string,
   weight: number,
-  scores: Map<string, { canonical: string; score: number }>
+  authoritative: boolean,
+  scores: Map<string, ScoredTerm>
 ): void {
   if (!text) return;
   const add = (raw: string, bonus = 0) => {
@@ -45,9 +53,19 @@ function collectFromText(
     const prev = scores.get(key);
     if (prev) {
       prev.score += weight + bonus;
-      if (term.length > prev.canonical.length && /[A-Z+]/.test(term)) prev.canonical = term;
+      prev.occurrences += 1;
+      if (authoritative && !prev.authoritative) {
+        prev.authoritative = true;
+        prev.canonical = term;
+      } else if (
+        prev.authoritative === authoritative &&
+        term.length > prev.canonical.length &&
+        /[A-Z+]/.test(term)
+      ) {
+        prev.canonical = term;
+      }
     } else {
-      scores.set(key, { canonical: term, score: weight + bonus });
+      scores.set(key, { canonical: term, score: weight + bonus, occurrences: 1, authoritative });
     }
   };
   for (const m of text.matchAll(VERSIONED_TERM_REGEX)) add(m[0], 4);
@@ -57,25 +75,135 @@ function collectFromText(
   }
 }
 
-export function extractGlossaryTerms(input: GlossarySourceInput, maxTerms = 28): string[] {
-  const scores = new Map<string, { canonical: string; score: number }>();
-  collectFromText(input.videoTitle, 5, scores);
-  if (input.videoDescription) collectFromText(input.videoDescription.slice(0, 4000), 2, scores);
-  for (const ch of input.allChapters) {
-    collectFromText(ch.title, 4, scores);
-    if (ch.summary) collectFromText(ch.summary, 2, scores);
-    for (const item of ch.outline) collectFromText(item, 3, scores);
+function splitTermVersion(term: string): { stem: string; version: string; major: string } {
+  const match = /^(.+?)\s+v?(\d+(?:\.\d+){0,2})$/i.exec(term.trim());
+  if (!match) return { stem: term.trim(), version: '', major: '' };
+  const version = match[2];
+  return { stem: match[1].trim(), version, major: version.split('.')[0] };
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const curr = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = curr;
   }
-  return Array.from(scores.values())
+  return prev[b.length];
+}
+
+function isSubsequence(shorter: string, longer: string): boolean {
+  let i = 0;
+  for (let j = 0; j < longer.length && i < shorter.length; j++) {
+    if (shorter[i] === longer[j]) i += 1;
+  }
+  return i === shorter.length;
+}
+
+/**
+ * Domain-agnostic near-spelling detector used to purge ASR/auto-caption typos copied by Planner
+ * when an authoritative metadata form (or stronger canonical form) exists.
+ */
+function isNearSpellingVariant(candidate: string, canonical: string): boolean {
+  const candParts = splitTermVersion(candidate);
+  const canonParts = splitTermVersion(canonical);
+  if (candParts.major !== canonParts.major) return false;
+
+  const candNorm = candParts.stem.toLowerCase().replace(/[^a-z0-9+]/g, '');
+  const canonNorm = canonParts.stem.toLowerCase().replace(/[^a-z0-9+]/g, '');
+  if (!candNorm || !canonNorm) return false;
+  if (candNorm === canonNorm) {
+    return (
+      candParts.version === canonParts.version ||
+      canonParts.version.startsWith(`${candParts.version}.`) ||
+      candParts.version.startsWith(`${canonParts.version}.`)
+    );
+  }
+  if (candNorm.includes('+') !== canonNorm.includes('+')) return false;
+
+  // Protect distinct multi-capital acronyms / camelCase brands (e.g. OpenAI vs OpenAPI, GitHub vs GitLab).
+  const candCaps = (candParts.stem.match(/[A-Z]/g) ?? []).join('');
+  const canonCaps = (canonParts.stem.match(/[A-Z]/g) ?? []).join('');
+  if (candCaps.length >= 2 && canonCaps.length >= 2 && candCaps !== canonCaps) return false;
+
+  const minLen = Math.min(candNorm.length, canonNorm.length);
+  const maxLen = Math.max(candNorm.length, canonNorm.length);
+  const dist = levenshteinDistance(candNorm, canonNorm);
+  if (dist === 0 || dist > 2) return false;
+
+  if (candParts.major) {
+    if (minLen < 3 || dist / maxLen > 0.36) return false;
+    if (dist === 1) return true;
+    const [shorter, longer] =
+      candNorm.length <= canonNorm.length ? [candNorm, canonNorm] : [canonNorm, candNorm];
+    return (
+      candNorm[0] === canonNorm[0] &&
+      candNorm[candNorm.length - 1] === canonNorm[canonNorm.length - 1] &&
+      (minLen >= 5 || isSubsequence(shorter, longer))
+    );
+  }
+
+  if (minLen >= 5 && dist === 1) return true;
+  return minLen >= 6 && dist === 2 && dist / maxLen <= 0.25 && candNorm[0] === canonNorm[0];
+}
+
+function partitionGlossaryTerms(
+  input: GlossarySourceInput,
+  maxTerms = 28
+): { authoritative: string[]; plannerCandidates: string[] } {
+  const scores = new Map<string, ScoredTerm>();
+  collectFromText(input.videoTitle, 8, true, scores);
+  if (input.videoDescription)
+    collectFromText(input.videoDescription.slice(0, 4000), 5, true, scores);
+  for (const ch of input.allChapters) {
+    collectFromText(ch.title, 3, false, scores);
+    if (ch.summary) collectFromText(ch.summary, 1, false, scores);
+    for (const item of ch.outline) collectFromText(item, 2, false, scores);
+  }
+
+  const all = Array.from(scores.values());
+  const authoritative = all
+    .filter((t) => t.authoritative)
     .sort((a, b) => b.score - a.score || a.canonical.localeCompare(b.canonical))
     .slice(0, maxTerms)
-    .map((x) => x.canonical);
+    .map((t) => t.canonical);
+
+  const remainingSlots = Math.max(0, maxTerms - authoritative.length);
+  const plannerSorted = all
+    .filter((t) => !t.authoritative)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.occurrences - a.occurrences ||
+        b.canonical.length - a.canonical.length ||
+        a.canonical.localeCompare(b.canonical)
+    );
+
+  const plannerCandidates: string[] = [];
+  for (const item of plannerSorted) {
+    if (plannerCandidates.length >= remainingSlots) break;
+    if (authoritative.some((auth) => isNearSpellingVariant(item.canonical, auth))) continue;
+    if (plannerCandidates.some((kept) => isNearSpellingVariant(item.canonical, kept))) continue;
+    plannerCandidates.push(item.canonical);
+  }
+  return { authoritative, plannerCandidates };
+}
+
+export function extractGlossaryTerms(input: GlossarySourceInput, maxTerms = 28): string[] {
+  const { authoritative, plannerCandidates } = partitionGlossaryTerms(input, maxTerms);
+  return [...authoritative, ...plannerCandidates].slice(0, maxTerms);
 }
 
 export function extractOutlineEntities(title: string, outline: string[]): string[] {
-  const scores = new Map<string, { canonical: string; score: number }>();
-  collectFromText(title, 5, scores);
-  for (const item of outline) collectFromText(item, 3, scores);
+  const scores = new Map<string, ScoredTerm>();
+  collectFromText(title, 5, true, scores);
+  for (const item of outline) collectFromText(item, 3, false, scores);
   return Array.from(scores.values())
     .filter((x) => x.canonical.length >= 3 && !TRANSLATABLE_ACRONYMS.has(x.canonical.toUpperCase()))
     .sort((a, b) => b.score - a.score || b.canonical.length - a.canonical.length)
@@ -84,18 +212,26 @@ export function extractOutlineEntities(title: string, outline: string[]): string
 }
 
 export function buildGlossaryLockMarkdown(input: GlossarySourceInput): string {
-  const terms = extractGlossaryTerms(input);
-  const termsLine =
-    terms.length > 0
-      ? `- 本片锁定核心专有名词（以标题与简介为准，严禁拼错、拆词或生硬半英半中音译）：${terms.map((t) => `\`${t}\``).join('、')}`
-      : '- 请严格保留原文出现的人名、机构名、产品名与版本号，严禁随意音译或拆词。';
-
-  return [
-    '### 本片术语与专有名词锁定表（Glossary Lock）',
-    termsLine,
+  const { authoritative, plannerCandidates } = partitionGlossaryTerms(input);
+  const lines = ['### 本片术语与专有名词锁定表（Glossary Lock）'];
+  if (authoritative.length > 0) {
+    lines.push(
+      `- 官方元数据锁定专有名词（以标题与简介为准，高可信，严禁拼错、拆词或生硬半英半中音译）：${authoritative.map((t) => `\`${t}\``).join('、')}`
+    );
+  }
+  if (plannerCandidates.length > 0) {
+    lines.push(
+      `- 大纲提取候选专有名词（来自自动字幕规划，可能含同音/近音误识别，仅供参考；请结合上下文与领域常识核验后再采用，绝不盲目照抄明显错拼）：${plannerCandidates.map((t) => `\`${t}\``).join('、')}`
+    );
+  }
+  if (authoritative.length === 0 && plannerCandidates.length === 0) {
+    lines.push('- 请严格保留原文出现的人名、机构名、产品名与版本号，严禁随意音译或拆词。');
+  }
+  lines.push(
     '- 同一核心术语、品牌或人物在全集内锁定单一叫法与译名，切勿在同一集里来回切换近义译法。',
-    '- 结合视频主题与上下文校验自动字幕中的同音错词，注意多义词按所属行业准确翻译（避免直译腔或跨领域串义），严禁出现明显错别字影响 TTS 朗读。',
-  ].join('\n');
+    '- 自动字幕常出现人名、品牌、版本号与专业术语的同音/近音错词，请结合视频主题与上下文主动纠偏，注意多义词按所属行业准确翻译（避免直译腔或跨领域串义），严禁出现明显错别字影响 TTS 朗读。'
+  );
+  return lines.join('\n');
 }
 
 export function normalizeForSimilarity(text: string): string {
