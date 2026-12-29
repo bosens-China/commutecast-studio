@@ -10,6 +10,7 @@ import type {
   SourceProjectDetail,
   SourceProjectSummary,
   TtsEngine,
+  VoiceCastingValidationResult,
 } from '../../types';
 import {
   deleteProject,
@@ -18,6 +19,9 @@ import {
   planProjectChapters,
 } from '../../api/projectsApi';
 import { sharedWsClient } from '../../utils/wsClient';
+import { VoiceCastingGuardBanner } from '../voices/VoiceCastingGuardBanner';
+import { VoiceCastingBlockedClientError } from '../voices/voiceCastingPreflight';
+import { buildProjectQueueSignature } from './projectHelpers';
 import {
   ProjectDeleteDialog,
   ProjectEmptyStateCard,
@@ -43,6 +47,8 @@ interface ProjectDetailViewProps {
   onOpenImmersive: (ep: PodcastEpisode) => void;
   onBackToStudio: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
+  onOpenVoiceLibrary?: () => void;
+  onRefreshVoices?: () => Promise<void>;
   onProjectSynced: (project: SourceProjectSummary) => void;
   onProjectDeleted: (id: string) => void;
 }
@@ -63,6 +69,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [castingBlockedCheck, setCastingBlockedCheck] =
+    useState<VoiceCastingValidationResult | null>(null);
+  const [allowDuplicateVoices, setAllowDuplicateVoices] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const onProjectSyncedRef = useRef(onProjectSynced);
@@ -72,13 +81,20 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
   useEffect(() => {
     onProjectSyncedRef.current = onProjectSynced;
   }, [onProjectSynced]);
-
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };
   }, []);
+  const resetCastingGuard = () => {
+    setCastingBlockedCheck(null);
+    setAllowDuplicateVoices(false);
+  };
+  const selectChapters = (ids: string[]) => {
+    resetCastingGuard();
+    setSelectedIds(ids);
+  };
 
   const loadDetail = useCallback(
     async (silent = false) => {
@@ -123,20 +139,10 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
           void loadDetail(true);
         }
       } else if (msg.type === 'queue:updated') {
-        const tasks = (
-          msg.payload as {
-            tasks?: Array<{ id?: string; projectId?: string; status?: string; episodeId?: string }>;
-          }
-        )?.tasks;
-        if (Array.isArray(tasks)) {
-          const sig = tasks
-            .filter((t) => t.projectId === projectId)
-            .map((t) => `${t.id ?? ''}:${t.status ?? ''}:${t.episodeId ?? ''}`)
-            .join('|');
-          if (sig !== lastQueueSigRef.current) {
-            lastQueueSigRef.current = sig;
-            void loadDetail(true);
-          }
+        const sig = buildProjectQueueSignature(msg.payload, projectId);
+        if (sig !== null && sig !== lastQueueSigRef.current) {
+          lastQueueSigRef.current = sig;
+          void loadDetail(true);
         }
       }
     });
@@ -162,6 +168,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
   const selectedSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
 
   const handleToggleChapter = (chapterId: string, nextChecked: boolean) => {
+    resetCastingGuard();
     setSelectedIds((prev) =>
       nextChecked
         ? prev.includes(chapterId)
@@ -197,6 +204,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
     if (!project || validSelectedIds.length === 0) return;
     setActionError(null);
     setActionNotice(null);
+    setCastingBlockedCheck(null);
     setSubmitting(true);
     try {
       const res = await generateProjectChapters(project.id, {
@@ -207,13 +215,18 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
         customNote: customNote.trim() || undefined,
         ttsEngine: props.defaultTtsEngine,
         enableSearch: props.defaultEnableSearch,
+        allowDuplicateVoices: allowDuplicateVoices || undefined,
       });
       setProject(res.project);
       onProjectSynced(res.project);
       setSelectedIds([]);
+      setAllowDuplicateVoices(false);
       const count = res.queuedTasks.length || validSelectedIds.length;
       setActionNotice(`已将 ${count} 个章节加入后台生成队列，进度会自动刷新。`);
     } catch (err) {
+      if (err instanceof VoiceCastingBlockedClientError && err.castingCheck) {
+        setCastingBlockedCheck(err.castingCheck);
+      }
       setActionError(err instanceof Error ? err.message : '加入后台生成失败，请稍后重试。');
     } finally {
       setSubmitting(false);
@@ -237,10 +250,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
 
   const generateBlockedReason = props.rewriteDisabledReason || props.synthesizeDisabledReason;
 
-  if (loading) {
-    return <ProjectEmptyStateCard mode="loading" />;
-  }
-
+  if (loading) return <ProjectEmptyStateCard mode="loading" />;
   if (loadError || !project) {
     return (
       <ProjectEmptyStateCard mode="error" errorMessage={loadError} onBack={props.onBackToStudio} />
@@ -279,27 +289,32 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
           </AlertDescription>
         </Alert>
       )}
-
-      {actionError && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" aria-hidden="true" />
-          <AlertDescription className="text-xs">{actionError}</AlertDescription>
-        </Alert>
+      {castingBlockedCheck && !castingBlockedCheck.ok && (
+        <VoiceCastingGuardBanner
+          validation={castingBlockedCheck}
+          allowDuplicateVoices={allowDuplicateVoices}
+          onToggleAllowDuplicateVoices={setAllowDuplicateVoices}
+          onOpenVoiceLibrary={props.onOpenVoiceLibrary}
+          onRefreshVoices={async () => {
+            resetCastingGuard();
+            await props.onRefreshVoices?.();
+          }}
+          checkboxId="project-allow-duplicate-voices"
+        />
       )}
 
+      {(actionError || (project.status === 'failed' && project.errorMessage)) && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" aria-hidden="true" />
+          <AlertDescription className="text-xs">
+            {actionError || `目录规划失败：${project.errorMessage}`}
+          </AlertDescription>
+        </Alert>
+      )}
       {actionNotice && (
         <Alert>
           <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
           <AlertDescription className="text-xs">{actionNotice}</AlertDescription>
-        </Alert>
-      )}
-
-      {project.status === 'failed' && project.errorMessage && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" aria-hidden="true" />
-          <AlertDescription className="text-xs">
-            目录规划失败：{project.errorMessage}
-          </AlertDescription>
         </Alert>
       )}
 
@@ -320,9 +335,12 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
             podcastMode={podcastMode}
             model={model}
             customNote={customNote}
-            onSelectAllUncompleted={() => setSelectedIds(uncompletedSelectableIds)}
-            onClearSelection={() => setSelectedIds([])}
-            onChangeMode={setPodcastMode}
+            onSelectAllUncompleted={() => selectChapters(uncompletedSelectableIds)}
+            onClearSelection={() => selectChapters([])}
+            onChangeMode={(next) => {
+              resetCastingGuard();
+              setPodcastMode(next);
+            }}
             onChangeModel={setModel}
             onChangeCustomNote={setCustomNote}
           />
@@ -341,12 +359,12 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
             </div>
 
             <div className="divide-y divide-border">
-              {chapters.map((chapter) => (
+              {chapters.map((ch) => (
                 <ProjectChapterRow
-                  key={chapter.id}
-                  chapter={chapter}
-                  selected={selectedSet.has(chapter.id)}
-                  linkedEpisode={chapter.episodeId ? episodeMap.get(chapter.episodeId) : undefined}
+                  key={ch.id}
+                  chapter={ch}
+                  selected={selectedSet.has(ch.id)}
+                  linkedEpisode={ch.episodeId ? episodeMap.get(ch.episodeId) : undefined}
                   onToggleSelect={handleToggleChapter}
                   onPlayEpisode={props.onPlayEpisode}
                   onOpenImmersive={props.onOpenImmersive}
@@ -356,13 +374,12 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
           </section>
         </div>
       )}
-
       <ProjectSelectionBar
         selectedCount={validSelectedIds.length}
         submitting={submitting}
         disabled={Boolean(generateBlockedReason)}
         hasMiniPlayer={props.hasMiniPlayer}
-        onClear={() => setSelectedIds([])}
+        onClear={() => selectChapters([])}
         onGenerate={() => void handleGenerateSelected()}
       />
 
@@ -371,9 +388,9 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
         projectTitle={project.title}
         deleting={deleting}
         error={actionError}
-        onOpenChange={(open) => {
-          setDeleteDialogOpen(open);
-          if (!open) setActionError(null);
+        onOpenChange={(v) => {
+          setDeleteDialogOpen(v);
+          if (!v) setActionError(null);
         }}
         onConfirm={() => void handleConfirmDelete()}
       />

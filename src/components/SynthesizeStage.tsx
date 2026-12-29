@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  AlertTriangle,
-  AudioWaveform,
-  CheckCircle2,
-  Loader2,
-  Users,
-} from 'lucide-react';
+import { AlertCircle, AudioWaveform, CheckCircle2, Loader2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -21,6 +14,7 @@ import type {
   SpeakerVoiceConfig,
   TtsEngine,
   VideoMeta,
+  VoiceCastingValidationResult,
   VoiceProfile,
 } from '../types';
 import { sharedWsClient } from '../utils/wsClient';
@@ -33,8 +27,15 @@ import {
   buildBindingOptions,
   FALLBACK_GEMINI_PRESETS,
   FALLBACK_MIMO_PRESETS,
+  resolveAllSpeakerBindings,
   resolveBindingForSpeaker,
 } from './synthesize/voiceBindingUtils';
+import { VoiceCastingGuardBanner } from './voices/VoiceCastingGuardBanner';
+import {
+  evaluateVoiceCastingPreflight,
+  getCastingBlockState,
+  VoiceCastingBlockedClientError,
+} from './voices/voiceCastingPreflight';
 
 interface SynthesizeStageProps {
   podcastTitle: string;
@@ -60,34 +61,16 @@ interface SynthesizeStageProps {
   onRefreshVoices: () => Promise<void>;
 }
 
-export function SynthesizeStage({
-  podcastTitle,
-  videoMeta,
-  outline,
-  segments,
-  speakerVoices,
-  engineSettings,
-  voiceProfiles,
-  mimoPresets,
-  geminiPresets,
-  localCapabilities,
-  latestEpisode,
-  synthesizeDisabledReason,
-  synthesizeFixView,
-  onUpdateSettings,
-  onUpdateSpeakerVoice,
-  onEpisodeCreated,
-  onBackToRewrite,
-  onOpenVoiceLibrary,
-  onOpenEngineSettings,
-  onOpenKeysView,
-  onRefreshVoices,
-}: SynthesizeStageProps) {
+export function SynthesizeStage(props: SynthesizeStageProps) {
+  const { segments, speakerVoices, engineSettings, voiceProfiles, latestEpisode } = props;
   const [synthesizing, setSynthesizing] = useState(false);
   const [progress, setProgress] = useState<JobProgressPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successNote, setSuccessNote] = useState<string | null>(null);
-  const [allowSingleFallback, setAllowSingleFallback] = useState(false);
+  const [allowDuplicateVoices, setAllowDuplicateVoices] = useState(false);
+  const [serverCastingCheck, setServerCastingCheck] = useState<VoiceCastingValidationResult | null>(
+    null
+  );
   const [designingSpeaker, setDesigningSpeaker] = useState<string | null>(null);
 
   const validSegments = useMemo(() => segments.filter((s) => s.text.trim().length > 0), [segments]);
@@ -96,20 +79,24 @@ export function SynthesizeStage({
     [validSegments]
   );
 
-  useEffect(() => {
-    return sharedWsClient.subscribe((msg) => {
-      if (msg.type === 'job:progress') {
+  useEffect(
+    () =>
+      sharedWsClient.subscribe((msg) => {
+        if (msg.type !== 'job:progress') return;
         const p = msg.payload as unknown as JobProgressPayload;
-        if (p.stage === 'synthesizing' || p.stage === 'retrying') {
-          setProgress(p);
-        }
-      }
-    });
-  }, []);
+        if (p.stage === 'synthesizing' || p.stage === 'retrying') setProgress(p);
+      }),
+    []
+  );
 
-  const effectiveMimoPresets = mimoPresets.length > 0 ? mimoPresets : FALLBACK_MIMO_PRESETS;
-  const effectiveGeminiPresets = geminiPresets.length > 0 ? geminiPresets : FALLBACK_GEMINI_PRESETS;
-  const localPresets = useMemo(() => localCapabilities?.presetVoices ?? [], [localCapabilities]);
+  const effectiveMimoPresets =
+    props.mimoPresets.length > 0 ? props.mimoPresets : FALLBACK_MIMO_PRESETS;
+  const effectiveGeminiPresets =
+    props.geminiPresets.length > 0 ? props.geminiPresets : FALLBACK_GEMINI_PRESETS;
+  const localPresets = useMemo(
+    () => props.localCapabilities?.presetVoices ?? [],
+    [props.localCapabilities]
+  );
 
   const bindingOptions = useMemo(
     () =>
@@ -129,17 +116,6 @@ export function SynthesizeStage({
     ]
   );
 
-  const getBinding = (cfg: SpeakerVoiceConfig, idx: number) =>
-    resolveBindingForSpeaker({
-      cfg,
-      idx,
-      ttsEngine: engineSettings.ttsEngine,
-      bindingOptions,
-      effectiveMimoPresets,
-      voiceProfiles,
-      localPresets,
-    });
-
   const unresolvedCustomSpeakers = useMemo(
     () =>
       speakerVoices.filter(
@@ -156,8 +132,8 @@ export function SynthesizeStage({
     setSuccessNote(null);
     try {
       const voice = await requestDesignCustomVoice(cfg);
-      await onRefreshVoices();
-      onUpdateSpeakerVoice(cfg.speaker, {
+      await props.onRefreshVoices();
+      handleUpdateSpeakerVoice(cfg.speaker, {
         bindingSource: 'voice-library',
         voiceProfileId: voice.id,
         proposedVoiceId: undefined,
@@ -170,18 +146,70 @@ export function SynthesizeStage({
     }
   };
 
-  const needsSingleDefaultConfirmation =
-    engineSettings.ttsEngine === 'local' &&
-    speakerVoices.length > 1 &&
-    voiceProfiles.length === 0 &&
-    localPresets.length <= 1;
+  const resolvedSpeakerBindings = useMemo(
+    () =>
+      resolveAllSpeakerBindings({
+        speakerVoices,
+        ttsEngine: engineSettings.ttsEngine,
+        bindingOptions,
+        effectiveMimoPresets,
+        voiceProfiles,
+        localPresets,
+      }),
+    [
+      speakerVoices,
+      engineSettings.ttsEngine,
+      bindingOptions,
+      effectiveMimoPresets,
+      voiceProfiles,
+      localPresets,
+    ]
+  );
 
+  const preflightCasting = useMemo(
+    () =>
+      evaluateVoiceCastingPreflight({
+        speakers: speakerVoices.map((s) => s.speaker),
+        bindings: resolvedSpeakerBindings,
+        ttsEngine: engineSettings.ttsEngine,
+        voiceProfiles,
+        localPresetCount: localPresets.length,
+        unresolvedCustomSpeakers: unresolvedCustomSpeakers.map((s) => s.speaker),
+      }),
+    [
+      speakerVoices,
+      resolvedSpeakerBindings,
+      engineSettings.ttsEngine,
+      voiceProfiles,
+      localPresets.length,
+      unresolvedCustomSpeakers,
+    ]
+  );
+
+  const {
+    effective: effectiveCasting,
+    hasUnresolvedCustom,
+    blocked: castingBlocked,
+  } = getCastingBlockState(preflightCasting, serverCastingCheck, allowDuplicateVoices);
+  const synthesizeBlockTip =
+    props.synthesizeDisabledReason ||
+    (castingBlocked
+      ? hasUnresolvedCustom
+        ? '存在未解析的自定义音色，请先生成或更换可用音色'
+        : '多角色绑定了相同音色，请先分配不同音色或在下方勾选确认'
+      : null);
+
+  const resetCastingState = () => {
+    setServerCastingCheck(null);
+    setAllowDuplicateVoices(false);
+  };
+  const handleUpdateSpeakerVoice: SynthesizeStageProps['onUpdateSpeakerVoice'] = (spk, patch) => {
+    resetCastingState();
+    props.onUpdateSpeakerVoice(spk, patch);
+  };
   const handleEngineSwitch = (next: TtsEngine) => {
-    setAllowSingleFallback(false);
-    onUpdateSettings({
-      ttsEngine: next,
-      ttsMode: next === 'local' ? 'local' : 'cloud',
-    });
+    resetCastingState();
+    props.onUpdateSettings({ ttsEngine: next, ttsMode: next === 'local' ? 'local' : 'cloud' });
     void fetch('/api/config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -189,25 +217,12 @@ export function SynthesizeStage({
     }).catch(() => {});
   };
 
-  const handleSynthesize = async (forceSingleDefault = false) => {
+  const handleSynthesize = async () => {
     setError(null);
     setSuccessNote(null);
-
-    if (validSegments.length === 0) {
-      setError('当前播客脚本为空，请先在第二步完成改写或粘贴稿件。');
-      return;
-    }
-
-    const speakerBindings = speakerVoices.map((cfg, idx) => {
-      const binding = getBinding(cfg, idx);
-      return {
-        speaker: cfg.speaker,
-        source: binding.source,
-        voiceId: binding.voiceId,
-        style: cfg.style,
-      };
-    });
-
+    setServerCastingCheck(null);
+    if (validSegments.length === 0)
+      return setError('当前播客脚本为空，请先在第二步完成改写或粘贴稿件。');
     setSynthesizing(true);
     setProgress({
       stage: 'synthesizing',
@@ -216,19 +231,21 @@ export function SynthesizeStage({
     });
     try {
       const episode = await requestEpisodeSynthesis({
-        title: podcastTitle,
-        videoMeta,
-        outline,
+        title: props.podcastTitle,
+        videoMeta: props.videoMeta,
+        outline: props.outline,
         segments: validSegments,
-        speakerBindings,
+        speakerBindings: resolvedSpeakerBindings,
         ttsEngine: engineSettings.ttsEngine,
-        allowSingleDefaultFallback: forceSingleDefault || allowSingleFallback,
+        allowSingleDefaultFallback: allowDuplicateVoices,
+        allowDuplicateVoices,
       });
-      onEpisodeCreated(episode);
-      setSuccessNote(
-        '已完成自然停顿拼接与播客音量均衡，成品 MP3 已内嵌封面与标签并保存至输出目录。'
-      );
+      props.onEpisodeCreated(episode);
+      resetCastingState();
+      setSuccessNote('已完成自然停顿拼接与播客音量均衡，成品 MP3 已内嵌封面与标签并保存。');
     } catch (err) {
+      if (err instanceof VoiceCastingBlockedClientError && err.castingCheck)
+        setServerCastingCheck(err.castingCheck);
       setError(err instanceof Error ? err.message : '音频合成请求失败，请重试。');
     } finally {
       setSynthesizing(false);
@@ -245,7 +262,7 @@ export function SynthesizeStage({
               请先在第二步通过「站内 AI 一键优化」或「外部 AI 导入」生成至少一段台词。
             </p>
           </div>
-          <Button type="button" onClick={onBackToRewrite}>
+          <Button type="button" onClick={props.onBackToRewrite}>
             返回第二步编写脚本
           </Button>
         </CardContent>
@@ -264,11 +281,11 @@ export function SynthesizeStage({
         </div>
 
         <div className="flex flex-col items-end gap-1">
-          <ActionTooltip tip={synthesizeDisabledReason}>
+          <ActionTooltip tip={synthesizeBlockTip} align="right">
             <Button
               type="button"
-              disabled={synthesizing || Boolean(synthesizeDisabledReason)}
-              onClick={() => void handleSynthesize(false)}
+              disabled={synthesizing || Boolean(props.synthesizeDisabledReason) || castingBlocked}
+              onClick={() => void handleSynthesize()}
             >
               {synthesizing ? (
                 <>
@@ -283,13 +300,17 @@ export function SynthesizeStage({
               )}
             </Button>
           </ActionTooltip>
-          {synthesizeDisabledReason && (
+          {props.synthesizeDisabledReason && (
             <button
               type="button"
-              onClick={synthesizeFixView === 'keys' ? onOpenKeysView : onOpenEngineSettings}
+              onClick={
+                props.synthesizeFixView === 'keys'
+                  ? props.onOpenKeysView
+                  : props.onOpenEngineSettings
+              }
               className="text-xs text-amber-700 dark:text-amber-400 underline underline-offset-2"
             >
-              {synthesizeFixView === 'keys' ? '密钥未配置，去填写 →' : '引擎未就绪，去配置 →'}
+              {props.synthesizeFixView === 'keys' ? '密钥未配置，去填写 →' : '引擎未就绪，去配置 →'}
             </button>
           )}
         </div>
@@ -313,38 +334,24 @@ export function SynthesizeStage({
         unresolvedCustomSpeakers={unresolvedCustomSpeakers}
         designingSpeaker={designingSpeaker}
         onDesignCustomVoice={(cfg) => void handleDesignCustomVoice(cfg)}
-        onOpenVoiceLibrary={onOpenVoiceLibrary}
-        onClearProposal={(speaker) => onUpdateSpeakerVoice(speaker, { proposedVoiceId: undefined })}
+        onOpenVoiceLibrary={props.onOpenVoiceLibrary}
+        onClearProposal={(speaker) =>
+          handleUpdateSpeakerVoice(speaker, { proposedVoiceId: undefined })
+        }
       />
 
-      {needsSingleDefaultConfirmation && (
-        <Alert>
-          <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
-          <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span>
-              当前本地 TTS 仅检测到 1 个默认音色，但本脚本包含{' '}
-              <strong>{speakerVoices.length}</strong>{' '}
-              位角色。建议前往音色库补齐声线或一键生成声线包，也可选择继续用单默认音色合成。
-            </span>
-            <div className="flex items-center gap-2 shrink-0">
-              <Button type="button" variant="outline" size="xs" onClick={onOpenVoiceLibrary}>
-                <Users className="h-3 w-3" aria-hidden="true" />
-                去音色库补齐 / 一键生成声线包
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                disabled={synthesizing || Boolean(synthesizeDisabledReason)}
-                onClick={() => {
-                  setAllowSingleFallback(true);
-                  void handleSynthesize(true);
-                }}
-              >
-                继续用单默认音色合成
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
+      {!effectiveCasting.ok && (
+        <VoiceCastingGuardBanner
+          validation={effectiveCasting}
+          allowDuplicateVoices={allowDuplicateVoices}
+          onToggleAllowDuplicateVoices={setAllowDuplicateVoices}
+          onOpenVoiceLibrary={props.onOpenVoiceLibrary}
+          onRefreshVoices={async () => {
+            resetCastingState();
+            await props.onRefreshVoices?.();
+          }}
+          checkboxId="synthesize-allow-duplicate-voices"
+        />
       )}
 
       {error && (
@@ -368,10 +375,20 @@ export function SynthesizeStage({
         validSegments={validSegments}
         totalChars={totalChars}
         bindingOptions={bindingOptions}
-        getBindingForSpeaker={getBinding}
+        getBindingForSpeaker={(cfg, idx) =>
+          resolveBindingForSpeaker({
+            cfg,
+            idx,
+            ttsEngine: engineSettings.ttsEngine,
+            bindingOptions,
+            effectiveMimoPresets,
+            voiceProfiles,
+            localPresets,
+          })
+        }
         onSwitchEngine={handleEngineSwitch}
-        onUpdateSpeakerVoice={onUpdateSpeakerVoice}
-        onOpenVoiceLibrary={onOpenVoiceLibrary}
+        onUpdateSpeakerVoice={handleUpdateSpeakerVoice}
+        onOpenVoiceLibrary={props.onOpenVoiceLibrary}
       />
     </div>
   );

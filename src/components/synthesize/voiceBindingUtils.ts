@@ -137,3 +137,25 @@ export function resolveBindingForSpeaker(params: {
   }
   return bindingOptions.find((o) => o.source === 'local-default') ?? bindingOptions[0];
 }
+
+export function resolveAllSpeakerBindings(params: {
+  speakerVoices: SpeakerVoiceConfig[];
+  ttsEngine: TtsEngine;
+  bindingOptions: BindingOption[];
+  effectiveMimoPresets: PresetVoiceOption[];
+  voiceProfiles: VoiceProfile[];
+  localPresets: PresetVoiceOption[];
+}) {
+  return params.speakerVoices.map((cfg, idx) => {
+    const b = resolveBindingForSpeaker({
+      cfg,
+      idx,
+      ttsEngine: params.ttsEngine,
+      bindingOptions: params.bindingOptions,
+      effectiveMimoPresets: params.effectiveMimoPresets,
+      voiceProfiles: params.voiceProfiles,
+      localPresets: params.localPresets,
+    });
+    return { speaker: cfg.speaker, source: b.source, voiceId: b.voiceId, style: cfg.style };
+  });
+}

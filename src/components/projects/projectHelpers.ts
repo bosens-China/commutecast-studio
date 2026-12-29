@@ -115,3 +115,19 @@ export function extractProjectFromWsPayload(
   if (typeof candidate.title !== 'string') return null;
   return candidate as unknown as SourceProjectSummary;
 }
+
+export function buildProjectQueueSignature(
+  payload: Record<string, unknown>,
+  projectId: string
+): string | null {
+  const tasks = (
+    payload as {
+      tasks?: Array<{ id?: string; projectId?: string; status?: string; episodeId?: string }>;
+    }
+  )?.tasks;
+  if (!Array.isArray(tasks)) return null;
+  return tasks
+    .filter((t) => t.projectId === projectId)
+    .map((t) => `${t.id ?? ''}:${t.status ?? ''}:${t.episodeId ?? ''}`)
+    .join('|');
+}

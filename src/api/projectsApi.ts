@@ -8,6 +8,11 @@ import type {
   SourceProjectSummary,
   TtsEngine,
 } from '../types';
+import {
+  formatCastingErrorMessage,
+  VoiceCastingBlockedClientError,
+  type VoiceCastingBlockedPayload,
+} from '../components/voices/voiceCastingPreflight';
 
 async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
   try {
@@ -104,6 +109,7 @@ export const generateProjectChapters = async (
     customNote?: string;
     ttsEngine?: TtsEngine;
     enableSearch?: boolean;
+    allowDuplicateVoices?: boolean;
   }
 ): Promise<{ queuedTasks: BatchTask[]; project: SourceProjectDetail }> => {
   const res = await fetch(`/api/projects/${encodeURIComponent(id)}/generate`, {
@@ -111,6 +117,16 @@ export const generateProjectChapters = async (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
+  if (res.status === 409) {
+    const body = (await res.json().catch(() => ({}))) as VoiceCastingBlockedPayload;
+    if (body.code === 'VOICE_CASTING_BLOCKED') {
+      throw new VoiceCastingBlockedClientError(
+        formatCastingErrorMessage(body, '多角色音色不足或冲突，请先补齐音色或勾选确认后继续。'),
+        body.castingCheck
+      );
+    }
+    throw new Error(formatCastingErrorMessage(body, '加入后台生成失败，请稍后重试'));
+  }
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, '加入后台生成失败，请稍后重试'));
   }

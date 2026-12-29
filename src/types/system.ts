@@ -8,6 +8,26 @@ import type {
 } from './workflow';
 
 type EngineMode = 'cloud' | 'local';
+export type SpeechPacingPreset = 'relaxed' | 'balanced' | 'brisk';
+
+type VoiceCastingIssueCode =
+  | 'DUPLICATE_VOICE_BINDING'
+  | 'UNRESOLVED_CUSTOM_VOICE'
+  | 'INSUFFICIENT_LOCAL_VOICES';
+
+export interface VoiceCastingIssue {
+  code: VoiceCastingIssueCode;
+  speakers: string[];
+  voiceId?: string;
+  message: string;
+}
+
+export interface VoiceCastingValidationResult {
+  ok: boolean;
+  requiredSpeakerCount: number;
+  uniqueVoiceCount: number;
+  issues: VoiceCastingIssue[];
+}
 
 type WsEventType =
   | 'job:progress'
@@ -122,6 +142,7 @@ export interface PublicConfig {
   preferredHardware: HardwareProfile;
   defaultWindowMinutes: number;
   defaultChapterTargetMinutes?: ChapterTargetMinutes;
+  speechPacing?: SpeechPacingPreset;
   defaultCookiesBrowser: CookiesBrowser;
   setupCompleted?: boolean;
   workflowProfile?: WorkflowProfile;

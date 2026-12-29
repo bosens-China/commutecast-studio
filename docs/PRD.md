@@ -42,7 +42,7 @@
    - **复制优先外部协作（`ExternalAiPanel` & `WindowPreviewList`）**：适配现代 LLM 1M 上下文，将「复制完整 Skill + 原文」设为首要按钮，`.md` 导出降为次要按钮，分段预览默认折叠。
 3. **技术视频听觉增强与中文标题翻译（`docs/podcast-skill.md`、`rewriteAgent` & `titleTranslate`）**：
    - Skill v2 升级为 10 条脱屏听觉改编铁律：首位明确「严格忠实原作者核心观点、立场与数据」，并涵盖「代码/架构图/性能图听觉转译」「生僻术语 10 秒大白话背景科普」「深度本地化与 TTS 发音友好」「脱屏降密短段（70–150 字只讲 1 个要点 + 听觉回顾锚点）」。
-   - 内置预设新增 **`tech-deep-plain`（技术干货大白话，双人约 15–20 分钟）**；保留 6 项确定性零 Token 质检 + 最多 2 轮自动返工修复、可选 Google Search Grounding（含后台队列 `enableSearchGrounding` 持久开关，仅在配置付费 Key 时生效）与无 55,000 字截断。
+   - 内置预设新增 **`tech-deep-plain`（技术干货大白话，双人约 15–20 分钟）**；升级为 9 项确定性零 Token 质检 + 最多 2 轮自动返工修复、可选 Google Search Grounding（含后台队列 `enableSearchGrounding` 持久开关，仅在配置付费 Key 时生效）与无 55,000 字截断。
    - 提取 YouTube 视频时自动调用 `maybeTranslateTitleToChinese`（`gemini-3.5-flash-lite`）将外语标题翻译为简洁中文并保留 `originalTitle` 对照（无 Key 或异常时无感回退）。
 4. **素材提取与持久化 4 类任务队列（`ExtractStage`、`queue` & `queueRunner`）**：免登录提取 10 小时级 YouTube 字幕（升级 `ANDROID`/`IOS` Innertube 与 `yt-dlp` 兜底，实测 ViteConf 2026 `PfyIEgLzNYI` · 10.25 小时 / 423,664 字 / 11,881 行零截断）并提供可选浏览器 Cookie；无字幕音频流式 multipart 落盘（无 18 MB / Base64 限制）→ `ffmpeg silencedetect` 静音切分与断点续跑 → WS 实时推流。后端队列持久化于 `~/.commutecast/queue.json`，支持 `youtube` / `audio` / `text` / `branch` 4 类任务（`POST /api/queue/audio-task`、`text-task`、`branch-task`），重启服务可自动恢复。
 5. **音色库与默认音色试听（`VoiceLibraryView`、`PresetVoicePreviewCard` & `voicePreview.ts`）**：支持干声上传或浏览器现场录制（3–10 秒），永久落盘 `~/.commutecast/voices/`（支持 HTTP Range `206` 试听）；支持在**快速向导弹窗（选定模式后）、音色库、制作台第 3 步绑定与编辑分支抽屉**一键试听 MiMo / Gemini / 本地预置音色与自定义干声（预置试听经 `POST /api/voices/preview` 合成并持久缓存于 `~/.commutecast/voice-previews/`，二次点击零 Token 秒播）；展示本地 TTS 3 级兜底能力探测，提供「一键生成默认播客声线包」与**按 AI 描述单条生成声线入库**（`POST /api/voices/design-single`）；真实音色库人设自动注入 Skill 动态补充栏。
@@ -56,7 +56,7 @@
 10. **YouTube 精选雷达、按月期数归档与标题/简介持久批量翻译（`radar.ts`、`radarPresets.ts`、`radarTranslate.ts`、`WeeklyRadarSection` & `RadarSourcesDialog`）**：独立首位菜单 `/radar`，免登录、免 YouTube API Key 拉取频道与「稍后听」播单公开 RSS，持久归档至 SQLite（保留历史月份不自动清空，支持「近 30 天（默认）/ 近 7 天 / 按月期数如 `2026年12月期`」切换并默认全量展示）；内置面向程序员（前端与构建、Rust/Go/Python 与系统底层、AI 底层与新软件形态）及理性经济/全球纪实的 31 个一手高信噪比频道包并支持自由增删；默认过滤 Shorts 与短于 10 分钟碎片视频，自动标注「已入库 / 排队中」防重；已配 Gemini Key 时刷新自动批量调用 `gemini-3.5-flash-lite`（走现有密钥池与用量账本）将外语**标题与简介**一并翻译并持久复用（已译条目不再重复翻译），并可选触发「AI 挑 3 期」，勾选后一键批量入队生成播客。
 11. **长视频多阶段 Agent、点菜式章节本与 SQLite 统一存储（`server/db/`、`server/longVideo/`、`ProjectDetailView` & `cliProjects.ts`）**：
     - **原生 SQLite 统一存储**：基于 Node.js 内置 `node:sqlite`（`DatabaseSync` + WAL + 外键约束 + `schema_migrations`；Docker 基础镜像升级至 `node:24-bookworm-slim`），将长视频项目本、章节进度、播客单集、音色库元数据、后台队列、精选雷达与 API 用量账本统一收口至 `~/.commutecast/commutecast.db`；首次启动无损导入旧 JSON 并归档至 `~/.commutecast/legacy-json-backup/`；`config.json`（含密钥 `0o600`）与大文件（MP3/封面/干声/字幕目录）保留磁盘，且被项目本引用的字幕目录受保护免受 7 天自动清理。
-    - **无损字幕保真 + 多阶段 Agent 与 30–60 分钟自适应长播客引擎**：本地零删词清洗，完整保留 `[HH:MM:SS]` 时间锚点；常规视频（≤ 60 分钟）一键全自动出 MP3，超长视频（> 60 分钟）先由 Planner Agent 按「约 60–100 分钟原始素材归组 1 个厚实主题大章」规划全片目录（例如 10 小时大会合并为约 7–9 章），并基于实测语速基准（Gemini ~295 字/分、MiMo/本地 ~255 字/分）为每章落盘 `recommendedMinutes`（30–60 分钟，短素材按原长比例不注水）与 `densityReason`；单章精写自动按目标字数拆分为 3–6 个连续子节分节精写（8,500–17,000+ 中文字，带前序要点与最后两句台词衔接桥、严禁重复开场白），真正产出 30–60 分钟真实音频。
+    - **无损字幕保真 + 多阶段 Agent 与科学 3 档语速单源联动**：本地零删词清洗，完整保留 `[HH:MM:SS]` 时间锚点；常规视频（≤ 60 分钟）一键全自动出 MP3，超长视频（> 60 分钟）先由 Planner Agent 按「约 60–100 分钟原始素材归组 1 个厚实主题大章 + 时间轴与大纲严格对齐」规划全片目录，并按当前科学语速档位（`深度慢听 220` / `舒适通勤 255（默认）` / `高效明快 300` 字/分）落盘 `recommendedMinutes` 与 `densityReason`；单章精写自动注入静态 KV 缓存 **Glossary Lock 术语锁定表**、拆分为 3–6 个零复读连续子节精写（含 9 项确定性零 Token 质检、边界去重与超 260 字断句兜底），产出真实 30–60 分钟高质量纯听觉音频。
     - **按章切片 + Gemini 隐式 KV Cache**：用户勾选任意章节后，后端仅截取 `[startSec - 30s, endSec + 30s]` 原始字幕送入单章精写 Agent；Prompt 严格遵循静态前缀置顶（`Skill v2 + 音色目录 + 全场章节总目录`）以复用 Gemini 自动隐式前缀缓存，并直接读取接口返回的 `total_input_tokens` / `total_output_tokens` / `total_cached_tokens` 统计缓存节约。
     - **点菜式章节工作台与 CLI**：保持 4 个主菜单，制作台展示「长视频章节本」进度卡片与同 `videoId` 复用提示，独立可刷新详情页 `/projects/:projectId` 支持多选勾选批量入队、已生成章节绿勾试听与跨天续做；播客库单集支持直达所属章节本；CLI 新增 `commutecast projects list|plan|generate [--chapters 1,3] --format json`。
 
@@ -83,8 +83,8 @@
 - **唯一规范（Skill v2）**：内部多章节自愈 Agent、外部网页 AI 与本地 AI Agent 共用 [播客改写协作 Skill 与脚本协议（v2）](./podcast-skill.md)，采用 `---` YAML Frontmatter（`protocol: commutecast-v2`、`mode`、`mode_reason`、`target_minutes`、`cast[]`）+ Markdown 正文，并 **100% 向后兼容 v1**。
 - **动态音色目录与新声线提议**：导出 `.md` 包或调用内置 AI 时，动态注入当前引擎真实预置 `voice_id` 与 `~/.commutecast/voices/` 自定义干声人设；当引擎支持音色设计/克隆时（如 MiMo 或带 VoiceDesign 的本地引擎），允许 AI 提议 `custom:<slug>` + `voice_design_prompt`。
 - **内容驱动形式硬规则（严禁滥用多人圆桌）**：单人素材默认 `solo`（概念密集可升级 `dual` 并在 `mode_reason` 说明理由）；**仅当原始素材本身包含 ≥ 2 位明确说话人时才允许使用 `multi`**（混编长视频支持章节级 `> 形式：` 局部覆写）。
-- **多章节自愈改写 Agent（6 项质检 + 最多 2 轮自动返工）**：内置改写生成后先跑零 Token 确定性质检（章节完整性、纯听觉去视觉卫生、角色与模式合规、目标时长字数预算、单段 ≤ 260 字、非空 `style` 提示）；若未通过，自动将具体问题作为返工指令回传模型修复（最多 2 轮），并将质检状态展示给用户。
-- **长视频章节机制与实测语速自适应（30–60 分钟深度播客）**：完整提取原始素材不截断 → **输入分窗**（默认 45 分钟，30–60 分钟可调）仅用于给外部 AI 安全消化超长字幕；**输出章节**以真实成片语速（Gemini ~295 字/分、MiMo/本地 ~255 字/分、跨引擎均值 ~280 字/分）为基准，由 AI 依内容密度在 **30–60 分钟（约 8,500–17,700 字）** 区间自适应落点（< 25 分钟短素材按原长比例封顶不注水），后台按章自动拆分为 3–6 个连续子节分节精写并复用 Gemini 静态前缀 KV Cache，彻底避免单轮输出截断成 5–6 分钟摘要；界面移除僵化 10/20/30 分钟手动切换器，仅在章节本展示每章 `预计约 XX 分钟`。
+- **多章节自愈改写 Agent（9 项质检 + 最多 2 轮自动返工）**：内置改写生成后先跑零 Token 确定性质检（章节完整性、纯听觉去视觉与提示词防泄露卫生、角色与模式合规、目标时长字数预算、单段 ≤ 260 字、非空 `style` 提示、跨段查重、双人防霸麦与大纲核心实体覆盖）；若未通过，自动将具体问题作为返工指令回传模型修复（最多 2 轮），并将质检状态展示给用户。
+- **科学 3 档语速单源联动与 30–60 分钟自适应**：`AppConfig.speechPacing`（`relaxed 220` / `balanced 255（默认）` / `brisk 300` 字/分）作为唯一真源同时驱动 Planner 规划、Writer 字数预算、TTS 语速/本地 `atempo` 与 `audioStitcher` 无损结构化停顿（`450/700/1250ms`、`350/550/1050ms`、`260/420/800ms`）；长章节按内容密度自适应落在 **30–60 分钟**（< 25 分钟短素材按原长封顶不注水），后台 3–6 节分节精写复用 Gemini 静态前缀 KV Cache（含 Glossary Lock 术语锁定），并引入角色–音色防撞校验守门（多角色绑定同一音色时默认拦截并提供补齐干声或显式放行）。
 - **关于 MCP Fetch**：本应用不依赖外部 `mcp-fetch` 执行 YouTube 抓取（普通网页抓取会被 YouTube 字幕风控返回 0 字节）；外部 AI Agent 若已挂载搜索/网页抓取工具，可直接按 Skill 按需查证专有名词。
 
 ### 4.4 云端引擎成本调研与选型（2026-12-28 核实）
@@ -106,7 +106,7 @@
 - **两层分离（建档 vs 使用）**：
   - **建档层（「音色库」）**：提前上传或录制 3–10 秒干声（如「我的声音」「男主播」「女搭档」）并填写参考文本，永久保存在本机音色库，无需每期重复上传。
   - **使用层（「第 3 步：语音合成」）**：按剧本识别出的每个 `〔角色名〕` 从下拉框直接绑定音色库条目或预置音色。
-- **本地与云端多角色合成与脱屏舒缓韵律**：后端按剧本逐行调度不同角色对应的音色/干声，合成阶段默认以**适合开车、做家务与健身的偏慢从容语速**输出（MiMo/Gemini 注入偏慢从容与自然气口提示，本地引擎语速基线设为 `0.92x`、`0.86x`–`0.98x` 随语气微调），并由 `ffmpeg` 做**宽呼吸感停顿插入（同人换段 `280ms`、换人 `420ms`、转折/收束 `580ms`）+ 响度均衡（`loudnorm -16 LUFS`）+ 轻量 MP3 封装**，避免高密度“机关枪”式念稿。
+- **本地与云端多角色合成与脱屏科学韵律**：后端按剧本逐行调度不同角色对应的音色/干声，并由 `speechPacing` 统一驱动三端语速与无损结构化停顿（默认 `balanced` 255 字/分、本地 `0.86x`、停顿 `350 / 550 / 1050 ms`；支持 `relaxed` 220 字/分与 `brisk` 300 字/分），再经 `ffmpeg` 执行响度均衡（`loudnorm -16 LUFS`）与 MP3 封装，避免高密度“机关枪”式念稿。
 - **本地 TTS 3 级兜底与 AI 声线补全校验**：
   - **AI 自定义声线补全（阶段 03 合成前校验）**：剧本含未入库的 `custom:<slug>` 声线提议或当前引擎不支持的音色时，合成前显式提醒并提供 3 项操作：「一键按 AI 描述生成声线并入库（`POST /api/voices/design-single`）」「去音色库上传/录制」「改选已有预置音色」。
   - **切到本地 TTS 且无自定义干声时 3 级兜底**：1. 自动接管模型内置预置音色（如 Qwen3-TTS CustomVoice / CosyVoice 2）；2. 音色库「一键生成默认播客声线包」（调用 MiMo `voicedesign` 或本地 VoiceDesign 生成 3 段 5 秒干声永久存入 `~/.commutecast/voices/`）；3. 若仍仅 1 个默认音色，阶段 02 温和建议单人模式，阶段 03 显式提示双选。

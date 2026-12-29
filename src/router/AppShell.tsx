@@ -141,6 +141,8 @@ export function AppShell() {
         defaultTtsEngine={ws.engineSettings.ttsEngine}
         onBranchQueued={notifyBranchQueued}
         onBringBackToStudio={handleBringBackToStudio}
+        onOpenVoiceLibrary={goVoices}
+        onRefreshVoices={ws.refreshVoices}
       />
     </div>
   );

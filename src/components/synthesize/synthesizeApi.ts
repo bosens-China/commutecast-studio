@@ -7,6 +7,11 @@ import type {
   VideoMeta,
   VoiceProfile,
 } from '../../types';
+import {
+  formatCastingErrorMessage,
+  VoiceCastingBlockedClientError,
+  type VoiceCastingBlockedPayload,
+} from '../voices/voiceCastingPreflight';
 
 export async function requestDesignCustomVoice(cfg: SpeakerVoiceConfig): Promise<VoiceProfile> {
   const prompt = cfg.voiceDesignPrompt?.trim() || cfg.style?.trim();
@@ -43,6 +48,7 @@ export async function requestEpisodeSynthesis(params: {
   speakerBindings: SpeakerBinding[];
   ttsEngine: TtsEngine;
   allowSingleDefaultFallback: boolean;
+  allowDuplicateVoices?: boolean;
 }): Promise<PodcastEpisode> {
   const res = await fetch('/api/episodes/synthesize', {
     method: 'POST',
@@ -59,13 +65,18 @@ export async function requestEpisodeSynthesis(params: {
       speakerBindings: params.speakerBindings,
       ttsEngine: params.ttsEngine,
       allowSingleDefaultFallback: params.allowSingleDefaultFallback,
+      allowDuplicateVoices: params.allowDuplicateVoices,
     }),
   });
-  const data = (await res.json().catch(() => ({}))) as {
+  const data = (await res.json().catch(() => ({}))) as VoiceCastingBlockedPayload & {
     episode?: PodcastEpisode;
-    error?: string;
-    hint?: string;
   };
+  if (res.status === 409 && data.code === 'VOICE_CASTING_BLOCKED') {
+    throw new VoiceCastingBlockedClientError(
+      formatCastingErrorMessage(data, '多角色音色存在冲突，请先分配不同音色或勾选确认后继续。'),
+      data.castingCheck
+    );
+  }
   if (!res.ok || !data.episode) {
     throw new Error(
       data.hint ? `${data.error || '合成失败'}：${data.hint}` : data.error || '音频合成失败'

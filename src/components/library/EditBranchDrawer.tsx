@@ -21,12 +21,21 @@ import type {
   ScriptSegment,
   SpeakerBinding,
   TtsEngine,
+  VoiceCastingValidationResult,
   VoiceProfile,
 } from '../../types';
 import { extractUniqueSpeakers } from '../../utils/podcastPipeline';
+import { VoiceCastingGuardBanner } from '../voices/VoiceCastingGuardBanner';
+import {
+  getCastingBlockState,
+  VoiceCastingBlockedClientError,
+} from '../voices/voiceCastingPreflight';
 import {
   buildBindingOptions,
-  inferBranchEngine,
+  buildBranchInitialState,
+  evaluateBranchCasting,
+  normalizeBranchSegments,
+  requestCreateBranchTask,
   resolveSpeakerOption,
 } from './branchBindingHelpers';
 import { BranchSegmentsEditor } from './BranchSegmentsEditor';
@@ -43,26 +52,30 @@ interface EditBranchDrawerProps {
   defaultTtsEngine: TtsEngine;
   onBranchQueued: (state: QueueStateResponse | null, message: string) => void;
   onBringBackToStudio: (episode: PodcastEpisode) => void;
+  onOpenVoiceLibrary?: () => void;
+  onRefreshVoices?: () => Promise<void>;
 }
 
-export function EditBranchDrawer({
-  episode,
-  open,
-  onOpenChange,
-  voiceProfiles,
-  mimoPresets,
-  geminiPresets,
-  localCapabilities,
-  defaultTtsEngine,
-  onBranchQueued,
-  onBringBackToStudio,
-}: EditBranchDrawerProps) {
+export function EditBranchDrawer(props: EditBranchDrawerProps) {
+  const {
+    episode,
+    open,
+    voiceProfiles,
+    mimoPresets,
+    geminiPresets,
+    localCapabilities,
+    defaultTtsEngine,
+  } = props;
   const [prevInitKey, setPrevInitKey] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [branchLabel, setBranchLabel] = useState('');
   const [ttsEngine, setTtsEngine] = useState<TtsEngine>(defaultTtsEngine);
   const [segments, setSegments] = useState<ScriptSegment[]>([]);
   const [bindingsBySpeaker, setBindingsBySpeaker] = useState<Record<string, SpeakerBinding>>({});
+  const [allowDuplicateVoices, setAllowDuplicateVoices] = useState(false);
+  const [serverCastingCheck, setServerCastingCheck] = useState<VoiceCastingValidationResult | null>(
+    null
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const preview = useVoicePreview();
@@ -79,20 +92,14 @@ export function EditBranchDrawer({
   if (initKey !== prevInitKey) {
     setPrevInitKey(initKey);
     if (episode && open) {
-      setTitle(episode.title);
+      const init = buildBranchInitialState(episode, defaultTtsEngine);
+      setTitle(init.title);
       setBranchLabel('');
-      setTtsEngine(inferBranchEngine(episode, defaultTtsEngine));
-      setSegments(
-        episode.segments.map((seg, i) => ({
-          id: seg.id || `seg-${i + 1}`,
-          speaker: seg.speaker,
-          style: seg.style || '',
-          text: seg.text,
-        }))
-      );
-      const map: Record<string, SpeakerBinding> = {};
-      for (const b of episode.speakerBindings ?? []) map[b.speaker] = { ...b };
-      setBindingsBySpeaker(map);
+      setTtsEngine(init.ttsEngine);
+      setSegments(init.segments);
+      setBindingsBySpeaker(init.bindingsBySpeaker);
+      setAllowDuplicateVoices(false);
+      setServerCastingCheck(null);
       setError(null);
     }
   }
@@ -111,7 +118,10 @@ export function EditBranchDrawer({
     [ttsEngine, voiceProfiles, mimoPresets, geminiPresets, localPresets]
   );
 
-  const speakers = useMemo(() => extractUniqueSpeakers(segments), [segments]);
+  const speakers = useMemo(() => {
+    const nonEmpty = segments.filter((s) => s.text.trim().length > 0);
+    return extractUniqueSpeakers(nonEmpty.length > 0 ? nonEmpty : segments);
+  }, [segments]);
 
   const resolveOption = (speaker: string, idx: number) =>
     resolveSpeakerOption({
@@ -125,24 +135,59 @@ export function EditBranchDrawer({
       geminiPresets,
     });
 
+  const preflightCasting = useMemo(
+    () =>
+      evaluateBranchCasting({
+        speakers,
+        ttsEngine,
+        bindingsBySpeaker,
+        bindingOptions,
+        voiceProfiles,
+        mimoPresets,
+        geminiPresets,
+        localPresetCount: localPresets.length,
+      }),
+    [
+      speakers,
+      ttsEngine,
+      bindingsBySpeaker,
+      bindingOptions,
+      voiceProfiles,
+      mimoPresets,
+      geminiPresets,
+      localPresets.length,
+    ]
+  );
+
+  const { effective: effectiveCasting, blocked: castingBlocked } = getCastingBlockState(
+    preflightCasting,
+    serverCastingCheck,
+    allowDuplicateVoices
+  );
+
+  const resetCasting = () => {
+    setServerCastingCheck(null);
+    setAllowDuplicateVoices(false);
+  };
   const updateBinding = (speaker: string, patch: Partial<SpeakerBinding>) => {
+    resetCasting();
     setBindingsBySpeaker((prev) => {
       const existing = prev[speaker];
-      const fallbackOpt = resolveOption(speaker, Math.max(0, speakers.indexOf(speaker)));
+      const fallback = resolveOption(speaker, Math.max(0, speakers.indexOf(speaker)));
       return {
         ...prev,
         [speaker]: {
           speaker,
-          source: existing?.source ?? fallbackOpt.source,
-          voiceId: existing?.voiceId ?? fallbackOpt.voiceId,
+          source: existing?.source ?? fallback.source,
+          voiceId: existing?.voiceId ?? fallback.voiceId,
           style: existing?.style ?? '',
           ...patch,
         },
       };
     });
   };
-
   const updateSegment = (index: number, patch: Partial<ScriptSegment>) => {
+    if (patch.speaker !== undefined) resetCasting();
     setSegments((prev) => prev.map((seg, i) => (i === index ? { ...seg, ...patch } : seg)));
   };
 
@@ -161,14 +206,7 @@ export function EditBranchDrawer({
 
   const handleSubmitBranch = async () => {
     if (!episode) return;
-    const validSegments = segments
-      .map((s, idx) => ({
-        id: s.id || `seg-${idx + 1}`,
-        speaker: s.speaker.trim() || '主播',
-        style: s.style.trim(),
-        text: s.text.trim(),
-      }))
-      .filter((s) => s.text.length > 0);
+    const validSegments = normalizeBranchSegments(segments);
     if (validSegments.length === 0) return setError('请至少保留一条非空台词再生成新分支。');
 
     const resolvedBindings: SpeakerBinding[] = extractUniqueSpeakers(validSegments).map(
@@ -185,38 +223,26 @@ export function EditBranchDrawer({
 
     setSubmitting(true);
     setError(null);
+    setServerCastingCheck(null);
     try {
-      const res = await fetch('/api/queue/branch-task', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          parentEpisodeId: episode.id,
-          groupId: episode.groupId || episode.id,
-          title: title.trim() || episode.title,
-          originalTitle: episode.originalTitle,
-          sourceUrl: episode.sourceUrl,
-          sourceAuthor: episode.sourceAuthor,
-          coverPath: episode.coverPath,
-          coverUrl: episode.coverUrl,
-          outline: episode.outline,
-          segments: validSegments,
-          speakerBindings: resolvedBindings,
-          ttsEngine,
-          branchLabel: branchLabel.trim() || undefined,
-          autoStart: true,
-        }),
+      const nextState = await requestCreateBranchTask({
+        episode,
+        title,
+        branchLabel,
+        segments: validSegments,
+        speakerBindings: resolvedBindings,
+        ttsEngine,
+        allowDuplicateVoices,
       });
-      const data = (await res.json().catch(() => ({}))) as
-        | (QueueStateResponse & { error?: string })
-        | { state?: QueueStateResponse; error?: string };
-      if (!res.ok) return setError(data.error || '提交新分支任务失败');
-      const nextState = 'tasks' in data ? data : (data.state ?? null);
-      onBranchQueued(
+      setAllowDuplicateVoices(false);
+      props.onBranchQueued(
         nextState,
         `已开始后台生成「${title.trim() || episode.title}」的新分支，完成后将自动归档到同一卡片。`
       );
-      onOpenChange(false);
+      props.onOpenChange(false);
     } catch (err) {
+      if (err instanceof VoiceCastingBlockedClientError && err.castingCheck)
+        setServerCastingCheck(err.castingCheck);
       setError(err instanceof Error ? err.message : '网络异常，请重试。');
     } finally {
       setSubmitting(false);
@@ -231,7 +257,7 @@ export function EditBranchDrawer({
           preview.stop();
           preview.clearError();
         }
-        onOpenChange(next);
+        props.onOpenChange(next);
       }}
     >
       <SheetContent
@@ -291,9 +317,34 @@ export function EditBranchDrawer({
               bindingsBySpeaker={bindingsBySpeaker}
               preview={preview}
               resolveOption={resolveOption}
-              onEngineChange={setTtsEngine}
+              onEngineChange={(next) => {
+                setTtsEngine(next);
+                setAllowDuplicateVoices(false);
+                setServerCastingCheck(null);
+              }}
               onUpdateBinding={updateBinding}
             />
+
+            {!effectiveCasting.ok && (
+              <VoiceCastingGuardBanner
+                validation={effectiveCasting}
+                allowDuplicateVoices={allowDuplicateVoices}
+                onToggleAllowDuplicateVoices={setAllowDuplicateVoices}
+                onOpenVoiceLibrary={
+                  props.onOpenVoiceLibrary
+                    ? () => {
+                        props.onOpenChange(false);
+                        props.onOpenVoiceLibrary?.();
+                      }
+                    : undefined
+                }
+                onRefreshVoices={async () => {
+                  resetCasting();
+                  await props.onRefreshVoices?.();
+                }}
+                checkboxId="branch-allow-duplicate-voices"
+              />
+            )}
 
             <BranchSegmentsEditor
               segments={segments}
@@ -313,8 +364,8 @@ export function EditBranchDrawer({
             disabled={!episode || submitting}
             onClick={() => {
               if (!episode) return;
-              onOpenChange(false);
-              onBringBackToStudio(episode);
+              props.onOpenChange(false);
+              props.onBringBackToStudio(episode);
             }}
           >
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -324,7 +375,7 @@ export function EditBranchDrawer({
             type="button"
             size="sm"
             className="h-8 text-xs"
-            disabled={!episode || submitting}
+            disabled={!episode || submitting || castingBlocked}
             onClick={() => void handleSubmitBranch()}
           >
             {submitting ? (

@@ -1,10 +1,18 @@
 import type {
   PodcastEpisode,
   PresetVoiceOption,
+  QueueStateResponse,
+  ScriptSegment,
   SpeakerBinding,
   TtsEngine,
   VoiceProfile,
 } from '../../types';
+import {
+  evaluateVoiceCastingPreflight,
+  formatCastingErrorMessage,
+  VoiceCastingBlockedClientError,
+  type VoiceCastingBlockedPayload,
+} from '../voices/voiceCastingPreflight';
 
 export type BindingOption = {
   value: string;
@@ -29,7 +37,7 @@ const FALLBACK_GEMINI: PresetVoiceOption[] = [
   { id: 'Zephyr', label: 'Zephyr · 温和讲述', engine: 'gemini', tone: '柔和舒缓' },
 ];
 
-export function inferBranchEngine(ep: PodcastEpisode, fallback: TtsEngine): TtsEngine {
+function inferBranchEngine(ep: PodcastEpisode, fallback: TtsEngine): TtsEngine {
   if (ep.ttsEngine) return ep.ttsEngine;
   const first = ep.speakerBindings?.[0]?.source;
   if (first === 'mimo-preset') return 'mimo';
@@ -149,4 +157,107 @@ export function resolveSpeakerOption(params: {
     if (match) return match;
   }
   return bindingOptions[idx % bindingOptions.length] ?? bindingOptions[0];
+}
+
+export async function requestCreateBranchTask(params: {
+  episode: PodcastEpisode;
+  title: string;
+  branchLabel: string;
+  segments: ScriptSegment[];
+  speakerBindings: SpeakerBinding[];
+  ttsEngine: TtsEngine;
+  allowDuplicateVoices: boolean;
+}): Promise<QueueStateResponse | null> {
+  const {
+    episode,
+    title,
+    branchLabel,
+    segments,
+    speakerBindings,
+    ttsEngine,
+    allowDuplicateVoices,
+  } = params;
+  const res = await fetch('/api/queue/branch-task', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      parentEpisodeId: episode.id,
+      groupId: episode.groupId || episode.id,
+      title: title.trim() || episode.title,
+      originalTitle: episode.originalTitle,
+      sourceUrl: episode.sourceUrl,
+      sourceAuthor: episode.sourceAuthor,
+      coverPath: episode.coverPath,
+      coverUrl: episode.coverUrl,
+      outline: episode.outline,
+      segments,
+      speakerBindings,
+      ttsEngine,
+      branchLabel: branchLabel.trim() || undefined,
+      allowDuplicateVoices,
+      autoStart: true,
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as VoiceCastingBlockedPayload &
+    (QueueStateResponse | { state?: QueueStateResponse });
+  if (res.status === 409 && data.code === 'VOICE_CASTING_BLOCKED') {
+    throw new VoiceCastingBlockedClientError(
+      formatCastingErrorMessage(data, '多角色音色存在冲突，请先分配不同音色或勾选确认后继续。'),
+      data.castingCheck
+    );
+  }
+  if (!res.ok) {
+    throw new Error(data.error || '提交新分支任务失败');
+  }
+  return 'tasks' in data ? data : (data.state ?? null);
+}
+
+export function buildBranchInitialState(episode: PodcastEpisode, defaultTtsEngine: TtsEngine) {
+  const bindingsBySpeaker: Record<string, SpeakerBinding> = {};
+  for (const b of episode.speakerBindings ?? []) bindingsBySpeaker[b.speaker] = { ...b };
+  return {
+    title: episode.title,
+    ttsEngine: inferBranchEngine(episode, defaultTtsEngine),
+    segments: episode.segments.map((seg, i) => ({
+      id: seg.id || `seg-${i + 1}`,
+      speaker: seg.speaker,
+      style: seg.style || '',
+      text: seg.text,
+    })),
+    bindingsBySpeaker,
+  };
+}
+
+export function normalizeBranchSegments(segments: ScriptSegment[]): ScriptSegment[] {
+  return segments
+    .map((s, idx) => ({
+      id: s.id || `seg-${idx + 1}`,
+      speaker: s.speaker.trim() || '主播',
+      style: s.style.trim(),
+      text: s.text.trim(),
+    }))
+    .filter((s) => s.text.length > 0);
+}
+
+export function evaluateBranchCasting(params: {
+  speakers: string[];
+  ttsEngine: TtsEngine;
+  bindingsBySpeaker: Record<string, SpeakerBinding>;
+  bindingOptions: BindingOption[];
+  voiceProfiles: VoiceProfile[];
+  mimoPresets: PresetVoiceOption[];
+  geminiPresets: PresetVoiceOption[];
+  localPresetCount: number;
+}) {
+  const bindings = params.speakers.map((speaker, idx) => {
+    const opt = resolveSpeakerOption({ ...params, speaker, idx });
+    return { speaker, source: opt.source, voiceId: opt.voiceId };
+  });
+  return evaluateVoiceCastingPreflight({
+    speakers: params.speakers,
+    bindings,
+    ttsEngine: params.ttsEngine,
+    voiceProfiles: params.voiceProfiles,
+    localPresetCount: params.localPresetCount,
+  });
 }

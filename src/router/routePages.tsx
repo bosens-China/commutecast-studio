@@ -127,7 +127,7 @@ export function StudioRoutePage({ search }: { search: StudioSearch }) {
 }
 
 export function ProjectDetailRoutePage({ projectId }: { projectId: string }) {
-  const { ws, player, goStudio, goSettings } = useWorkspace();
+  const { ws, player, goStudio, goSettings, goVoices } = useWorkspace();
   const { setProjects } = ws;
   const handleProjectSynced = useCallback(
     (project: SourceProjectSummary) => {
@@ -160,6 +160,8 @@ export function ProjectDetailRoutePage({ projectId }: { projectId: string }) {
       onOpenImmersive={(ep) => player.playEpisode(ep, { openImmersive: true })}
       onBackToStudio={() => goStudio()}
       onOpenSettings={(tab) => goSettings(tab)}
+      onOpenVoiceLibrary={goVoices}
+      onRefreshVoices={ws.refreshVoices}
       onProjectSynced={handleProjectSynced}
       onProjectDeleted={handleProjectDeleted}
     />
