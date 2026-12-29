@@ -3,12 +3,13 @@ import type {
   ResolvedPodcastMode,
   RewriteChapterDraft,
   RewriteDraft,
-  ValidationIssue,
 } from '../scriptValidator.ts';
 import type { PodcastMode, ScriptSegment } from '../types.ts';
+import { dedupeOutlineBullets } from './chapterContinuity.ts';
 import type { AdaptiveChapterBudget } from './durationBudget.ts';
-import { diceBigramSimilarity } from './glossaryExtractor.ts';
 import { type ChapterTranscriptSection, formatTimeRange } from './transcriptSlice.ts';
+
+export { mergeChapterSections, splitOverlongSegments } from './chapterContinuity.ts';
 
 export interface ChapterOutlineEntry {
   index: number;
@@ -37,25 +38,22 @@ export interface SectionContinuityBridge {
 }
 
 const MODE_INSTRUCTIONS: Record<PodcastMode, string> = {
-  auto: '按本章内容本质与规划建议自动判断：单人演讲默认 solo；概念密集适合追问拆解可选 dual；严禁单人素材强行编造 multi！',
+  auto: '按本章内容本质与规划建议自动判断：单人讲述默认 solo；概念密集适合追问拆解可选 dual；严禁单人素材强行编造 multi！',
   solo: '必须输出 solo（单人电台精讲）：严格 1 位角色（如「主播」）。',
   dual: '必须输出 dual（双人深度对谈）：严格 2 位角色（如「主播」与「搭档」）。',
   multi: '必须输出 multi（多人圆桌访谈）：2 至 4 位清晰角色。',
 };
 
-const REPEATED_OPENING_REGEX =
-  /^(?:大家好|各位(?:听众|朋友)?大家好|哈喽大家好|欢迎(?:回到|收听|来到)|早上好[，,！!]?\s*欢迎收听|你好[，,！!]?\s*欢迎收听)/;
-
 const STATIC_SYSTEM_RULES = [
   '你是 CommuteCast Studio 资深中文播客总编与质量总监，听众正在开车通勤、做家务、健身运动或散步，完全不看屏幕。必须严格遵循下方 Skill v2 协议输出符合 JSON Schema 的结构化结果。',
   '核心硬性约束：',
   '1. 严格忠实原作者原意与事实，完整保留核心观点、论证主线与关键数据，严禁编造或歪曲。',
-  '2. 彻底去视觉与防泄词：严禁视觉指代词（看屏幕/如图/点击按钮/看这张幻灯片/把镜头转）、Markdown 符号（**、```）、URL、舞台动作括号（（笑声）/[鼓掌]），且严禁在台词里直接念出内部提示词术语（如「听觉小锚点/听觉锚点/听觉小结/分节进度」）。',
-  '3. 先类比再抛指标：代码讲「输入→转换→解决的痛点」；架构与流程图按「入口到出口」顺次口播；遇到陌生专业术语、金融指标或底层机制时，必须先用 1 句生活大白话建立直觉，再报数据或对比倍数。',
+  '2. 彻底去视觉与防泄词：严禁视觉指代词（看屏幕/如图/点击按钮/看这张幻灯片/把镜头转）、Markdown 符号（**、```）、URL、舞台动作括号（（笑声）/[鼓掌]），且严禁念出内部提示词术语（如「听觉小锚点/听觉锚点/听觉小结/分节进度」）。',
+  '3. 先类比再抛指标与精准行业译名：复杂流程按入口到出口口播；陌生术语或专业指标先用 1 句生活大白话建立直觉再报数据；按内容所属行业准确翻译多义词，严禁生硬直译或跨领域串义。',
   '4. 人物与项目首次登场必做 1 句身份介绍；严禁幽灵前向引用（绝不说「前面提到的 X」若本章从未介绍过 X）。',
-  '5. 内容驱动选角与真实互动：概念密集、底层机制或复杂博弈类内容优先 dual（搭档代表普通听众打断追问大白话，严禁念提词器式长篇大论提问或空洞吹捧如「说得太好了」）；多演讲大会用固定 1–2 位主播串讲即可，严禁给每场嘉宾都新开角色；dual 模式下自然交替对话（避免单人连续霸麦 3 段以上），每条 style 限 2–6 字单标签。',
-  '6. 深度本地化与短段留白：避免让 TTS 读劈叉的符号堆叠；每段只讲透 1 个小点（70–160 字，硬上限 ≤ 240 字），每 2–3 个要点用自然口语顺嘴帮听众捋一下主线。',
-  '7. 当前为长视频「按章精写」任务：chapters 数组仅输出当前指定 1 个目标章节，严格遵循 Glossary Lock 术语表，充分展开细节与案例，严禁压缩成几百字大纲摘要！',
+  '5. 内容驱动选角与锁定角色名：高密内容优先 dual（搭档替听众打断追问大白话，严禁长篇提词器式提问或空洞吹捧）；多嘉宾活动用固定 1–2 位主播串讲，严禁给每位嘉宾新开角色或中途改名；dual 模式下自然交替对话（避免单人连续霸麦 3 段以上），每条 style 限 2–6 字单标签。',
+  '6. 深度本地化与短段留白：避免让 TTS 读劈叉的符号堆叠；每段只讲透 1 个小点（70–160 字，硬上限 ≤ 240 字），严禁输出少于 15 字的孤立极短问句或应答词（如「是什么？」「没错。」）；每 2–3 个要点用自然口语顺嘴捋一下主线。',
+  '7. 当前为长视频「按章精写」任务：chapters 数组仅输出当前指定 1 个目标章节，严格遵循 Glossary Lock 术语表，充分展开本节切片内的细节与案例，严禁压缩成几百字大纲摘要！',
 ].join('\n');
 
 export function buildStaticProjectContext(params: {
@@ -67,7 +65,6 @@ export function buildStaticProjectContext(params: {
   allChapters: ChapterOutlineEntry[];
 }): { systemInstruction: string; staticProjectPrefix: string } {
   const systemInstruction = `${STATIC_SYSTEM_RULES}\n---\n${params.skillProtocol.trim()}`;
-
   const outlineTable = params.allChapters
     .map((ch) => {
       const num = String(ch.index).padStart(2, '0');
@@ -119,11 +116,12 @@ export function buildChapterSectionInput(params: {
   if (isMultiSection) {
     sectionRoleRules.push(
       `- 分节精写进度：当前为第 ${k} / ${n} 节（对应本节字幕时间轴 ${section!.timeRange}）`,
-      `- 本节字数硬目标：请输出约 ${budget.targetCharsPerSection.toLocaleString('en-US')} 中文字（最低不少于 ${budget.minCharsPerSection.toLocaleString('en-US')} 字），全章 ${n} 节合计约 ${budget.targetChars.toLocaleString('en-US')} 字（约 ${budget.targetMinutes} 分钟真实成片音频，实测语速 ~${budget.charsPerMin} 字/分）。`
+      `- 本节字数硬目标：请输出约 ${budget.targetCharsPerSection.toLocaleString('en-US')} 中文字（最低不少于 ${budget.minCharsPerSection.toLocaleString('en-US')} 字），全章 ${n} 节合计约 ${budget.targetChars.toLocaleString('en-US')} 字（约 ${budget.targetMinutes} 分钟真实成片音频，实测语速 ~${budget.charsPerMin} 字/分）。`,
+      `- **严格切片范围铁律（防剧透/防越界）**：本节只能展开「下方第 ${k}/${n} 节原始字幕切片（${section!.timeRange}）」里实际出现的人物、观点、故事与数据；凡是只出现在全章背景路线图、尚未进入本节切片的后续讲者或议题，一律留给后续小节，严禁提前剧透或总结！`
     );
     if (isFirst) {
       sectionRoleRules.push(
-        `- 本节定位（开篇节 1/${n}）：先做自然有吸引力的全章开场导入，然后深入讲透**本节时间片内**的全部技术细节与案例；**严禁提前剧透或总结后续尚未进入的演讲/嘉宾，严禁收官告别或说"感谢收听/下期见"**，自然引出下一节即可。`
+        `- 本节定位（开篇节 1/${n}）：先做自然有吸引力的全章开场导入，然后只深入讲透**本节时间片内**的核心细节与案例；**严禁提前总结整章或剧透后续小节人物/议题，本节末尾严禁收官告别（如"综上所述/今天就聊到这里/感谢收听/下期见"）**，在最后一个要点自然留白衔接下一节。`
       );
     } else {
       const castDesc = continuity!.lockedCast
@@ -139,17 +137,17 @@ export function buildChapterSectionInput(params: {
 
       sectionRoleRules.push(
         `- 角色与形式锁定（必须严格延续第 1 节）：mode="${continuity!.lockedMode}"，cast=${castDesc}，严禁更改角色名或增减说话人！`,
-        `- 前序已讲要点（严禁复述或再讲一遍）：\n${coveredText}`,
+        `- 前序已讲要点（严禁复述、同义改写或再讲一遍）：\n${coveredText}`,
         `- 上一节最后两句台词（**仅用于承接语气与上下文参考，严禁重复、复述或同义改写这两句的内容！**）：\n${lastLinesText}`,
-        '- **严禁重复开场白**：本节第一句严禁出现"大家好"、"欢迎收听"、"今天我们来聊"等开场寒暄！直接顺着上一节结尾切入本节新干货。'
+        '- **严禁重复开场白**：本节第一句严禁出现"大家好"、"欢迎收听"、"今天我们来聊"等开场寒暄！直接顺着上一节结尾切入本节新内容。'
       );
       if (isLast) {
         sectionRoleRules.push(
-          `- 本节定位（收官节 ${n}/${n}）：先充分讲透本节原字幕细节，最后用 2–3 段自然温暖的口语回顾与收束结束全章。`
+          `- 本节定位（收官节 ${n}/${n}）：先充分讲透本节原字幕切片内的新细节与案例（严禁复述前 ${n - 1} 节已讲过的主题或结语），最后用 2–3 段自然温暖的口语回顾与收束结束全章。`
         );
       } else {
         sectionRoleRules.push(
-          `- 本节定位（中段节 ${k}/${n}）：**只讲透本节时间片内的新内容，严禁提前剧透后续演讲/嘉宾，本节末尾严禁说"感谢收听/下期见/以上就是全部内容"**，自然过渡到下一节。`
+          `- 本节定位（中段节 ${k}/${n}）：**只讲透本节时间片内的新内容，严禁复述前序小节、严禁提前剧透后续议题，且本节末尾严禁做全章总结或任何收官告别（如"综上所述/回顾今天/以上就是全部内容/感谢收听/下期见"）**，自然过渡到下一节即可。`
         );
       }
     }
@@ -159,6 +157,22 @@ export function buildChapterSectionInput(params: {
     );
   }
 
+  const chapterOverviewLines = isMultiSection
+    ? [
+        params.targetChapter.summary
+          ? `- 全章大背景概要（仅供定位语境，非本节必须覆盖清单）：${params.targetChapter.summary}`
+          : '',
+        params.targetChapter.outline.length > 0
+          ? `- 全章参考路线图（**仅供背景定位，严禁在本节提前剧透、总结或硬塞未出现在下方本节字幕切片里的主题与人物**）：\n${params.targetChapter.outline.map((b) => `  - ${b}`).join('\n')}`
+          : '',
+      ]
+    : [
+        params.targetChapter.summary ? `- 章节概要：${params.targetChapter.summary}` : '',
+        params.targetChapter.outline.length > 0
+          ? `- 规划要点：\n${params.targetChapter.outline.map((b) => `  - ${b}`).join('\n')}`
+          : '',
+      ];
+
   const dynamicChapterTail = [
     '## 当前目标章节任务（仅本段随章节变化）',
     `- 目标章节序号：第 ${params.targetChapter.index} 章`,
@@ -167,18 +181,15 @@ export function buildChapterSectionInput(params: {
     params.targetChapter.suggestedMode
       ? `- 规划建议形式：${params.targetChapter.suggestedMode}`
       : '',
-    params.targetChapter.summary ? `- 章节概要：${params.targetChapter.summary}` : '',
+    ...chapterOverviewLines,
     params.targetChapter.densityReason
       ? `- 时长密度依据：${params.targetChapter.densityReason}`
-      : '',
-    params.targetChapter.outline.length > 0
-      ? `- 规划要点：\n${params.targetChapter.outline.map((b) => `  - ${b}`).join('\n')}`
       : '',
     `- 播客形式要求：${MODE_INSTRUCTIONS[continuity?.lockedMode ?? params.requestedMode]}`,
     `- 原素材片段实测说话人数：${params.sourceDetectedSpeakers} 人`,
     ...sectionRoleRules,
     params.customNote?.trim() ? `- 用户额外偏好：${params.customNote.trim()}` : '',
-    `- 输出要求：请仅针对「第 ${params.targetChapter.index} 章」输出 1 个饱满章节（chapters 数组长度严格为 1，index=${params.targetChapter.index}，timeRange="${params.targetTimeRange}"），保留该时间段内全部干货细节、推导过程与案例，忽略片段中可能出现的中场音乐标记（如 [music] / Heat.）。`,
+    `- 输出要求：请仅针对「第 ${params.targetChapter.index} 章」输出 1 个饱满章节（chapters 数组长度严格为 1，index=${params.targetChapter.index}，timeRange="${params.targetTimeRange}"），${isMultiSection ? `本节仅覆盖第 ${k}/${n} 节切片（${section!.timeRange}）内的真实细节、推导与案例，切勿提前总结整章，` : '保留该时间段内全部干货细节、推导过程与案例，'}忽略片段中可能出现的中场音乐标记（如 [music] / Heat.）。`,
     `### ${isMultiSection ? `本章第 ${k}/${n} 节带时间戳原始字幕切片（含边界衔接缓冲，无删词）` : `本章带时间戳原始字幕切片（含前后 ${params.paddingSec} 秒衔接缓冲，无删词）`}\n---\n${params.sliceTimestampedText}\n---`,
   ]
     .filter(Boolean)
@@ -220,7 +231,10 @@ export function consolidateSingleChapter(
   if (draft.chapters.length === 1) {
     return { ...first, index: target.index, timeRange: first.timeRange || fallbackRange };
   }
-  const mergedOutline = Array.from(new Set(draft.chapters.flatMap((c) => c.outline))).slice(0, 8);
+  const mergedOutline = dedupeOutlineBullets(
+    draft.chapters.flatMap((c) => c.outline),
+    8
+  );
   return {
     ...first,
     index: target.index,
@@ -228,126 +242,5 @@ export function consolidateSingleChapter(
     timeRange: fallbackRange,
     outline: mergedOutline.length > 0 ? mergedOutline : first.outline,
     segments: draft.chapters.flatMap((c) => c.segments),
-  };
-}
-
-export function validateSectionContinuity(
-  chapter: RewriteChapterDraft,
-  sectionIndex: number,
-  continuity?: SectionContinuityBridge,
-  actualMode?: RewriteDraft['mode']
-): ValidationIssue[] {
-  const issues: ValidationIssue[] = [];
-  if (sectionIndex <= 1 || !continuity) return issues;
-
-  if (actualMode && actualMode !== continuity.lockedMode) {
-    issues.push({
-      rule: 'role_mode_compliance',
-      message: `第 ${sectionIndex} 节播客模式为 ${actualMode}，与第 1 节锁定的 ${continuity.lockedMode} 不一致，请保持同一模式继续。`,
-    });
-  }
-
-  const firstText = chapter.segments[0]?.text.trim() ?? '';
-  if (firstText && REPEATED_OPENING_REGEX.test(firstText)) {
-    issues.push({
-      rule: 'audio_hygiene',
-      message: `当前为第 ${sectionIndex} 节续写，首句出现重复开场白（「${firstText.slice(0, 20)}...」），请删除寒暄直接紧接上一节结尾继续讲述。`,
-    });
-  }
-
-  const allowedSpeakers = new Set(continuity.lockedCast.map((c) => c.role.trim()));
-  const presentSpeakers = new Set(chapter.segments.map((s) => s.speaker.trim()).filter(Boolean));
-  const unexpected = Array.from(presentSpeakers).find((spk) => !allowedSpeakers.has(spk));
-  if (unexpected) {
-    issues.push({
-      rule: 'role_mode_compliance',
-      message: `第 ${sectionIndex} 节出现未在第 1 节定义的角色「${unexpected}」，必须严格沿用已锁定角色：${Array.from(allowedSpeakers).join('、')}。`,
-    });
-  }
-  if (continuity.lockedMode === 'dual' && presentSpeakers.size < 2) {
-    issues.push({
-      rule: 'role_mode_compliance',
-      message: `第 ${sectionIndex} 节已锁定 dual（双人对谈），必须包含全部 2 位角色互动（${Array.from(allowedSpeakers).join('、')}）。`,
-    });
-  }
-
-  return issues;
-}
-
-export function splitOverlongSegments(segments: ScriptSegment[], maxChars = 260): ScriptSegment[] {
-  const out: ScriptSegment[] = [];
-  for (const seg of segments) {
-    const text = seg.text.trim();
-    if (text.length <= maxChars) {
-      out.push({ ...seg, text });
-      continue;
-    }
-    const sentences = text.match(/[^。！？；.!?\n]+[。！？；.!?\n]*/g) ?? [text];
-    let buf = '';
-    for (const raw of sentences) {
-      const part = raw.trim();
-      if (!part) continue;
-      if (buf && buf.length + part.length > maxChars - 20) {
-        out.push({ ...seg, text: buf.trim() });
-        buf = part;
-      } else {
-        buf = buf ? `${buf}${part}` : part;
-      }
-      while (buf.length > maxChars) {
-        const cut = Math.max(
-          buf.lastIndexOf('，', maxChars - 10),
-          buf.lastIndexOf(',', maxChars - 10),
-          buf.lastIndexOf(' ', maxChars - 10)
-        );
-        const splitAt = cut > 80 ? cut + 1 : maxChars - 20;
-        out.push({ ...seg, text: buf.slice(0, splitAt).trim() });
-        buf = buf.slice(splitAt).trim();
-      }
-    }
-    if (buf.trim()) out.push({ ...seg, text: buf.trim() });
-  }
-  return out.map((seg, idx) => ({ ...seg, id: `seg-${idx + 1}` }));
-}
-
-export function mergeChapterSections(
-  sections: RewriteChapterDraft[],
-  target: ChapterOutlineEntry
-): RewriteChapterDraft {
-  const first = sections[0];
-  const fallbackRange = target.timeRange || formatTimeRange(target.startSec, target.endSec);
-  const dedupedSegments: ScriptSegment[] = [];
-  for (let sIdx = 0; sIdx < sections.length; sIdx++) {
-    const segs = sections[sIdx].segments;
-    for (let i = 0; i < segs.length; i++) {
-      const seg = segs[i];
-      const isBoundary = sIdx > 0 && i < 3;
-      const recentPrev = dedupedSegments.slice(-2);
-      if (
-        isBoundary &&
-        recentPrev.some((prev) => diceBigramSimilarity(seg.text, prev.text) >= 0.72)
-      ) {
-        continue;
-      }
-      dedupedSegments.push(seg);
-    }
-  }
-  const allSegments = splitOverlongSegments(dedupedSegments, 260);
-  const mergedOutline = Array.from(
-    new Set(
-      sections
-        .flatMap((s) => s.outline)
-        .map((o) => o.trim())
-        .filter(Boolean)
-    )
-  ).slice(0, 10);
-
-  return {
-    ...first,
-    id: `chapter-${target.index}`,
-    index: target.index,
-    title: target.title || first.title,
-    timeRange: fallbackRange,
-    outline: mergedOutline.length > 0 ? mergedOutline : first.outline,
-    segments: allSegments,
   };
 }
