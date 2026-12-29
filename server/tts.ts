@@ -9,13 +9,16 @@ import {
 import { executeWithGeminiPool } from './geminiPool.ts';
 import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
 import { GEMINI_PRESET_VOICES } from './mimoTts.ts';
+import { inspectPcmWavBuffer, normalizeTextForTts } from './ttsHarness.ts';
 import type { ScriptSegment, SpeakerVoiceInput, SpeechPacingPreset } from './types.ts';
 import { sanitizeLocalServiceUrl } from './urlSecurity.ts';
 import { estimateTextTokens, recordUsage } from './usage.ts';
 import { buildLocalTtsSpeechPayload } from './voiceCapabilities.ts';
 import { assertSpeakerVoiceBindings } from './voiceCastingGuard.ts';
 
-const ALLOWED_CLOUD_VOICES = new Set(GEMINI_PRESET_VOICES.map((v) => v.id));
+function isAllowedCloudVoice(voice: string): boolean {
+  return GEMINI_PRESET_VOICES.some((v) => v.id === voice);
+}
 
 export function batchSegmentsForGemini(
   segments: ScriptSegment[],
@@ -158,13 +161,14 @@ export async function synthesizeCloudTts(params: {
   speakerVoices?: SpeakerVoiceInput[];
   speechPacing?: SpeechPacingPreset;
   allowDuplicateVoices?: boolean;
+  promptDirective?: string;
   jobId?: string;
 }): Promise<{ audioBase64: string; mimeType: string; engineLabel: string }> {
   const cleanSegments = params.segments
     .map((s) => ({
       speaker: (s.speaker || '主播').trim(),
       style: (s.style || '自然流畅的播客主播').trim(),
-      text: (s.text || '').trim(),
+      text: normalizeTextForTts(s.text || '', { engine: 'gemini' }),
     }))
     .filter((s) => s.text.length > 0);
 
@@ -178,7 +182,7 @@ export async function synthesizeCloudTts(params: {
 
   const voiceMap = new Map<string, { voice: string; style: string }>();
   for (const cfg of params.speakerVoices ?? []) {
-    const safeVoice = ALLOWED_CLOUD_VOICES.has(cfg.cloudVoice) ? cfg.cloudVoice : 'Kore';
+    const safeVoice = isAllowedCloudVoice(cfg.cloudVoice) ? cfg.cloudVoice : 'Kore';
     voiceMap.set(cfg.speaker, {
       voice: safeVoice,
       style: cfg.style || '自然清晰的播客讲述',
@@ -200,7 +204,7 @@ export async function synthesizeCloudTts(params: {
       speakerBindings: (params.speakerVoices ?? []).map((sv) => ({
         speaker: sv.speaker,
         source: 'gemini-preset',
-        voiceId: ALLOWED_CLOUD_VOICES.has(sv.cloudVoice) ? sv.cloudVoice : 'Kore',
+        voiceId: isAllowedCloudVoice(sv.cloudVoice) ? sv.cloudVoice : 'Kore',
         style: sv.style,
       })),
       ttsEngine: 'gemini',
@@ -230,9 +234,13 @@ export async function synthesizeCloudTts(params: {
               annotations: [
                 {
                   type: 'speech_metadata',
-                  style: cfg.style
-                    ? `${pacingProfile.geminiSpeedHint}，${cfg.style}`
-                    : `${pacingProfile.geminiSpeedHint}的中文播客主播`,
+                  style: [
+                    pacingProfile.geminiSpeedHint,
+                    cfg.style || '中文播客主播',
+                    params.promptDirective?.trim(),
+                  ]
+                    .filter(Boolean)
+                    .join('，'),
                 },
               ],
             },
@@ -250,17 +258,27 @@ export async function synthesizeCloudTts(params: {
       throw new Error('云端语音合成未返回音频数据。');
     }
 
-    const approxAudioSec = Math.max(
-      1,
-      Math.round((combinedInputText.length / pacingProfile.charsPerMin) * 60)
-    );
+    const wavDur = inspectPcmWavBuffer(Buffer.from(audio.data, 'base64'))?.durationSec;
+    const approxAudioSec =
+      wavDur && wavDur > 0
+        ? Math.max(1, Math.round(wavDur))
+        : Math.max(1, Math.round((combinedInputText.length / pacingProfile.charsPerMin) * 60));
+    const apiUsage = (
+      poolRes.data as { usage?: { total_input_tokens?: number; total_output_tokens?: number } }
+    ).usage;
     void recordUsage({
       provider: 'gemini',
       keyTier: poolRes.keyTier,
       operation: 'tts',
       model: 'gemini-3.8-flash-lite-tts',
-      inputTokens: estimateTextTokens(combinedInputText),
-      outputTokens: Math.round(approxAudioSec * 32),
+      inputTokens:
+        apiUsage?.total_input_tokens && apiUsage.total_input_tokens > 0
+          ? apiUsage.total_input_tokens
+          : estimateTextTokens(combinedInputText),
+      outputTokens:
+        apiUsage?.total_output_tokens && apiUsage.total_output_tokens > 0
+          ? apiUsage.total_output_tokens
+          : Math.round(approxAudioSec * 25),
       audioDurationSec: approxAudioSec,
       failoverFromFree: poolRes.failoverFromFree,
       status: 'ok',
@@ -289,12 +307,15 @@ export async function synthesizeCloudTts(params: {
     const toneStyle = seg.style || cfg?.style || '自然生动的播客对谈语气';
     return {
       type: 'text' as const,
-      text: `${mappedSpeaker}: ${seg.text}`,
+      // Do not prefix "${mappedSpeaker}: " — annotations[].speaker handles speaker routing; prefix gets spoken aloud
+      text: seg.text,
       annotations: [
         {
           type: 'speech_metadata' as const,
           speaker: mappedSpeaker,
-          style: `${pacingProfile.geminiSpeedHint}，${toneStyle}`,
+          style: [pacingProfile.geminiSpeedHint, toneStyle, params.promptDirective?.trim()]
+            .filter(Boolean)
+            .join('，'),
         },
       ],
     };
@@ -324,17 +345,27 @@ export async function synthesizeCloudTts(params: {
     throw new Error('云端多人播客合成未返回音频数据。');
   }
 
-  const approxAudioSec = Math.max(
-    1,
-    Math.round((combinedInputText.length / pacingProfile.charsPerMin) * 60)
-  );
+  const wavDur = inspectPcmWavBuffer(Buffer.from(audio.data, 'base64'))?.durationSec;
+  const approxAudioSec =
+    wavDur && wavDur > 0
+      ? Math.max(1, Math.round(wavDur))
+      : Math.max(1, Math.round((combinedInputText.length / pacingProfile.charsPerMin) * 60));
+  const apiUsage = (
+    poolRes.data as { usage?: { total_input_tokens?: number; total_output_tokens?: number } }
+  ).usage;
   void recordUsage({
     provider: 'gemini',
     keyTier: poolRes.keyTier,
     operation: 'tts',
     model: 'gemini-3.8-flash-tts',
-    inputTokens: estimateTextTokens(combinedInputText),
-    outputTokens: Math.round(approxAudioSec * 32),
+    inputTokens:
+      apiUsage?.total_input_tokens && apiUsage.total_input_tokens > 0
+        ? apiUsage.total_input_tokens
+        : estimateTextTokens(combinedInputText),
+    outputTokens:
+      apiUsage?.total_output_tokens && apiUsage.total_output_tokens > 0
+        ? apiUsage.total_output_tokens
+        : Math.round(approxAudioSec * 25),
     audioDurationSec: approxAudioSec,
     failoverFromFree: poolRes.failoverFromFree,
     status: 'ok',

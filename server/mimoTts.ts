@@ -154,6 +154,7 @@ export interface MimoSynthesizeParams {
   referenceMimeType?: string;
   referenceText?: string;
   voiceDescription?: string;
+  promptDirective?: string;
   jobId?: string;
 }
 
@@ -202,6 +203,16 @@ export async function synthesizeWithMimo(
       : `<style>${mergedStyle}</style>`;
   const spokenPrompt = `${styleTag}${params.text.trim()}`;
 
+  if (params.mode === 'voiceclone' && !params.referenceAudioBase64?.trim()) {
+    const err = new Error(
+      '小米 MiMo 声音克隆模式缺少参考干声数据（referenceAudioBase64）。'
+    ) as Error & {
+      status?: number;
+    };
+    err.status = 400;
+    throw err;
+  }
+
   const messages: Array<Record<string, unknown>> = [];
 
   if (params.mode === 'voicedesign') {
@@ -210,31 +221,13 @@ export async function synthesizeWithMimo(
       content: `请按以下声音人设设计并合成自然、清晰、适合中文播客克隆采样的干声：${params.voiceDescription || '自然清晰的中文播客主播'}`,
     });
     messages.push({ role: 'assistant', content: spokenPrompt });
-  } else if (params.mode === 'voiceclone' && params.referenceAudioBase64) {
-    const audioFormat =
-      params.referenceMimeType?.includes('mp3') || params.referenceMimeType?.includes('mpeg')
-        ? 'mp3'
-        : 'wav';
-    messages.push({
-      role: 'user',
-      content: [
-        {
-          type: 'input_audio',
-          input_audio: {
-            data: params.referenceAudioBase64,
-            format: audioFormat,
-          },
-        },
-        ...(params.referenceText?.trim()
-          ? [{ type: 'text', text: `参考文本：${params.referenceText.trim()}` }]
-          : []),
-      ],
-    });
-    messages.push({ role: 'assistant', content: spokenPrompt });
   } else {
+    const directive = params.promptDirective?.trim();
     messages.push({
       role: 'user',
-      content: `请用适合开车、做家务、散步时轻松收听的中文播客语调朗读以下台词：${pacingProfile.mimoSpeedHint}，不要赶节奏。`,
+      content: directive
+        ? `${directive} 语调参考：${pacingProfile.mimoSpeedHint}。`
+        : `请用适合开车、做家务、散步时轻松收听的中文播客语调朗读以下台词：${pacingProfile.mimoSpeedHint}，不要赶节奏。`,
     });
     messages.push({ role: 'assistant', content: spokenPrompt });
   }
@@ -242,6 +235,13 @@ export async function synthesizeWithMimo(
   const audioConfig: Record<string, unknown> = { format: 'wav' };
   if (params.mode === 'preset') {
     audioConfig.voice = params.voiceId || 'mimo_default';
+  } else if (params.mode === 'voiceclone') {
+    const ref = params.referenceAudioBase64!.trim();
+    const audioMime =
+      params.referenceMimeType?.includes('mp3') || params.referenceMimeType?.includes('mpeg')
+        ? 'audio/mpeg'
+        : 'audio/wav';
+    audioConfig.voice = ref.startsWith('data:') ? ref : `data:${audioMime};base64,${ref}`;
   }
 
   const body = {
