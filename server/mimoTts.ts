@@ -1,6 +1,7 @@
 import { withRateLimitRetry } from './ai.ts';
 import { getEffectiveMimoKey, loadConfig } from './config.ts';
-import type { PresetVoiceOption } from './types.ts';
+import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
+import type { PresetVoiceOption, SpeechPacingPreset } from './types.ts';
 import { sanitizeMimoBaseUrl } from './urlSecurity.ts';
 import { estimateTextTokens, recordUsage } from './usage.ts';
 
@@ -106,6 +107,41 @@ export const GEMINI_PRESET_VOICES: PresetVoiceOption[] = [
     tone: '柔和舒缓，适合晨间长途放松收听',
     language: 'zh/en',
   },
+  {
+    id: 'Aoede',
+    label: 'Aoede · 明快女声',
+    engine: 'gemini',
+    tone: '清亮自然，适合娓娓道来与案例串讲',
+    language: 'zh/en',
+  },
+  {
+    id: 'Leda',
+    label: 'Leda · 青春女声',
+    engine: 'gemini',
+    tone: '轻盈灵动，适合好奇追问与节奏活跃',
+    language: 'zh/en',
+  },
+  {
+    id: 'Orus',
+    label: 'Orus · 稳重男声',
+    engine: 'gemini',
+    tone: '浑厚笃定，适合深度分析与权威解读',
+    language: 'zh/en',
+  },
+  {
+    id: 'Callirrhoe',
+    label: 'Callirrhoe · 随和搭档',
+    engine: 'gemini',
+    tone: '轻松亲切，适合闲聊过渡与生活类比',
+    language: 'zh/en',
+  },
+  {
+    id: 'Alnilam',
+    label: 'Alnilam · 笃定男声',
+    engine: 'gemini',
+    tone: '干脆有力，适合要点拆解与清晰收束',
+    language: 'zh/en',
+  },
 ];
 
 export interface MimoSynthesizeParams {
@@ -113,6 +149,7 @@ export interface MimoSynthesizeParams {
   style?: string;
   voiceId?: string;
   mode: 'preset' | 'voiceclone' | 'voicedesign';
+  speechPacing?: SpeechPacingPreset;
   referenceAudioBase64?: string;
   referenceMimeType?: string;
   referenceText?: string;
@@ -150,11 +187,13 @@ export async function synthesizeWithMimo(
   }
 
   const config = await loadConfig();
+  const pacingProfile = resolveSpeechPacingProfile(params.speechPacing ?? config.speechPacing);
   const baseUrl = sanitizeMimoBaseUrl(config.mimoBaseUrl || 'https://api.xiaomimimo.com/v1');
   const model = buildMimoModelName(params.mode, config.mimoModel);
   const rawStyle = params.style?.trim();
-  const baseRelaxedCue = '语速偏慢从容，吐字清晰，句间自然停顿';
-  const mergedStyle = rawStyle ? `${baseRelaxedCue}，${rawStyle}` : baseRelaxedCue;
+  const mergedStyle = rawStyle
+    ? `${pacingProfile.mimoSpeedHint}，${rawStyle}`
+    : pacingProfile.mimoSpeedHint;
   const styleTag =
     params.mode === 'voicedesign'
       ? rawStyle
@@ -195,8 +234,7 @@ export async function synthesizeWithMimo(
   } else {
     messages.push({
       role: 'user',
-      content:
-        '请用适合开车、做家务、健身时轻松收听的中文播客语调朗读以下台词：语速稍慢从容（约每分钟 220–240 字），吐字清晰，句间留出自然气口与停顿，不要赶节奏。',
+      content: `请用适合开车、做家务、散步时轻松收听的中文播客语调朗读以下台词：${pacingProfile.mimoSpeedHint}，不要赶节奏。`,
     });
     messages.push({ role: 'assistant', content: spokenPrompt });
   }
@@ -249,7 +287,10 @@ export async function synthesizeWithMimo(
   const fmt = (result.choices?.[0]?.message?.audio?.format || 'wav').toLowerCase();
   const mimeType = fmt === 'mp3' ? 'audio/mpeg' : 'audio/wav';
   const audioBytes = Buffer.from(audioData, 'base64');
-  const approxAudioSec = Math.max(1, Math.round((params.text.length / 230) * 60));
+  const approxAudioSec = Math.max(
+    1,
+    Math.round((params.text.length / pacingProfile.charsPerMin) * 60)
+  );
 
   void recordUsage({
     provider: 'mimo',

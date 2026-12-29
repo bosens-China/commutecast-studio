@@ -11,6 +11,13 @@ export interface StitchSegmentInput {
   filePath: string;
   speaker: string;
   pauseAfterMs?: number;
+  isTransition?: boolean;
+}
+
+interface StitchPausesMs {
+  sameSpeaker: number;
+  turnChange: number;
+  transition: number;
 }
 
 interface StitchEpisodeMetadata {
@@ -24,6 +31,7 @@ interface StitchEpisodeMetadata {
 export interface StitchEpisodeOptions {
   segments: StitchSegmentInput[];
   outputPath: string;
+  pausesMs?: StitchPausesMs;
   speakerChangePauseMs?: number;
   sameSpeakerPauseMs?: number;
   tempDir?: string;
@@ -85,6 +93,7 @@ async function runBatchStitch(
   options: {
     speakerChangePauseMs: number;
     sameSpeakerPauseMs: number;
+    transitionPauseMs: number;
     applyLoudnorm: boolean;
     format: 'mp3' | 'wav';
     metadata?: StitchEpisodeMetadata;
@@ -131,9 +140,11 @@ async function runBatchStitch(
         const pauseMs =
           typeof customPause === 'number' && customPause > 0
             ? customPause
-            : isSpeakerChange
-              ? options.speakerChangePauseMs
-              : options.sameSpeakerPauseMs;
+            : segments[i].isTransition
+              ? options.transitionPauseMs
+              : isSpeakerChange
+                ? options.speakerChangePauseMs
+                : options.sameSpeakerPauseMs;
         const pauseSec = Math.max(0.02, pauseMs / 1000).toFixed(3);
         filterParts.push(
           `anullsrc=r=24000:cl=mono,atrim=duration=${pauseSec},aformat=sample_fmts=fltp:channel_layouts=mono[g${i}]`
@@ -172,6 +183,7 @@ async function runFinalMp3StitchWithCoverFallback(
   options: {
     speakerChangePauseMs: number;
     sameSpeakerPauseMs: number;
+    transitionPauseMs: number;
     metadata?: StitchEpisodeMetadata;
   }
 ): Promise<void> {
@@ -205,7 +217,8 @@ async function runFinalMp3StitchWithCoverFallback(
 }
 
 /**
- * Stitches multi-speaker audio clips with natural speaker-change (300ms) & same-speaker (140ms) pauses,
+ * Stitches multi-speaker audio clips with scientific pacing structural pauses
+ * (default balanced: 350ms same-speaker, 550ms turn-change, 1050ms transition),
  * applies EBU R128 loudness normalization (I=-16, TP=-1.5, LRA=11), and encodes to 128k MP3.
  */
 export async function stitchEpisodeAudio(
@@ -215,8 +228,9 @@ export async function stitchEpisodeAudio(
     throw new Error('没有可拼接的音频片段。');
   }
 
-  const speakerChangePauseMs = options.speakerChangePauseMs ?? 300;
-  const sameSpeakerPauseMs = options.sameSpeakerPauseMs ?? 140;
+  const speakerChangePauseMs = options.pausesMs?.turnChange ?? options.speakerChangePauseMs ?? 550;
+  const sameSpeakerPauseMs = options.pausesMs?.sameSpeaker ?? options.sameSpeakerPauseMs ?? 350;
+  const transitionPauseMs = options.pausesMs?.transition ?? 1050;
 
   await fs.mkdir(path.dirname(options.outputPath), { recursive: true });
 
@@ -225,6 +239,7 @@ export async function stitchEpisodeAudio(
     await runFinalMp3StitchWithCoverFallback(options.segments, options.outputPath, {
       speakerChangePauseMs,
       sameSpeakerPauseMs,
+      transitionPauseMs,
       metadata: options.metadata,
     });
   } else {
@@ -237,12 +252,16 @@ export async function stitchEpisodeAudio(
       await runBatchStitch(slice, batchWav, {
         speakerChangePauseMs,
         sameSpeakerPauseMs,
+        transitionPauseMs,
         applyLoudnorm: false,
         format: 'wav',
       });
+      const tail = slice[slice.length - 1];
       intermediates.push({
         filePath: batchWav,
-        speaker: slice[slice.length - 1].speaker,
+        speaker: tail.speaker,
+        pauseAfterMs: tail.pauseAfterMs,
+        isTransition: tail.isTransition,
       });
     }
 
@@ -250,6 +269,7 @@ export async function stitchEpisodeAudio(
       await runFinalMp3StitchWithCoverFallback(intermediates, options.outputPath, {
         speakerChangePauseMs,
         sameSpeakerPauseMs,
+        transitionPauseMs,
         metadata: options.metadata,
       });
     } finally {

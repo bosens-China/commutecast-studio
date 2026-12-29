@@ -1,3 +1,4 @@
+import { loadConfig } from './config.ts';
 import { resolveSafeCoverPath } from './covers.ts';
 import { getProjectById } from './db/projectsRepo.ts';
 import {
@@ -11,6 +12,7 @@ import { runQueuedPodcastTask } from './queueRunner.ts';
 import {
   type BranchEnqueueOptions,
   buildYouTubeBatchTasks,
+  createBranchQueueTask,
   createQueueTask,
   getQueueFilePath,
   loadQueueTasksFromDisk,
@@ -22,6 +24,9 @@ import {
   sortQueueTasks,
 } from './queueStore.ts';
 import type { QueuePriority, QueueStateResponse, QueueTask, SourceProjectDetail } from './types.ts';
+import { detectLocalTtsCapabilities } from './voiceCapabilities.ts';
+import { assertSpeakerVoiceBindings } from './voiceCastingGuard.ts';
+import { listCustomVoices } from './voices.ts';
 import { wsHub } from './ws.ts';
 
 export { pickNextQueuedTask };
@@ -175,32 +180,29 @@ class BackendBatchQueue {
     await this.ensureLoaded();
     if (!options.segments || options.segments.length === 0)
       throw new Error('分支脚本至少需要 1 条台词片段。');
-    return this.enqueueSingleTask(
-      createQueueTask(this.tasks, {
-        kind: 'branch',
-        priority: 'high',
-        presetId: 'branch',
-        url: options.sourceUrl?.trim() || '',
-        title: options.title.trim() || '新分支版本',
-        originalTitle: options.originalTitle?.trim() || undefined,
-        coverPath: resolveSafeCoverPath(options.coverPath),
-        coverUrl: options.coverUrl?.trim() || undefined,
-        groupId: options.groupId.trim(),
-        parentEpisodeId: options.parentEpisodeId?.trim() || undefined,
-        branchLabel: options.branchLabel?.trim() || undefined,
-        author: options.sourceAuthor?.trim() || undefined,
-        ttsEngine: options.ttsEngine,
-        stageMessage: '等待后台合成新分支版本',
-        branchPayload: {
-          outline: options.outline ?? [],
-          segments: options.segments,
-          speakerBindings: options.speakerBindings,
-          sourceAuthor: options.sourceAuthor?.trim() || undefined,
-          sourceUrl: options.sourceUrl?.trim() || undefined,
-        },
-      }),
-      options.autoStart
+    const engine = options.ttsEngine ?? (await loadConfig()).ttsEngine;
+    const speakers = Array.from(
+      new Set(options.segments.map((s) => s.speaker.trim()).filter(Boolean))
     );
+    const customVoices = await listCustomVoices();
+    const localCaps =
+      engine === 'local' && speakers.length > 1
+        ? await detectLocalTtsCapabilities({ customVoiceCount: customVoices.length })
+        : null;
+    assertSpeakerVoiceBindings({
+      speakers,
+      speakerBindings: options.speakerBindings,
+      ttsEngine: engine,
+      customVoices,
+      localPresetIds: localCaps?.presetVoices.map((v) => v.id),
+      allowDuplicateVoices: options.allowDuplicateVoices,
+    });
+    const task = createBranchQueueTask(
+      this.tasks,
+      options,
+      resolveSafeCoverPath(options.coverPath)
+    );
+    return this.enqueueSingleTask(task, options.autoStart);
   }
 
   async addChapterTasks(options: EnqueueChapterTasksOptions): Promise<{

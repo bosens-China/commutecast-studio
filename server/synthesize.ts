@@ -11,6 +11,7 @@ import {
   buildDefaultBranchLabel,
   getEpisodeById,
 } from './episodes.ts';
+import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
 import {
   resolveBindingForSpeaker,
   synthesizeGeminiBatches,
@@ -26,6 +27,7 @@ import type {
 } from './types.ts';
 import { estimateTextTokens, recordUsage } from './usage.ts';
 import { detectLocalTtsCapabilities } from './voiceCapabilities.ts';
+import { assertSpeakerVoiceBindings } from './voiceCastingGuard.ts';
 import { listCustomVoices } from './voices.ts';
 import { wsHub } from './ws.ts';
 
@@ -48,6 +50,7 @@ export interface SynthesizeEpisodeInput {
   segments: Array<{ id?: string; speaker: string; style?: string; text: string }>;
   speakerBindings?: SpeakerBinding[];
   ttsEngine?: TtsEngine;
+  allowDuplicateVoices?: boolean;
   allowSingleDefaultFallback?: boolean;
   jobId?: string;
   onProgress?: (progressPct: number, message: string) => void | Promise<void>;
@@ -128,27 +131,22 @@ export async function synthesizeEpisode(
   const resolvedSpeakerBindings: SpeakerBinding[] = uniqueSpeakers.map((spk, idx) =>
     resolveBindingForSpeaker(spk, idx, engine, bindingsMap)
   );
+  const customVoices = await listCustomVoices();
+  const localCaps =
+    engine === 'local' && uniqueSpeakers.length > 1
+      ? await detectLocalTtsCapabilities({ customVoiceCount: customVoices.length })
+      : null;
 
-  // Local 3-level fallback guard for multi-speaker scripts
-  if (engine === 'local' && uniqueSpeakers.length > 1) {
-    const caps = await detectLocalTtsCapabilities();
-    const hasDistinctBindings =
-      uniqueSpeakers.every((spk) => {
-        const b = bindingsMap.get(spk);
-        return b && b.source !== 'local-default';
-      }) && new Set(uniqueSpeakers.map((spk) => bindingsMap.get(spk)?.voiceId)).size > 1;
+  assertSpeakerVoiceBindings({
+    speakers: uniqueSpeakers,
+    speakerBindings: resolvedSpeakerBindings,
+    ttsEngine: engine,
+    customVoices,
+    localPresetIds: localCaps?.presetVoices.map((v) => v.id),
+    allowDuplicateVoices: Boolean(input.allowDuplicateVoices || input.allowSingleDefaultFallback),
+  });
 
-    if (
-      !hasDistinctBindings &&
-      caps.fallbackLevel === 'single-default' &&
-      !input.allowSingleDefaultFallback
-    ) {
-      throw new Error(
-        'LOCAL_SINGLE_DEFAULT_CONFIRM_REQUIRED: 当前本地 TTS 仅检测到单一默认音色且音色库不足 2 个干声。请先在音色库上传/一键生成声线包，或确认以单默认音色继续合成。'
-      );
-    }
-  }
-
+  const pacingProfile = resolveSpeechPacingProfile(config.speechPacing);
   const jobId =
     input.jobId && /^[a-zA-Z0-9_-]{4,64}$/.test(input.jobId)
       ? input.jobId
@@ -161,6 +159,7 @@ export async function synthesizeEpisode(
     jobId,
     segDir,
     config,
+    pacingProfile,
     cleanSegments,
     uniqueSpeakers,
     bindingsMap,
@@ -214,8 +213,7 @@ export async function synthesizeEpisode(
   const stitched = await stitchEpisodeAudio({
     segments: stitchInputs,
     outputPath,
-    speakerChangePauseMs: 300,
-    sameSpeakerPauseMs: 140,
+    pausesMs: pacingProfile.pausesMs,
     tempDir: segDir,
     metadata: {
       title: episodeTitle,
@@ -227,9 +225,6 @@ export async function synthesizeEpisode(
   });
 
   const timedSegments = applySegmentTimestamps(cleanSegments, clipTimings, stitched.durationSec);
-  const customVoices = resolvedSpeakerBindings.some((b) => b.source === 'voice-library')
-    ? await listCustomVoices()
-    : [];
   const branchLabel =
     input.branchLabel?.trim() ||
     buildDefaultBranchLabel(engine, resolvedSpeakerBindings, customVoices);

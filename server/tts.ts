@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { loadConfig } from './config.ts';
 import {
   buildLocalServiceTimeoutError,
   buildLocalServiceUnavailableError,
@@ -6,12 +7,15 @@ import {
   isTimeoutError,
 } from './doctor.ts';
 import { executeWithGeminiPool } from './geminiPool.ts';
-import type { ScriptSegment, SpeakerVoiceInput } from './types.ts';
+import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
+import { GEMINI_PRESET_VOICES } from './mimoTts.ts';
+import type { ScriptSegment, SpeakerVoiceInput, SpeechPacingPreset } from './types.ts';
 import { sanitizeLocalServiceUrl } from './urlSecurity.ts';
 import { estimateTextTokens, recordUsage } from './usage.ts';
 import { buildLocalTtsSpeechPayload } from './voiceCapabilities.ts';
+import { assertSpeakerVoiceBindings } from './voiceCastingGuard.ts';
 
-const ALLOWED_CLOUD_VOICES = new Set(['Puck', 'Kore', 'Charon', 'Fenrir', 'Zephyr']);
+const ALLOWED_CLOUD_VOICES = new Set(GEMINI_PRESET_VOICES.map((v) => v.id));
 
 export function batchSegmentsForGemini(
   segments: ScriptSegment[],
@@ -152,6 +156,8 @@ export async function transcribeAudioFileWithGemini(params: {
 export async function synthesizeCloudTts(params: {
   segments: Array<{ speaker: string; style?: string; text: string }>;
   speakerVoices?: SpeakerVoiceInput[];
+  speechPacing?: SpeechPacingPreset;
+  allowDuplicateVoices?: boolean;
   jobId?: string;
 }): Promise<{ audioBase64: string; mimeType: string; engineLabel: string }> {
   const cleanSegments = params.segments
@@ -165,6 +171,10 @@ export async function synthesizeCloudTts(params: {
   if (cleanSegments.length === 0) {
     throw new Error('当前分段文本为空，无法合成语音。');
   }
+
+  const pacingProfile = resolveSpeechPacingProfile(
+    params.speechPacing ?? (await loadConfig()).speechPacing
+  );
 
   const voiceMap = new Map<string, { voice: string; style: string }>();
   for (const cfg of params.speakerVoices ?? []) {
@@ -181,8 +191,23 @@ export async function synthesizeCloudTts(params: {
       uniqueSpeakers.push(seg.speaker);
     }
   }
-  const fallbackVoices = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'];
+  const fallbackVoices = GEMINI_PRESET_VOICES.map((v) => v.id);
   const combinedInputText = cleanSegments.map((s) => s.text).join('\n');
+
+  if (uniqueSpeakers.length > 1) {
+    assertSpeakerVoiceBindings({
+      speakers: uniqueSpeakers,
+      speakerBindings: (params.speakerVoices ?? []).map((sv) => ({
+        speaker: sv.speaker,
+        source: 'gemini-preset',
+        voiceId: ALLOWED_CLOUD_VOICES.has(sv.cloudVoice) ? sv.cloudVoice : 'Kore',
+        style: sv.style,
+      })),
+      ttsEngine: 'gemini',
+      customVoices: [],
+      allowDuplicateVoices: params.allowDuplicateVoices,
+    });
+  }
 
   if (uniqueSpeakers.length === 1) {
     const spk = uniqueSpeakers[0];
@@ -206,8 +231,8 @@ export async function synthesizeCloudTts(params: {
                 {
                   type: 'speech_metadata',
                   style: cfg.style
-                    ? `语速稍慢从容、句间自然停顿、适合开车与运动时轻松收听，${cfg.style}`
-                    : '语速稍慢从容、吐字清晰、句间自然停顿、适合开车与运动时轻松收听的中文播客主播',
+                    ? `${pacingProfile.geminiSpeedHint}，${cfg.style}`
+                    : `${pacingProfile.geminiSpeedHint}的中文播客主播`,
                 },
               ],
             },
@@ -225,7 +250,10 @@ export async function synthesizeCloudTts(params: {
       throw new Error('云端语音合成未返回音频数据。');
     }
 
-    const approxAudioSec = Math.max(1, Math.round((combinedInputText.length / 270) * 60));
+    const approxAudioSec = Math.max(
+      1,
+      Math.round((combinedInputText.length / pacingProfile.charsPerMin) * 60)
+    );
     void recordUsage({
       provider: 'gemini',
       keyTier: poolRes.keyTier,
@@ -258,6 +286,7 @@ export async function synthesizeCloudTts(params: {
   const inputBlocks = cleanSegments.map((seg) => {
     const mappedSpeaker = activeSpeakers.includes(seg.speaker) ? seg.speaker : activeSpeakers[1];
     const cfg = voiceMap.get(seg.speaker);
+    const toneStyle = seg.style || cfg?.style || '自然生动的播客对谈语气';
     return {
       type: 'text' as const,
       text: `${mappedSpeaker}: ${seg.text}`,
@@ -265,7 +294,7 @@ export async function synthesizeCloudTts(params: {
         {
           type: 'speech_metadata' as const,
           speaker: mappedSpeaker,
-          style: seg.style || cfg?.style || '自然生动的播客对谈语气',
+          style: `${pacingProfile.geminiSpeedHint}，${toneStyle}`,
         },
       ],
     };
@@ -295,7 +324,10 @@ export async function synthesizeCloudTts(params: {
     throw new Error('云端多人播客合成未返回音频数据。');
   }
 
-  const approxAudioSec = Math.max(1, Math.round((combinedInputText.length / 270) * 60));
+  const approxAudioSec = Math.max(
+    1,
+    Math.round((combinedInputText.length / pacingProfile.charsPerMin) * 60)
+  );
   void recordUsage({
     provider: 'gemini',
     keyTier: poolRes.keyTier,

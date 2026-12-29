@@ -3,6 +3,7 @@ import path from 'node:path';
 import { probeAudioDuration } from './audioMedia.ts';
 import type { StitchSegmentInput } from './audioStitcher.ts';
 import type { ClipTimingEntry } from './episodes.ts';
+import type { SpeechPacingProfile } from './longVideo/durationBudget.ts';
 import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES, synthesizeWithMimo } from './mimoTts.ts';
 import { resolveSegmentPacing } from './pacing.ts';
 import {
@@ -18,6 +19,7 @@ export interface EngineSynthContext {
   jobId: string;
   segDir: string;
   config: AppConfig;
+  pacingProfile: SpeechPacingProfile;
   cleanSegments: ScriptSegment[];
   uniqueSpeakers: string[];
   bindingsMap: Map<string, SpeakerBinding>;
@@ -68,7 +70,7 @@ function createVoiceClipLoader() {
 }
 
 export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<EngineSynthResult> {
-  const { jobId, segDir, cleanSegments, uniqueSpeakers, bindingsMap } = ctx;
+  const { jobId, segDir, pacingProfile, cleanSegments, uniqueSpeakers, bindingsMap } = ctx;
   const stitchInputs: StitchSegmentInput[] = [];
   const clipTimings: ClipTimingEntry[] = [];
   const batches = batchSegmentsForGemini(cleanSegments, 1650);
@@ -81,6 +83,7 @@ export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<
     };
   });
 
+  const charsPerSec = Math.max(2, pacingProfile.charsPerMin / 60);
   let segOffset = 0;
   for (let i = 0; i < batches.length; i++) {
     const batch = batches[i];
@@ -94,16 +97,23 @@ export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<
       message: batchMsg,
     });
     await ctx.onProgress?.(batchPct, batchMsg);
-    const res = await synthesizeCloudTts({ segments: batch, speakerVoices, jobId });
+    const res = await synthesizeCloudTts({
+      segments: batch,
+      speakerVoices,
+      speechPacing: pacingProfile.preset,
+      allowDuplicateVoices: true,
+      jobId,
+    });
     const ext = res.mimeType.includes('mp3') || res.mimeType.includes('mpeg') ? '.mp3' : '.wav';
     const segPath = path.join(segDir, `batch-${String(i).padStart(3, '0')}${ext}`);
     await fs.writeFile(segPath, Buffer.from(res.audioBase64, 'base64'));
-    const lastSpk = batch[batch.length - 1].speaker;
+    const lastSeg = batch[batch.length - 1];
     const nextBatchFirstSpk = batches[i + 1]?.[0]?.speaker;
-    const pauseAfterMs =
-      i < batches.length - 1 ? (nextBatchFirstSpk && nextBatchFirstSpk !== lastSpk ? 300 : 140) : 0;
+    const isSpeakerChange = Boolean(nextBatchFirstSpk && nextBatchFirstSpk !== lastSeg.speaker);
+    const batchPacing = resolveSegmentPacing(lastSeg.style, isSpeakerChange, pacingProfile.preset);
+    const pauseAfterMs = i < batches.length - 1 ? batchPacing.pauseAfterMs : 0;
     const batchDur = await probeAudioDuration(segPath).catch(() =>
-      Math.max(1, batch.reduce((a, b) => a + b.text.length, 0) / 4.5)
+      Math.max(1, batch.reduce((a, b) => a + b.text.length, 0) / charsPerSec)
     );
     clipTimings.push({
       segmentIndices: batch.map((_, k) => segOffset + k),
@@ -111,7 +121,12 @@ export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<
       pauseAfterMs,
     });
     segOffset += batch.length;
-    stitchInputs.push({ filePath: segPath, speaker: lastSpk });
+    stitchInputs.push({
+      filePath: segPath,
+      speaker: lastSeg.speaker,
+      pauseAfterMs: batchPacing.pauseAfterMs,
+      isTransition: batchPacing.isTransition,
+    });
   }
 
   return {
@@ -122,10 +137,11 @@ export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<
 }
 
 export async function synthesizeMimoSegments(ctx: EngineSynthContext): Promise<EngineSynthResult> {
-  const { jobId, segDir, config, cleanSegments, uniqueSpeakers, bindingsMap } = ctx;
+  const { jobId, segDir, config, pacingProfile, cleanSegments, uniqueSpeakers, bindingsMap } = ctx;
   const stitchInputs: StitchSegmentInput[] = [];
   const clipTimings: ClipTimingEntry[] = [];
   const loadLibraryClip = createVoiceClipLoader();
+  const charsPerSec = Math.max(2, pacingProfile.charsPerMin / 60);
 
   for (let i = 0; i < cleanSegments.length; i++) {
     const seg = cleanSegments[i];
@@ -150,6 +166,7 @@ export async function synthesizeMimoSegments(ctx: EngineSynthContext): Promise<E
         text: seg.text,
         style: seg.style || binding.style,
         mode: 'voiceclone',
+        speechPacing: pacingProfile.preset,
         referenceAudioBase64: clip.base64,
         referenceMimeType: clip.mimeType,
         referenceText: clip.referenceText,
@@ -163,6 +180,7 @@ export async function synthesizeMimoSegments(ctx: EngineSynthContext): Promise<E
         style: seg.style || binding.style,
         voiceId: binding.voiceId || 'mimo_default',
         mode: 'preset',
+        speechPacing: pacingProfile.preset,
         jobId,
       });
       audioBytes = res.audioBytes;
@@ -175,10 +193,11 @@ export async function synthesizeMimoSegments(ctx: EngineSynthContext): Promise<E
     const nextSeg = cleanSegments[i + 1];
     const pacing = resolveSegmentPacing(
       seg.style,
-      Boolean(nextSeg && nextSeg.speaker !== seg.speaker)
+      Boolean(nextSeg && nextSeg.speaker !== seg.speaker),
+      pacingProfile.preset
     );
     const clipDur = await probeAudioDuration(segPath).catch(() =>
-      Math.max(1, seg.text.length / 4.5)
+      Math.max(1, seg.text.length / charsPerSec)
     );
     clipTimings.push({
       segmentIndices: [i],
@@ -189,6 +208,7 @@ export async function synthesizeMimoSegments(ctx: EngineSynthContext): Promise<E
       filePath: segPath,
       speaker: seg.speaker,
       pauseAfterMs: pacing.pauseAfterMs,
+      isTransition: pacing.isTransition,
     });
   }
 
@@ -200,17 +220,19 @@ export async function synthesizeMimoSegments(ctx: EngineSynthContext): Promise<E
 }
 
 export async function synthesizeLocalSegments(ctx: EngineSynthContext): Promise<EngineSynthResult> {
-  const { jobId, segDir, config, cleanSegments, uniqueSpeakers, bindingsMap } = ctx;
+  const { jobId, segDir, config, pacingProfile, cleanSegments, uniqueSpeakers, bindingsMap } = ctx;
   const stitchInputs: StitchSegmentInput[] = [];
   const clipTimings: ClipTimingEntry[] = [];
   const loadLibraryClip = createVoiceClipLoader();
+  const charsPerSec = Math.max(2, pacingProfile.charsPerMin / 60);
 
   for (let i = 0; i < cleanSegments.length; i++) {
     const seg = cleanSegments[i];
     const nextSeg = cleanSegments[i + 1];
     const pacing = resolveSegmentPacing(
       seg.style,
-      Boolean(nextSeg && nextSeg.speaker !== seg.speaker)
+      Boolean(nextSeg && nextSeg.speaker !== seg.speaker),
+      pacingProfile.preset
     );
     const spkIdx = uniqueSpeakers.indexOf(seg.speaker);
     const binding = resolveBindingForSpeaker(seg.speaker, spkIdx, 'local', bindingsMap);
@@ -253,7 +275,7 @@ export async function synthesizeLocalSegments(ctx: EngineSynthContext): Promise<
     const segPath = path.join(segDir, `seg-${String(i).padStart(3, '0')}${res.ext}`);
     await fs.writeFile(segPath, res.audioBytes);
     const clipDur = await probeAudioDuration(segPath).catch(() =>
-      Math.max(1, seg.text.length / 4.5)
+      Math.max(1, seg.text.length / charsPerSec)
     );
     clipTimings.push({
       segmentIndices: [i],
@@ -264,6 +286,7 @@ export async function synthesizeLocalSegments(ctx: EngineSynthContext): Promise<
       filePath: segPath,
       speaker: seg.speaker,
       pauseAfterMs: pacing.pauseAfterMs,
+      isTransition: pacing.isTransition,
     });
   }
 

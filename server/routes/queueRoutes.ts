@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { batchQueue } from '../queue.ts';
 import type { ChapterTargetMinutes, PodcastMode, QueuePriority, TtsEngine } from '../types.ts';
+import { VoiceCastingBlockedError } from '../voiceCastingGuard.ts';
 import { chapterMinutesSchema, segmentItemSchema, speakerBindingSchema } from './phase2Schemas.ts';
 
 const addQueueTasksSchema = z.object({
@@ -43,6 +44,7 @@ const addBranchTaskSchema = z.object({
   speakerBindings: z.array(speakerBindingSchema),
   ttsEngine: z.enum(['mimo', 'local', 'gemini']).optional(),
   branchLabel: z.string().optional(),
+  allowDuplicateVoices: z.boolean().optional(),
   autoStart: z.boolean().optional(),
 });
 
@@ -134,6 +136,9 @@ export function mountQueueRoutes(app: Hono): void {
         201
       );
     } catch (err) {
+      if (err instanceof VoiceCastingBlockedError) {
+        return c.json({ error: err.message, code: err.code, castingCheck: err.validation }, 409);
+      }
       return c.json({ error: err instanceof Error ? err.message : '分支任务入队失败' }, 400);
     }
   });

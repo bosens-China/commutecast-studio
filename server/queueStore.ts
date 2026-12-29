@@ -42,6 +42,7 @@ export interface BranchEnqueueOptions {
   speakerBindings: SpeakerBinding[];
   ttsEngine?: TtsEngine;
   branchLabel?: string;
+  allowDuplicateVoices?: boolean;
   autoStart?: boolean;
 }
 
@@ -176,6 +177,37 @@ export function makeQueueTaskId(): string {
   return `q-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
+export function createBranchQueueTask(
+  tasks: QueueTask[],
+  options: BranchEnqueueOptions,
+  safeCoverPath?: string
+): QueueTask {
+  return createQueueTask(tasks, {
+    kind: 'branch',
+    priority: 'high',
+    presetId: 'branch',
+    url: options.sourceUrl?.trim() || '',
+    title: options.title.trim() || '新分支版本',
+    originalTitle: options.originalTitle?.trim() || undefined,
+    coverPath: safeCoverPath,
+    coverUrl: options.coverUrl?.trim() || undefined,
+    groupId: options.groupId.trim(),
+    parentEpisodeId: options.parentEpisodeId?.trim() || undefined,
+    branchLabel: options.branchLabel?.trim() || undefined,
+    author: options.sourceAuthor?.trim() || undefined,
+    ttsEngine: options.ttsEngine,
+    stageMessage: '等待后台合成新分支版本',
+    branchPayload: {
+      outline: options.outline ?? [],
+      segments: options.segments,
+      speakerBindings: options.speakerBindings,
+      sourceAuthor: options.sourceAuthor?.trim() || undefined,
+      sourceUrl: options.sourceUrl?.trim() || undefined,
+      ...(options.allowDuplicateVoices ? { allowDuplicateVoices: true } : {}),
+    },
+  });
+}
+
 export function createQueueTask(
   tasks: QueueTask[],
   overrides: Partial<QueueTask> & Pick<QueueTask, 'kind' | 'title'>
@@ -203,20 +235,14 @@ export async function persistQueueTasks(tasks: QueueTask[]): Promise<void> {
   const db = getDb();
   runInTransaction(db, () => {
     db.prepare('DELETE FROM queue_tasks').run();
-    const insert = db.prepare(`
-      INSERT INTO queue_tasks (
-        id, kind, url, video_id, title, original_title, cover_path, cover_url,
-        group_id, branch_label, parent_episode_id, project_id, raw_input_text,
-        skip_rewrite, target_chapter_minutes, branch_payload_json, chapter_payload_json,
-        author, video_description, priority, sort_order, preset_id, mode, custom_note,
-        tts_engine, status, stage, stage_message, progress_pct, attempts, created_at,
-        started_at, completed_at, error_message, episode_id, duration_sec, char_count,
-        attached_audio_path, attached_audio_name
-      ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-      )
-    `);
+    const insert = db.prepare(`INSERT INTO queue_tasks (
+      id, kind, url, video_id, title, original_title, cover_path, cover_url, group_id, branch_label,
+      parent_episode_id, project_id, raw_input_text, skip_rewrite, target_chapter_minutes,
+      branch_payload_json, chapter_payload_json, author, video_description, priority, sort_order,
+      preset_id, mode, custom_note, tts_engine, status, stage, stage_message, progress_pct, attempts,
+      created_at, started_at, completed_at, error_message, episode_id, duration_sec, char_count,
+      attached_audio_path, attached_audio_name
+    ) VALUES (${Array(39).fill('?').join(',')})`);
     for (const t of tasks) {
       insert.run(
         t.id,

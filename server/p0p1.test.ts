@@ -184,11 +184,31 @@ describe('P0+P1: Model ID Strict Allowlist & Recommended Models / Runtime Routes
 
 describe('P0+P1: Pacing Tags, Local Speed Forwarding & Custom Stitcher Pauses', () => {
   it('resolves calm/brisk speeds and transition/speaker-change pauses accurately', () => {
-    assert.deepEqual(resolveSegmentPacing('沉稳开场', true), { speed: 0.86, pauseAfterMs: 420 });
-    assert.deepEqual(resolveSegmentPacing('明快追问', false), { speed: 0.98, pauseAfterMs: 280 });
-    assert.deepEqual(resolveSegmentPacing('转折过渡', false), { speed: 0.92, pauseAfterMs: 580 });
-    assert.deepEqual(resolveSegmentPacing('温和收尾', true), { speed: 0.86, pauseAfterMs: 580 });
-    assert.deepEqual(resolveSegmentPacing('自然清晰', true), { speed: 0.92, pauseAfterMs: 420 });
+    assert.deepEqual(resolveSegmentPacing('沉稳开场', true), {
+      speed: 0.82,
+      pauseAfterMs: 550,
+      isTransition: false,
+    });
+    assert.deepEqual(resolveSegmentPacing('明快追问', false), {
+      speed: 0.9,
+      pauseAfterMs: 350,
+      isTransition: false,
+    });
+    assert.deepEqual(resolveSegmentPacing('转折过渡', false), {
+      speed: 0.86,
+      pauseAfterMs: 1050,
+      isTransition: true,
+    });
+    assert.deepEqual(resolveSegmentPacing('温和收尾', true), {
+      speed: 0.82,
+      pauseAfterMs: 1050,
+      isTransition: true,
+    });
+    assert.deepEqual(resolveSegmentPacing('自然清晰', true), {
+      speed: 0.86,
+      pauseAfterMs: 550,
+      isTransition: false,
+    });
 
     const payload = buildLocalTtsSpeechPayload({
       model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit',

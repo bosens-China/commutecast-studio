@@ -1,6 +1,10 @@
+import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
+import type { SpeechPacingPreset } from './types.ts';
+
 export interface SegmentPacing {
   speed: number;
   pauseAfterMs: number;
+  isTransition: boolean;
 }
 
 const CALM_STYLE_REGEX = /放缓|温和|舒缓|沉稳|温柔|低沉|抒情/;
@@ -9,26 +13,30 @@ const TRANSITION_STYLE_REGEX =
   /抛出悬念|转折过渡|小节收束|引出核心矛盾|承上启下|转场|温和收尾|理性拉回现实/;
 
 /**
- * Resolves off-screen friendly TTS speech speed and trailing ffmpeg silence pause.
- * Tuned slower and breathier for driving, chores, and workouts so listeners can digest effortlessly.
+ * Resolves off-screen friendly TTS speech speed and trailing ffmpeg silence pause
+ * directly from the active scientific pacing profile (`relaxed` | `balanced` | `brisk`).
  */
 export function resolveSegmentPacing(
   style: string | undefined,
-  isSpeakerChange: boolean
+  isSpeakerChange: boolean,
+  speechPacing?: SpeechPacingPreset
 ): SegmentPacing {
+  const profile = resolveSpeechPacingProfile(speechPacing);
   const tag = (style || '').trim();
 
-  let speed = 0.92;
+  let speed = profile.localTempoFactor;
   if (tag && CALM_STYLE_REGEX.test(tag)) {
-    speed = 0.86;
+    speed = Math.max(0.75, Number((profile.localTempoFactor - 0.04).toFixed(2)));
   } else if (tag && BRISK_STYLE_REGEX.test(tag)) {
-    speed = 0.98;
+    speed = Math.min(1.12, Number((profile.localTempoFactor + 0.04).toFixed(2)));
   }
 
-  let pauseAfterMs = isSpeakerChange ? 420 : 280;
-  if (tag && TRANSITION_STYLE_REGEX.test(tag)) {
-    pauseAfterMs = 580;
-  }
+  const isTransition = Boolean(tag && TRANSITION_STYLE_REGEX.test(tag));
+  const pauseAfterMs = isTransition
+    ? profile.pausesMs.transition
+    : isSpeakerChange
+      ? profile.pausesMs.turnChange
+      : profile.pausesMs.sameSpeaker;
 
-  return { speed, pauseAfterMs };
+  return { speed, pauseAfterMs, isTransition };
 }

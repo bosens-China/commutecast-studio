@@ -34,6 +34,7 @@ import { DownloadStalledError } from './stallWatchdog.ts';
 import { synthesizeCloudTts } from './tts.ts';
 import type { CookiesBrowser, PodcastMode, TtsEngine } from './types.ts';
 import { sanitizeLocalServiceUrl } from './urlSecurity.ts';
+import { VoiceCastingBlockedError } from './voiceCastingGuard.ts';
 import { wsHub } from './ws.ts';
 import { extractYouTubeTranscript } from './youtube.ts';
 
@@ -243,11 +244,8 @@ export function createApp(runtimeInfo?: {
   });
 
   app.get('/api/jobs/:jobId', async (c) => {
-    const jobId = c.req.param('jobId');
-    const data = await loadJobData(jobId);
-    if (!data) {
-      return c.json({ error: '未找到对应的任务记录。' }, 404);
-    }
+    const data = await loadJobData(c.req.param('jobId'));
+    if (!data) return c.json({ error: '未找到对应的任务记录。' }, 404);
     return c.json({
       ...data.manifest,
       rawText: data.rawText,
@@ -371,15 +369,16 @@ export function createApp(runtimeInfo?: {
   });
 
   app.post('/api/tts/synthesize', async (c) => {
-    const body = await c.req.json().catch(() => null);
-    const parsed = ttsSynthesizeSchema.safeParse(body);
-    if (!parsed.success) {
+    const parsed = ttsSynthesizeSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
       return c.json({ error: '缺少待合成的播客台词片段。', issues: parsed.error.issues }, 400);
-    }
     try {
-      const result = await synthesizeCloudTts(parsed.data);
-      return c.json(result);
+      return c.json(await synthesizeCloudTts(parsed.data));
     } catch (err) {
+      if (err instanceof VoiceCastingBlockedError) {
+        wsHub.emitError(parsed.data.jobId, { message: err.message, code: err.code });
+        return c.json({ error: err.message, code: err.code, castingCheck: err.validation }, 409);
+      }
       const msg = err instanceof Error ? err.message : '语音合成失败';
       wsHub.emitError(parsed.data.jobId, { message: msg, code: 'TTS_SYNTHESIZE_ERROR' });
       return c.json({ error: `云端 TTS 合成失败：${msg}` }, 500);

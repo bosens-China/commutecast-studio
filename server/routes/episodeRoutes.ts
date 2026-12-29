@@ -11,6 +11,7 @@ import {
   updateEpisodeRecord,
 } from '../episodes.ts';
 import { synthesizeEpisode } from '../synthesize.ts';
+import { VoiceCastingBlockedError } from '../voiceCastingGuard.ts';
 import { wsHub } from '../ws.ts';
 import { chapterMinutesSchema, segmentItemSchema, speakerBindingSchema } from './phase2Schemas.ts';
 
@@ -30,6 +31,7 @@ const synthesizeEpisodeSchema = z.object({
   segments: z.array(segmentItemSchema).min(1),
   speakerBindings: z.array(speakerBindingSchema).optional(),
   ttsEngine: z.enum(['mimo', 'local', 'gemini']).optional(),
+  allowDuplicateVoices: z.boolean().optional(),
   allowSingleDefaultFallback: z.boolean().optional(),
   jobId: z.string().optional(),
 });
@@ -49,6 +51,10 @@ export function mountEpisodeRoutes(app: Hono): void {
     try {
       return c.json(await synthesizeEpisode(parsed.data));
     } catch (err) {
+      if (err instanceof VoiceCastingBlockedError) {
+        wsHub.emitError(parsed.data.jobId, { message: err.message, code: err.code });
+        return c.json({ error: err.message, code: err.code, castingCheck: err.validation }, 409);
+      }
       if (err instanceof LocalServiceTimeoutError) {
         wsHub.emitError(parsed.data.jobId, { message: err.message, code: err.code });
         return c.json({ error: err.message, code: err.code }, 504);

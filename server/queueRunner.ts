@@ -59,6 +59,7 @@ export async function runQueuedPodcastTask(params: {
         customNote: task.customNote,
         ttsEngine,
         enableSearch: cp.enableSearch,
+        allowDuplicateVoices: Boolean(cp.allowDuplicateVoices),
         jobId: task.id,
         onProgress: async (stage, progressPct, stageMessage) => {
           await patchTask(task.id, { stage, progressPct, stageMessage });
@@ -109,7 +110,7 @@ export async function runQueuedPodcastTask(params: {
         segments: task.branchPayload.segments,
         speakerBindings: task.branchPayload.speakerBindings,
         ttsEngine,
-        allowSingleDefaultFallback: true,
+        allowDuplicateVoices: Boolean(task.branchPayload.allowDuplicateVoices),
         jobId: task.id,
         onProgress: (progressPct, stageMessage) =>
           patchTask(task.id, { progressPct: Math.min(98, progressPct), stageMessage }),

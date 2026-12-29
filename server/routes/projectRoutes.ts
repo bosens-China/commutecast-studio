@@ -1,9 +1,19 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { loadConfig } from '../config.ts';
 import { deleteProject, getProjectById, listProjects } from '../db/projectsRepo.ts';
 import { ensureYouTubeProject, planProjectById } from '../longVideo/projectService.ts';
 import { batchQueue } from '../queue.ts';
-import type { ChapterTargetMinutes, CookiesBrowser, GeminiRewriteModel } from '../types.ts';
+import type {
+  ChapterTargetMinutes,
+  CookiesBrowser,
+  GeminiRewriteModel,
+  SpeakerBinding,
+  TtsEngine,
+} from '../types.ts';
+import { detectLocalTtsCapabilities } from '../voiceCapabilities.ts';
+import { assertSpeakerVoiceBindings, VoiceCastingBlockedError } from '../voiceCastingGuard.ts';
+import { listCustomVoices } from '../voices.ts';
 
 const TARGET_MIN_SCHEMA = z
   .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
@@ -35,6 +45,8 @@ const generateChaptersSchema = z.object({
   customNote: z.string().max(1200).optional(),
   ttsEngine: ENGINE_SCHEMA,
   enableSearch: z.boolean().optional(),
+  allowDuplicateVoices: z.boolean().optional(),
+  autoStart: z.boolean().optional(),
 });
 
 export function mountProjectRoutes(app: Hono): void {
@@ -120,6 +132,45 @@ export function mountProjectRoutes(app: Hono): void {
     }
 
     try {
+      const effectiveEngine: TtsEngine =
+        parsed.data.ttsEngine ?? (await loadConfig()).ttsEngine ?? 'mimo';
+      const selectedChapters = project.chapters.filter((ch) =>
+        parsed.data.chapterIds.includes(ch.id)
+      );
+      const needsMultiSpeaker =
+        parsed.data.mode === 'dual' ||
+        parsed.data.mode === 'multi' ||
+        ((!parsed.data.mode || parsed.data.mode === 'auto') &&
+          selectedChapters.some(
+            (ch) => ch.suggestedMode === 'dual' || ch.suggestedMode === 'multi'
+          ));
+      if (effectiveEngine === 'local' && needsMultiSpeaker && !parsed.data.allowDuplicateVoices) {
+        const customVoices = await listCustomVoices();
+        const localCaps = await detectLocalTtsCapabilities({
+          customVoiceCount: customVoices.length,
+        });
+        const localPresetIds = localCaps.presetVoices.map((v) => v.id);
+        const speakers = ['主播', '搭档'];
+        const localPool: Array<Pick<SpeakerBinding, 'source' | 'voiceId'>> = [
+          ...customVoices.map((v) => ({ source: 'voice-library' as const, voiceId: v.id })),
+          ...localPresetIds.map((id) => ({ source: 'local-preset' as const, voiceId: id })),
+        ];
+        const autoBindings: SpeakerBinding[] = speakers.map((speaker, idx) => {
+          const picked = localPool[idx] ?? localPool[0];
+          return picked
+            ? { speaker, source: picked.source, voiceId: picked.voiceId }
+            : { speaker, source: 'local-default', voiceId: 'default' };
+        });
+        assertSpeakerVoiceBindings({
+          speakers,
+          speakerBindings: autoBindings,
+          ttsEngine: 'local',
+          customVoices,
+          localPresetIds,
+          allowDuplicateVoices: false,
+        });
+      }
+
       const res = await batchQueue.addChapterTasks({
         project,
         chapterIds: parsed.data.chapterIds,
@@ -129,10 +180,14 @@ export function mountProjectRoutes(app: Hono): void {
         customNote: parsed.data.customNote,
         ttsEngine: parsed.data.ttsEngine,
         enableSearch: parsed.data.enableSearch,
-        autoStart: true,
+        allowDuplicateVoices: parsed.data.allowDuplicateVoices,
+        autoStart: parsed.data.autoStart ?? true,
       });
       return c.json({ queuedTasks: res.queuedTasks, project: res.project });
     } catch (err) {
+      if (err instanceof VoiceCastingBlockedError) {
+        return c.json({ error: err.message, code: err.code, castingCheck: err.validation }, 409);
+      }
       const msg = err instanceof Error ? err.message : '加入章节生成队列失败';
       return c.json({ error: msg }, 400);
     }

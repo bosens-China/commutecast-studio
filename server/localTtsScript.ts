@@ -311,9 +311,8 @@ def health() -> dict[str, Any]:
 
 
 def _apply_tempo_wav(wav_bytes: bytes, speed: float | None) -> bytes:
-    base = float(speed) if speed and speed > 0 else 0.92
-    # Gentle 0.94 clarity factor keeps cloned conversational voices crisp and unhurried
-    factor = max(0.75, min(1.15, round(base * 0.94, 3)))
+    raw = float(speed) if speed and speed > 0 else 0.86
+    factor = max(0.75, min(1.12, round(raw, 3)))
     if abs(factor - 1.0) < 0.02:
         return wav_bytes
     res = subprocess.run(
