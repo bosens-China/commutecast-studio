@@ -1,5 +1,16 @@
-import { getSpeechRateCharsPerMin } from './longVideo/durationBudget.ts';
-import type { ChapterTargetMinutes, PodcastMode, ScriptSegment, TtsEngine } from './types.ts';
+import { getSpeechRateCharsPerMin, MIN_LONG_MINUTES } from './longVideo/durationBudget.ts';
+import {
+  diceBigramSimilarity,
+  hasLongCommonSubstring,
+  normalizeForSimilarity,
+} from './longVideo/glossaryExtractor.ts';
+import type {
+  ChapterTargetMinutes,
+  PodcastMode,
+  ScriptSegment,
+  SpeechPacingPreset,
+  TtsEngine,
+} from './types.ts';
 
 export type ResolvedPodcastMode = 'solo' | 'dual' | 'multi';
 
@@ -37,7 +48,10 @@ export interface ValidationIssue {
     | 'role_mode_compliance'
     | 'length_budget'
     | 'segment_hygiene'
-    | 'style_cues';
+    | 'style_cues'
+    | 'duplicate_content'
+    | 'dual_turn_alternation'
+    | 'outline_entity_coverage';
   message: string;
 }
 
@@ -53,13 +67,17 @@ export interface ValidateRewriteOptions {
   sourceCharCount: number;
   targetChapterMinutes: ChapterTargetMinutes | number;
   ttsEngine?: TtsEngine;
+  speechPacing?: SpeechPacingPreset;
   minCharsOverride?: number;
+  expectedOutlineTerms?: string[];
 }
 
 const STAGE_DIRECTION_REGEX =
   /[（([【]\s*(?:笑声?|大笑|轻笑|鼓掌|掌声|叹气|停顿|音乐起|片头曲|BGM|音效|咳嗽|沉默)\s*[）)\]】]/i;
 const VISUAL_POINTER_REGEX =
-  /看屏幕|如图所示|如图表|画面左|画面右|屏幕左|屏幕右|点击这个按钮|点开这个按钮|看这行代码|看这张图/;
+  /看屏幕|如图所示|如图表|画面左|画面右|屏幕左|屏幕右|点击这个按钮|点开这个按钮|看这行代码|看这张图|(?:看|翻到|打开|注意|展示|这张|这页|上面那张|这页里|下一页)\s*(?:幻灯片|PPT|Slide)|把镜头转/i;
+const PROMPT_LEAK_REGEX = /听觉小锚点|听觉锚点|听觉小结|分节进度/;
+const TYPO_GLOSSARY_REGEX = /九芬之|全球安装\s*[A-Za-z0-9@._-]/;
 const URL_REGEX = /https?:\/\/\S+/i;
 const DIRTY_SPEAKER_REGEX = /[〔〕【】[\]<>]/;
 
@@ -67,6 +85,7 @@ function getMinChapterChars(
   targetMinutes: ChapterTargetMinutes | number,
   sourceCharCount: number,
   ttsEngine?: TtsEngine,
+  speechPacing?: SpeechPacingPreset,
   minCharsOverride?: number
 ): number {
   if (
@@ -76,15 +95,15 @@ function getMinChapterChars(
   ) {
     return Math.round(minCharsOverride);
   }
-  const rate = getSpeechRateCharsPerMin(ttsEngine);
+  const rate = getSpeechRateCharsPerMin(ttsEngine, speechPacing);
   const safeMinutes = Math.max(5, Number(targetMinutes) || 45);
+  const longFloor = Math.round(MIN_LONG_MINUTES * rate * 0.78);
   const idealMin =
-    safeMinutes >= 30
-      ? Math.max(7500, Math.round(safeMinutes * rate * 0.78))
+    safeMinutes >= MIN_LONG_MINUTES
+      ? Math.max(longFloor, Math.round(safeMinutes * rate * 0.78))
       : safeMinutes === 10
         ? Math.round(10 * rate * 0.65)
         : Math.round(safeMinutes * rate * 0.68);
-  // Scale gracefully on genuinely short sources so AI is never forced to pad fluff
   const scaledBySource = Math.max(240, Math.round(sourceCharCount * 0.28));
   return Math.min(idealMin, scaledBySource);
 }
@@ -99,9 +118,8 @@ export function validateRewriteDraft(
   const issues: ValidationIssue[] = [];
 
   // Rule 1: Non-empty valid chapters, title, outline, cast
-  if (!draft.title.trim()) {
+  if (!draft.title.trim())
     issues.push({ rule: 'chapters_valid', message: '缺少总标题（title）。' });
-  }
   if (!Array.isArray(draft.cast) || draft.cast.length === 0) {
     issues.push({
       rule: 'chapters_valid',
@@ -115,9 +133,8 @@ export function validateRewriteDraft(
 
   const allSegments: ScriptSegment[] = [];
   for (const ch of draft.chapters) {
-    if (!ch.title.trim()) {
+    if (!ch.title.trim())
       issues.push({ rule: 'chapters_valid', message: `章节 ${ch.index} 缺少标题。` });
-    }
     if (!Array.isArray(ch.outline) || ch.outline.length === 0) {
       issues.push({
         rule: 'chapters_valid',
@@ -137,31 +154,19 @@ export function validateRewriteDraft(
   if (allSegments.length === 0) return issues;
 
   // Rule 2: Pure audio hygiene
-  const hygieneViolations: string[] = [];
-  for (const seg of allSegments) {
-    if (seg.text.includes('**') || seg.text.includes('```')) {
-      hygieneViolations.push(
-        `台词含 Markdown 符号（** 或 \`\`\`）：「${seg.text.slice(0, 28)}...」`
-      );
-      break;
+  const hygieneChecks: Array<[boolean | ((t: string) => boolean), string]> = [
+    [(t) => t.includes('**') || t.includes('```'), '台词含 Markdown 符号（** 或 ```）'],
+    [(t) => URL_REGEX.test(t), '台词含 URL 链接'],
+    [(t) => STAGE_DIRECTION_REGEX.test(t), '台词含舞台动作括号说明（如笑声/鼓掌）'],
+    [(t) => VISUAL_POINTER_REGEX.test(t), '台词含视觉指代词（如看屏幕/如图/看这张幻灯片）'],
+    [(t) => PROMPT_LEAK_REGEX.test(t), '台词泄露内部提示词术语（如听觉小锚点/分节进度）'],
+    [(t) => TYPO_GLOSSARY_REGEX.test(t), '台词含明显错别字或机器直译错误（如九芬之/全球安装）'],
+  ];
+  for (const [check, label] of hygieneChecks) {
+    const hit = allSegments.find((s) => (check as (t: string) => boolean)(s.text));
+    if (hit) {
+      issues.push({ rule: 'audio_hygiene', message: `${label}：「${hit.text.slice(0, 28)}...」` });
     }
-    if (URL_REGEX.test(seg.text)) {
-      hygieneViolations.push(`台词含 URL 链接：「${seg.text.slice(0, 28)}...」`);
-      break;
-    }
-    if (STAGE_DIRECTION_REGEX.test(seg.text)) {
-      hygieneViolations.push(
-        `台词含舞台动作括号说明（如笑声/鼓掌）：「${seg.text.slice(0, 28)}...」`
-      );
-      break;
-    }
-    if (VISUAL_POINTER_REGEX.test(seg.text)) {
-      hygieneViolations.push(`台词含视觉指代词（如看屏幕/如图）：「${seg.text.slice(0, 28)}...」`);
-      break;
-    }
-  }
-  for (const msg of hygieneViolations) {
-    issues.push({ rule: 'audio_hygiene', message: msg });
   }
 
   // Rule 3: Role & mode compliance
@@ -203,6 +208,7 @@ export function validateRewriteDraft(
     options.targetChapterMinutes,
     options.sourceCharCount,
     options.ttsEngine,
+    options.speechPacing,
     options.minCharsOverride
   );
   const totalSpokenChars = allSegments.reduce((sum, s) => sum + s.text.trim().length, 0);
@@ -233,8 +239,68 @@ export function validateRewriteDraft(
     issues.push({
       rule: 'style_cues',
       message:
-        '每条台词必须包含简短清晰的语气/节奏提示（style，2–8 字，如 沉稳开场、明快追问、转折过渡）。',
+        '每条台词必须包含简短清晰的语气/节奏提示（style，2–6 字，如 沉稳开场、明快追问、转折过渡）。',
     });
+  }
+
+  // Rule 7: Near-duplicate content within sliding window of 6 segments
+  const normSegs = allSegments.map((s) => normalizeForSimilarity(s.text));
+  outerDup: for (let i = 1; i < normSegs.length; i++) {
+    if (normSegs[i].length < 30) continue;
+    const from = Math.max(0, i - 6);
+    for (let j = from; j < i; j++) {
+      if (normSegs[j].length < 30) continue;
+      if (
+        diceBigramSimilarity(normSegs[i], normSegs[j]) >= 0.68 ||
+        hasLongCommonSubstring(normSegs[i], normSegs[j], 24)
+      ) {
+        issues.push({
+          rule: 'duplicate_content',
+          message: `第 ${i + 1} 段与前文第 ${j + 1} 段存在高度重复表述（「${allSegments[i].text.slice(0, 28)}...」），请删除复读内容并推进新信息。`,
+        });
+        break outerDup;
+      }
+    }
+  }
+
+  // Rule 8: Dual-mode anti-monologue guard (allow up to 2 short consecutive beats, block >= 3)
+  if (draft.mode === 'dual') {
+    outerAlt: for (const ch of draft.chapters) {
+      let streak = 1;
+      for (let i = 1; i < ch.segments.length; i++) {
+        const prevSpk = ch.segments[i - 1].speaker.trim();
+        const currSpk = ch.segments[i].speaker.trim();
+        if (prevSpk && currSpk && prevSpk === currSpk) {
+          streak += 1;
+          if (streak >= 3) {
+            issues.push({
+              rule: 'dual_turn_alternation',
+              message: `双人对谈（dual）模式下「${currSpk}」连续发言 ${streak} 段，请穿插搭档追问或互动，避免单人长时间霸麦。`,
+            });
+            break outerAlt;
+          }
+        } else {
+          streak = 1;
+        }
+      }
+    }
+  }
+
+  // Rule 9: Chapter outline entity coverage (only when >= 2 distinct non-generic proper nouns exist)
+  if (options.expectedOutlineTerms && options.expectedOutlineTerms.length >= 2) {
+    const bodyLower = allSegments
+      .map((s) => s.text)
+      .join('\n')
+      .toLowerCase();
+    const matched = options.expectedOutlineTerms.some((term) =>
+      bodyLower.includes(term.toLowerCase())
+    );
+    if (!matched) {
+      issues.push({
+        rule: 'outline_entity_coverage',
+        message: `正文未提及本章大纲中的任何核心专有名词/实体（${options.expectedOutlineTerms.slice(0, 6).join('、')}），请核对原始字幕并覆盖本章真实主题，严禁偏题。`,
+      });
+    }
   }
 
   return issues;

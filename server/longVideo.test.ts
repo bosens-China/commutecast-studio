@@ -17,6 +17,7 @@ import {
   planVideoChapters,
 } from './longVideo/chapterPlanner.ts';
 import { syncChapterOnTaskCancel } from './longVideo/chapterQueue.ts';
+import { mergeChapterSections, splitOverlongSegments } from './longVideo/chapterPrompts.ts';
 import {
   type ChapterOutlineEntry,
   type ChapterWriterCaller,
@@ -25,8 +26,19 @@ import {
 import {
   getSpeechRateCharsPerMin,
   resolveAdaptiveChapterBudget,
+  resolveSpeechPacingProfile,
+  SPEECH_PACING_PRESETS,
 } from './longVideo/durationBudget.ts';
-import { fillChapterTimelineGaps, normalizeChapters } from './longVideo/plannerNormalize.ts';
+import {
+  buildGlossaryLockMarkdown,
+  extractGlossaryTerms,
+  extractOutlineEntities,
+} from './longVideo/glossaryExtractor.ts';
+import {
+  buildPlannerSystemInstruction,
+  fillChapterTimelineGaps,
+  normalizeChapters,
+} from './longVideo/plannerNormalize.ts';
 import { generateSingleChapterSync } from './longVideo/projectService.ts';
 import {
   buildTimestampedTranscript,
@@ -36,7 +48,7 @@ import {
   splitLinesIntoPlanChunks,
 } from './longVideo/transcriptSlice.ts';
 import { batchQueue } from './queue.ts';
-import type { RewriteDraft } from './scriptValidator.ts';
+import { type RewriteDraft, validateRewriteDraft } from './scriptValidator.ts';
 import type { SourceProjectDetail, TranscriptLine } from './types.ts';
 import { getUsageSummary } from './usage.ts';
 
@@ -70,11 +82,25 @@ function makeLongConferenceLines(totalMinutes = 600, stepSec = 15): TranscriptLi
   return lines;
 }
 
+function makeDistinctParagraph(seed: number): string {
+  const topics = [
+    '尤雨溪在开场提到 Vite+ 把开发服务器、打包、测试和代码检查整合进了统一命令行入口，省去了团队反复折腾十几个配置文件的精力消耗，大幅降低项目冷启动门槛；更重要的是它为多仓库协作提供了开箱即用的一致规范，新人克隆代码五分钟就能跑通全套本地验证并直接产出生产构建包。',
+    '为什么以前前端仓库越大越卡顿？核心症结在于开发环境和生产环境各自运行不同的模块解析器和转换流水线，导致缓存无法共享且插件钩子行为常常出现细微偏差；每次上线前都得提心吊胆排查环境差异，无形中拖慢了整个研发迭代的节奏，连带着测试覆盖率也很难稳定提升。',
+    'Rolldown 选择用 Rust 重写底层打包内核，同时刻意保持与 Rollup 插件接口高度兼容，这样社区里积累多年的上千款插件无需推倒重来就能直接享受原生编译速度；对存量工程而言，这相当于原地换了一台涡轮增压发动机却不用改动底盘结构，迁移成本几乎可以忽略不计。',
+    '在语法解析与代码规范检查层面，Oxc 通过连续内存池布局减少垃圾回收停顿，让一次包含数万个源码文件的静态扫描从几十秒缩短到不到一秒，体验像翻书一样顺滑；后台编辑器保存时再也不会卡死补全提示，代码审查反馈几乎瞬间弹出，大团队协作体验焕然一新。',
+    '对于普通前端工程师来说，最直观的收益并不是跑分数字好看，而是每次保存文件、切换分支或者运行单元测试时，思路不再被漫长的终端进度条硬生生打断；专注心流得以完整保持，一天下来能把更多精力放在打磨真正有价值的产品交互与架构演进上。',
+    '进入到 AI 编程助手高频修改代码的时代，工具链延迟的影响会被放大十倍：代理每分钟要跑几十轮构建和校验，只要单次反馈慢三秒，整条自动化流水线就会卡死；高速构建器不再只是锦上添花，而是决定智能体自主排错效率与成本上限的关键基础设施。',
+    '现场分享还展示了大型企业单仓迁移的真实案例，过去完整发布一次需要泡杯咖啡等十来分钟，切到新工具链以后几乎眨眼就能看到产物，持续集成账单也同步瘦身；运维团队反馈并发流水线排队时间骤降，高峰期发布窗口不再堵塞，回滚演练也变得轻松自如。',
+    '谈到生态协作时，演讲者特别强调标准化契约的重要性：只有把构建图谱、源码映射和错误诊断格式统一起来，上游框架和下游云部署平台才能无缝衔接不踩坑；社区作者也能把省下来的适配时间投入到探索新的渲染架构与边缘计算能力，形成正向飞轮。',
+    '很多听众会担心底层换了 Rust 以后调试变得困难，实际上团队把可观测性放到了头等位置，提供了清晰的模块依赖追踪与性能火焰图导出，定位瓶颈反而比过去更容易；遇到慢插件时工具会直接点出耗时占比最高的钩子函数，排查省心不少，新手也能快速上手。',
+    '回顾这一整段技术演进路线，其实主线非常清晰：把琐碎的工具链税彻底削平，让开发者和编程助手都能把注意力放回产品逻辑与用户体验本身，而不是跟构建脚本搏斗；这种务实的工程审美正是前端生态能够持续焕发活力的核心原因，也是长期竞争力的源泉。',
+    '从内存占用维度观察，新架构在解析抽象语法树时尽量复用只读切片而不做多余字符串拷贝，使得笔记本电脑同时开着浏览器和编辑器也不会轻易触发风扇狂转；哪怕在普通轻薄本上处理超大型项目，续航与散热表现依然稳如泰山，外出办公毫无焦虑。',
+    '再看插件生态的平滑过渡策略，官方并没有一刀切放弃 JavaScript 钩子，而是把高频热路径下沉到原生层，低频自定义逻辑继续留在脚本层按需回调；这样既榨干了多核并行算力，又保留了前端社区最珍贵的灵活扩展传统，让两代生态平稳交接。',
+  ];
+  return topics[seed % topics.length];
+}
+
 function makeValidChapterDraft(index: number, title: string, timeRange: string): RewriteDraft {
-  const body =
-    '今天咱们结合 ViteConf 2026 现场分享，把这一段硬核技术架构彻底用大白话拆清楚。无论是前端构建工具还是 Rust 底层编译器，核心目标都是把等待反馈的时间从几秒压缩到眨眼之间。'.repeat(
-      2
-    );
   return {
     title: `ViteConf 2026 第${index}章：${title}`,
     mode: 'dual',
@@ -92,16 +118,30 @@ function makeValidChapterDraft(index: number, title: string, timeRange: string):
         format: '双人晨间对谈',
         outline: ['Rolldown 统一构建链路', 'Oxc 极速语法解析与检查'],
         segments: [
-          { id: 's1', speaker: '主播', style: '沉稳开场', text: body },
-          { id: 's2', speaker: '搭档', style: '明快追问', text: body },
-          { id: 's3', speaker: '主播', style: '干货拆解', text: body },
-          { id: 's4', speaker: '搭档', style: '生活类比', text: body },
-          { id: 's5', speaker: '主播', style: '深入案例', text: body },
-          { id: 's6', speaker: '搭档', style: '听觉回顾', text: body },
-          { id: 's7', speaker: '主播', style: '细节延伸', text: body },
-          { id: 's8', speaker: '搭档', style: '实测对比', text: body },
-          { id: 's9', speaker: '主播', style: '原理拆解', text: body },
-          { id: 's10', speaker: '搭档', style: '自然收束', text: body },
+          { id: 's1', speaker: '主播', style: '沉稳开场', text: makeDistinctParagraph(0) },
+          { id: 's2', speaker: '搭档', style: '明快追问', text: makeDistinctParagraph(1) },
+          { id: 's3', speaker: '主播', style: '干货拆解', text: makeDistinctParagraph(2) },
+          { id: 's4', speaker: '搭档', style: '生活类比', text: makeDistinctParagraph(3) },
+          { id: 's5', speaker: '主播', style: '深入案例', text: makeDistinctParagraph(4) },
+          { id: 's6', speaker: '搭档', style: '自然回顾', text: makeDistinctParagraph(5) },
+          { id: 's7', speaker: '主播', style: '细节延伸', text: makeDistinctParagraph(6) },
+          { id: 's8', speaker: '搭档', style: '实测对比', text: makeDistinctParagraph(7) },
+          { id: 's9', speaker: '主播', style: '原理拆解', text: makeDistinctParagraph(8) },
+          { id: 's10', speaker: '搭档', style: '实战经验', text: makeDistinctParagraph(9) },
+          { id: 's11', speaker: '主播', style: '内存对比', text: makeDistinctParagraph(10) },
+          { id: 's12', speaker: '搭档', style: '生态过渡', text: makeDistinctParagraph(11) },
+          {
+            id: 's13',
+            speaker: '主播',
+            style: '实测数据',
+            text: '再补一组真实工程团队给出的基准对照：一个包含三千个 TypeScript 组件的后台管理平台，过去全量生产构建平均耗时七十八秒，切换到新工具链后压缩到六秒左右，热模块替换响应稳定在三十毫秒以内，开发体验提升立竿见影。',
+          },
+          {
+            id: 's14',
+            speaker: '搭档',
+            style: '自然收束',
+            text: '听完这一整圈拆解心里踏实多了：不管是个人全栈项目还是百人协作单仓，只要底层解析、打包与检查共用同一套高速引擎，工具链就能真正退居幕后成为隐形助手，让开发者专心把好产品做扎实。',
+          },
         ],
       },
     ],
@@ -400,8 +440,16 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
       ch2Caller
     );
 
-    assert.equal(res1.qualityReport.passed, true);
-    assert.equal(res2.qualityReport.passed, true);
+    assert.equal(
+      res1.qualityReport.passed,
+      true,
+      JSON.stringify(res1.qualityReport.remainingIssues)
+    );
+    assert.equal(
+      res2.qualityReport.passed,
+      true,
+      JSON.stringify(res2.qualityReport.remainingIssues)
+    );
     assert.equal(res2.qualityReport.attempts, 2);
     assert.equal(res2.usage.cachedTokens, 11_800 + 18_900);
 
@@ -458,22 +506,25 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
       sectionIdx: number,
       opts?: { short?: boolean; repeatOpening?: boolean }
     ): RewriteDraft => {
-      const unit =
-        '在现代前端工程化演进中，构建工具从单点提速走向全链路统一。以前开发者改一行代码要等好几秒热更新，而在 AI 编程助手每分钟高频改写几十个文件的时代，编译器与检查工具的响应速度直接决定了整条工作流的吞吐上限，这就是 Rolldown 和 Oxc 采用 Rust 重写底层并保持插件生态兼容的根本原因。';
       const segs = opts?.short
         ? [
             { id: 's1', speaker: '主播', style: '自然衔接', text: '这节咱们简短提一下构建提速。' },
             { id: 's2', speaker: '搭档', style: '简短回应', text: '好的，继续往下看。' },
           ]
-        : Array.from({ length: 18 }, (_, i) => ({
-            id: `s-${sectionIdx}-${i + 1}`,
-            speaker: i % 2 === 0 ? '主播' : '搭档',
-            style: i === 0 ? (sectionIdx === 1 ? '沉稳开场' : '自然衔接') : '深入拆解',
-            text:
+        : Array.from({ length: 18 }, (_, i) => {
+            const baseA = makeDistinctParagraph((sectionIdx * 7 + i) % 12);
+            const uniqueTail = `在主题分段编号 ${sectionIdx} 的第 ${i + 1} 轮讨论里，工程师结合具体模块编号 M${sectionIdx}${i + 1} 拆解了真实落地时的缓存命中率与冷启动耗时差异。`;
+            const text =
               i === 0 && opts?.repeatOpening
-                ? `大家好，欢迎收听今天的播客！${unit}`
-                : `第${sectionIdx}节第${i + 1}段：${unit}`,
-          }));
+                ? `大家好，欢迎收听今天的播客！${baseA}`
+                : `${baseA}${uniqueTail}`;
+            return {
+              id: `s-${sectionIdx}-${i + 1}`,
+              speaker: i % 2 === 0 ? '主播' : '搭档',
+              style: i === 0 ? (sectionIdx === 1 ? '沉稳开场' : '自然衔接') : '深入拆解',
+              text: text.slice(0, 220),
+            };
+          });
       return {
         title: 'ViteConf 2026 工具链深度专场',
         mode: 'dual',
@@ -559,10 +610,11 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
 
     assert.ok(
       res.sectionCount >= 3,
-      `Expected >= 3 sections for 42m Gemini chapter, got ${res.sectionCount}`
+      `Expected >= 3 sections for 42m chapter, got ${res.sectionCount}`
     );
     assert.equal(res.budget.targetMinutes, 42);
-    assert.equal(res.budget.charsPerMin, 295);
+    assert.equal(res.budget.charsPerMin, 255);
+    assert.equal(res.budget.speechPacing, 'balanced');
     assert.equal(res.qualityReport.passed, true);
 
     const totalChars = res.segments.reduce((sum, s) => sum + s.text.length, 0);
@@ -576,20 +628,22 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
     assert.equal(sectionAttemptCounts.get(3), 2);
     assert.ok(!res.segments.some((s) => s.text.startsWith('大家好，欢迎收听')));
 
-    // Verify KV Cache static prefix is byte-for-byte identical across EVERY section and repair turn
+    // Verify KV Cache static prefix includes Glossary Lock and is byte-for-byte identical across EVERY section & repair turn
     const marker = '## 当前目标章节任务（仅本段随章节变化）';
     const basePrefix = capturedInputs[0].slice(0, capturedInputs[0].indexOf(marker));
     assert.ok(basePrefix.length > 200);
+    assert.ok(basePrefix.includes('Glossary Lock'));
+    assert.ok(basePrefix.includes('Rolldown'));
     for (let i = 1; i < capturedInputs.length; i++) {
       assert.equal(capturedSystems[i], capturedSystems[0]);
       const p = capturedInputs[i].slice(0, capturedInputs[i].indexOf(marker));
       assert.equal(p, basePrefix, `Static prefix drifted on call #${i + 1}`);
     }
 
-    // Verify Section 2+ received continuity bridge (previous outline + last 2 spoken lines)
+    // Verify Section 2+ received zero-repetition continuity bridge (previous outline + last 2 spoken lines)
     const sec2Input = capturedInputs.find((inp) => inp.includes('当前为第 2 /'));
     assert.ok(sec2Input?.includes('上一节最后两句台词'));
-    assert.ok(sec2Input?.includes('第1节第18段'));
+    assert.ok(sec2Input?.includes('严禁重复、复述或同义改写'));
     assert.ok(sec2Input?.includes('严禁重复开场白'));
 
     // Verify clear progress reporting emitted
@@ -708,55 +762,55 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
 });
 
 describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => {
-  it('calibrates Gemini vs MiMo/local speech rates, clamps 30-60 min, and caps short sources without fluff', () => {
-    assert.equal(getSpeechRateCharsPerMin('gemini'), 295);
-    assert.equal(getSpeechRateCharsPerMin('mimo'), 255);
-    assert.equal(getSpeechRateCharsPerMin('local'), 295);
-    assert.equal(getSpeechRateCharsPerMin(undefined), 280);
+  it('calibrates scientific 3-tier pacing presets (relaxed/balanced/brisk), clamps 30-60 min, and caps short sources without fluff', () => {
+    assert.equal(SPEECH_PACING_PRESETS.relaxed.charsPerMin, 220);
+    assert.equal(SPEECH_PACING_PRESETS.balanced.charsPerMin, 255);
+    assert.equal(SPEECH_PACING_PRESETS.brisk.charsPerMin, 300);
+    assert.equal(resolveSpeechPacingProfile(undefined).preset, 'balanced');
+    assert.equal(getSpeechRateCharsPerMin('gemini', 'relaxed'), 220);
+    assert.equal(getSpeechRateCharsPerMin('gemini', 'balanced'), 255);
+    assert.equal(getSpeechRateCharsPerMin('local', 'brisk'), 300);
 
-    // Exact benchmark math: 35m @ 295 = 10,325; 50m @ 295 = 14,750
+    // Relaxed 30m (220 * 30 = 6600) must NOT break due to an old hardcoded 7500 floor!
+    const bRelaxed30 = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 3000,
+      sourceCharCount: 38_000,
+      ttsEngine: 'local',
+      speechPacing: 'relaxed',
+      aiRecommendedMinutes: 30,
+    });
+    assert.equal(bRelaxed30.targetMinutes, 30);
+    assert.equal(bRelaxed30.charsPerMin, 220);
+    assert.equal(bRelaxed30.targetChars, 6600);
+    assert.equal(bRelaxed30.minAcceptableChars, Math.round(6600 * 0.78));
+    assert.ok(bRelaxed30.minAcceptableChars < bRelaxed30.targetChars);
+    assert.equal(bRelaxed30.sectionCount, 3);
+
+    // Balanced (default 255 cpm): 35m = 8,925; 50m = 12,750
     const b35 = resolveAdaptiveChapterBudget({
       sourceDurationSec: 3000,
       sourceCharCount: 38_000,
       ttsEngine: 'gemini',
+      speechPacing: 'balanced',
       aiRecommendedMinutes: 35,
     });
     assert.equal(b35.targetMinutes, 35);
-    assert.equal(b35.targetChars, 10_325);
-    assert.equal(b35.minAcceptableChars, Math.round(10_325 * 0.78));
-    assert.equal(b35.sectionCount, 4);
+    assert.equal(b35.targetChars, 35 * 255);
+    assert.equal(b35.minAcceptableChars, Math.round(35 * 255 * 0.78));
+    assert.equal(b35.sectionCount, 3);
     assert.equal(b35.isShortSourceCapped, false);
 
-    const b50 = resolveAdaptiveChapterBudget({
+    // Brisk (300 cpm): 50m = 15,000
+    const b50Brisk = resolveAdaptiveChapterBudget({
       sourceDurationSec: 5400,
       sourceCharCount: 68_000,
       ttsEngine: 'gemini',
+      speechPacing: 'brisk',
       aiRecommendedMinutes: 50,
     });
-    assert.equal(b50.targetMinutes, 50);
-    assert.equal(b50.targetChars, 14_750);
-    assert.equal(b50.sectionCount, 5);
-
-    // MiMo slower rate -> fewer chars for same 35m target; local calibrated to 295 chars/min
-    const bMimo = resolveAdaptiveChapterBudget({
-      sourceDurationSec: 3000,
-      sourceCharCount: 38_000,
-      ttsEngine: 'mimo',
-      aiRecommendedMinutes: 35,
-    });
-    assert.equal(bMimo.charsPerMin, 255);
-    assert.equal(bMimo.targetChars, 35 * 255);
-    assert.ok(bMimo.minAcceptableChars >= 7500);
-
-    const bLocal = resolveAdaptiveChapterBudget({
-      sourceDurationSec: 3000,
-      sourceCharCount: 38_000,
-      ttsEngine: 'local',
-      aiRecommendedMinutes: 35,
-    });
-    assert.equal(bLocal.charsPerMin, 295);
-    assert.equal(bLocal.targetChars, 35 * 295);
-    assert.ok(bLocal.minAcceptableChars >= 7500);
+    assert.equal(b50Brisk.targetMinutes, 50);
+    assert.equal(b50Brisk.targetChars, 15_000);
+    assert.equal(b50Brisk.sectionCount, 5);
 
     // Clamping out-of-range AI recommendations on long chapters into [30, 60]
     const clampedLow = resolveAdaptiveChapterBudget({
@@ -766,12 +820,13 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
       aiRecommendedMinutes: 12,
     });
     assert.equal(clampedLow.targetMinutes, 30);
-    assert.ok(clampedLow.minAcceptableChars >= 7500);
+    assert.equal(clampedLow.minAcceptableChars, Math.round(30 * 255 * 0.78));
 
     const clampedHigh = resolveAdaptiveChapterBudget({
       sourceDurationSec: 6000,
       sourceCharCount: 80_000,
       ttsEngine: 'gemini',
+      speechPacing: 'brisk',
       aiRecommendedMinutes: 95,
     });
     assert.equal(clampedHigh.targetMinutes, 60);
@@ -802,6 +857,152 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
     assert.equal(shortClip.isShortSourceCapped, true);
     assert.ok(shortClip.targetMinutes <= 10);
     assert.equal(shortClip.sectionCount, 1);
+
+    // Dynamic planner instruction reflects active pacing + timeline alignment iron rule
+    const relaxedPrompt = buildPlannerSystemInstruction('relaxed');
+    assert.ok(relaxedPrompt.includes('220 字/分'));
+    assert.ok(relaxedPrompt.includes('时间轴与大纲严格对齐'));
+    const briskPrompt = buildPlannerSystemInstruction('brisk');
+    assert.ok(briskPrompt.includes('300 字/分'));
+  });
+
+  it('extracts Glossary Lock terms, catches Helium P0/P1 validator issues, deduplicates boundaries, and splits >260 char segments', () => {
+    const terms = extractGlossaryTerms({
+      videoTitle: 'ViteConf 2026: VoidZero, Vite+ & Vitest 5.0',
+      videoDescription: 'Evan You and Anthony Fu dive into Rolldown, Oxc, Vite 8.3, and SIMD.',
+      allChapters: [
+        {
+          title: 'VoidZero 工具链与 Vite 8.3',
+          outline: ['Rolldown 打包器', 'Vitest 5.0 浏览器模式', 'Cloudflare Workers 部署'],
+        },
+      ],
+    });
+    assert.ok(terms.includes('VoidZero'));
+    assert.ok(terms.includes('Vite+'));
+    assert.ok(terms.includes('Vitest 5.0'));
+    assert.ok(terms.includes('Rolldown'));
+
+    const glossaryMd = buildGlossaryLockMarkdown({
+      videoTitle: 'ViteConf 2026: VoidZero & Vite+',
+      allChapters: [{ title: 'Rolldown', outline: ['Vitest 5.0'] }],
+    });
+    assert.ok(glossaryMd.includes('VoidZero'));
+    assert.ok(glossaryMd.includes('同一核心术语'));
+    // Must stay domain-agnostic when processing non-tech videos (no hardcoded Vite/Vitest leakage)
+    const financeGlossary = buildGlossaryLockMarkdown({
+      videoTitle: 'Costco Business Model & Margin Breakdown',
+      allChapters: [{ title: 'Membership Economics', outline: ['Kirkland Signature'] }],
+    });
+    assert.ok(financeGlossary.includes('Costco'));
+    assert.equal(financeGlossary.includes('VoidZero'), false);
+    assert.equal(financeGlossary.includes('Vitest'), false);
+
+    const entities = extractOutlineEntities('Vite 8.3 与 Vitest 5.0 架构深潜', [
+      'Rolldown 构建引擎',
+      'VoidZero 统一工具链',
+      'AI 与 GDP 趋势',
+    ]);
+    assert.ok(entities.includes('Vite 8.3'));
+    assert.ok(entities.includes('Vitest 5.0'));
+    assert.equal(entities.includes('GDP'), false);
+
+    // Validator: duplicate_content, dual_turn_alternation (>=3 consecutive), outline_entity_coverage (>=2 entities), visual pointer
+    const badDraft = makeValidChapterDraft(1, 'Vite 8.3 与 Vitest 5.0', '00:00:00 - 00:30:00');
+    badDraft.chapters[0].segments[1].text = badDraft.chapters[0].segments[0].text; // duplicate_content
+    badDraft.chapters[0].segments[3].speaker = badDraft.chapters[0].segments[2].speaker;
+    badDraft.chapters[0].segments[4].speaker = badDraft.chapters[0].segments[2].speaker; // 3 consecutive same speaker
+    badDraft.chapters[0].segments[4].text =
+      '大家可以看看这张幻灯片，这里用听觉小锚点总结一下全球安装的耗时问题。';
+    const issues = validateRewriteDraft(badDraft, {
+      requestedMode: 'dual',
+      sourceDetectedSpeakers: 1,
+      sourceCharCount: 2000,
+      targetChapterMinutes: 10,
+      expectedOutlineTerms: ['RopeSIMD', 'WasmGC'],
+    });
+    assert.ok(issues.some((i) => i.rule === 'duplicate_content'));
+    assert.ok(issues.some((i) => i.rule === 'dual_turn_alternation'));
+    assert.ok(issues.some((i) => i.rule === 'outline_entity_coverage'));
+    assert.ok(issues.some((i) => i.rule === 'audio_hygiene' && i.message.includes('幻灯片')));
+
+    // Generality guard: discussing PPT/tokens in finance/Web3, 2 consecutive beats, or 1 translated acronym must NOT false-flag
+    const generalOk = makeValidChapterDraft(1, 'Web3 商业与路演复盘', '00:00:00 - 00:10:00');
+    generalOk.chapters[0].segments[0].text =
+      '很多创始人做路演 PPT 时喜欢塞满文字，其实真正打动投资人的是清晰逻辑，新能源企业在全球安装充电桩也是靠现金流。';
+    generalOk.chapters[0].segments[1].text =
+      '而在区块链经济模型里，链上交易确实会消耗代币作为手续费，这套机制用来防止垃圾请求拥堵网络。';
+    generalOk.chapters[0].segments[1].speaker = generalOk.chapters[0].segments[0].speaker; // 2 consecutive beats allowed
+    generalOk.chapters[0].segments[2].speaker = '搭档';
+    generalOk.chapters[0].segments[3].speaker = '主播';
+    generalOk.chapters[0].segments[4].speaker = '搭档';
+    const generalIssues = validateRewriteDraft(generalOk, {
+      requestedMode: 'dual',
+      sourceDetectedSpeakers: 1,
+      sourceCharCount: 2000,
+      targetChapterMinutes: 10,
+      expectedOutlineTerms: ['SingleTerm'],
+    });
+    assert.equal(generalIssues.length, 0);
+
+    const leakOnly = makeValidChapterDraft(1, 'Vite', '00:00:00 - 00:10:00');
+    leakOnly.chapters[0].segments[0].text =
+      '说到这里我们先做一个听觉小锚点，顺便聊聊今天的核心内容。';
+    assert.ok(
+      validateRewriteDraft(leakOnly, {
+        requestedMode: 'dual',
+        sourceDetectedSpeakers: 1,
+        sourceCharCount: 2000,
+        targetChapterMinutes: 10,
+      }).some((i) => i.rule === 'audio_hygiene' && i.message.includes('提示词'))
+    );
+
+    const typoOnly = makeValidChapterDraft(1, 'Vite', '00:00:00 - 00:10:00');
+    typoOnly.chapters[0].segments[0].text =
+      '只需要执行一次全球安装 npm 包就能把新工具跑起来，而且省下九芬之的耗时。';
+    assert.ok(
+      validateRewriteDraft(typoOnly, {
+        requestedMode: 'dual',
+        sourceDetectedSpeakers: 1,
+        sourceCharCount: 2000,
+        targetChapterMinutes: 10,
+      }).some((i) => i.rule === 'audio_hygiene' && i.message.includes('错别字'))
+    );
+
+    // Post-merge boundary dedup (>= 0.72 bigram) + >260 char sentence split safety net
+    const sec1 = makeValidChapterDraft(1, '测试章', '00:00:00 - 01:00:00').chapters[0];
+    sec1.segments = sec1.segments.slice(0, 2);
+    const sec2 = makeValidChapterDraft(1, '测试章', '00:00:00 - 01:00:00').chapters[0];
+    const overlongSentence =
+      '第一句先把底层数据结构像抽屉柜一样讲清楚，方便大家闭着眼睛也能在大脑里建立清晰的画面感。' +
+      '第二句接着拆解为什么连续内存访问能大幅减少缓存未命中，从而让处理器流水线保持满载运转不空转。' +
+      '第三句我们对比传统链表遍历在十万级节点下的指针跳转开销，实测性能差距往往达到一个数量级以上。' +
+      '第四句看看编译器如何把分散的字符串切片收拢进同一块竞技场内存，避免频繁触发垃圾回收停顿。' +
+      '第五句对比冷启动和热更新两条路径上的耗时瓶颈，解释为什么磁盘读取往往不是最慢的那一环。' +
+      '第六句最后落回到日常工程实践，看看这套设计思路如何直接应用到前端语法解析与极速打包流水线里。';
+    assert.ok(overlongSentence.length > 260);
+    sec2.segments = [
+      { id: 'dup', speaker: '搭档', style: '自然衔接', text: sec1.segments[1].text }, // exact boundary repeat -> stripped
+      { id: 'long', speaker: '主播', style: '深入拆解', text: overlongSentence },
+    ];
+    const merged = mergeChapterSections([sec1, sec2], {
+      index: 1,
+      title: '测试章',
+      startSec: 0,
+      endSec: 3600,
+      timeRange: '00:00:00 - 01:00:00',
+      outline: ['测试'],
+    });
+    assert.ok(merged.segments.length >= 3);
+    assert.ok(merged.segments.every((s) => s.text.length <= 260));
+    // Verify the duplicate boundary segment was stripped (sec1.segments[1].text appears only once)
+    assert.equal(merged.segments.filter((s) => s.text === sec1.segments[1].text).length, 1);
+
+    const splitOnly = splitOverlongSegments(
+      [{ id: 'x', speaker: '主播', style: '平稳', text: overlongSentence }],
+      260
+    );
+    assert.ok(splitOnly.length >= 2);
+    assert.ok(splitOnly.every((s) => s.text.length <= 260));
   });
 
   it('splits chapter lines into balanced chronological sub-sections with 20s overlap buffer', () => {

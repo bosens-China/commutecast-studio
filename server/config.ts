@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { z } from 'zod';
 import { ensureAppDirs, getConfigFilePath, getDefaultOutputDir } from './appPaths.ts';
+import { SPEECH_PACING_ENUM } from './appSchemas.ts';
 import type { AppConfig, PublicConfig } from './types.ts';
 import { localServiceUrlSchema, mimoBaseUrlSchema } from './urlSecurity.ts';
 
@@ -42,6 +43,7 @@ export const configPatchSchema = z.object({
   defaultChapterTargetMinutes: z
     .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
     .optional(),
+  speechPacing: SPEECH_PACING_ENUM.optional(),
   setupCompleted: z.boolean().optional(),
   workflowProfile: z.enum(['hybrid-free', 'cloud-full', 'local-offline']).optional(),
   defaultCookiesBrowser: z.enum(COOKIES_BROWSERS).optional(),
@@ -74,6 +76,7 @@ function getDefaultConfig(): AppConfig {
     preferredHardware: 'm1-pro',
     defaultWindowMinutes: 45,
     defaultChapterTargetMinutes: 45,
+    speechPacing: 'balanced',
     setupCompleted: false,
     workflowProfile: 'hybrid-free',
     defaultCookiesBrowser: 'none',

@@ -130,7 +130,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       targetChapterMinutes: 45,
     });
     assert.ok(md45.includes('30–60 分钟深度播客'));
-    assert.ok(md45.includes('13,275'));
+    assert.ok(md45.includes('11,475'));
 
     // Verify HTTP /api/jobs/:jobId/export?targetChapterMinutes=30
     await saveConfig({ defaultChapterTargetMinutes: 45 });

@@ -7,6 +7,7 @@ import type {
 } from '../scriptValidator.ts';
 import type { PodcastMode, ScriptSegment } from '../types.ts';
 import type { AdaptiveChapterBudget } from './durationBudget.ts';
+import { diceBigramSimilarity } from './glossaryExtractor.ts';
 import { type ChapterTranscriptSection, formatTimeRange } from './transcriptSlice.ts';
 
 export interface ChapterOutlineEntry {
@@ -49,17 +50,18 @@ const STATIC_SYSTEM_RULES = [
   '你是 CommuteCast Studio 资深中文播客总编与质量总监，听众正在开车通勤、做家务、健身运动或散步，完全不看屏幕。必须严格遵循下方 Skill v2 协议输出符合 JSON Schema 的结构化结果。',
   '核心硬性约束：',
   '1. 严格忠实原作者原意与事实，完整保留核心观点、论证主线与关键数据，严禁编造或歪曲。',
-  '2. 去除所有视觉指代词（看屏幕/如图/点击按钮）、Markdown 符号（**、```）、URL 与舞台动作括号（（笑声）/[鼓掌]）。',
-  '3. 代码演示讲「输入→转换→解决的痛点」；架构图按「数据从入口到出口」顺次口播；性能图转为「快了多少倍 + 体感类比」。',
-  '4. 首次出现生僻技术词/缩写时，用 1 句大白话交代背景与作用；如开启联网搜索，优先核实不确定术语与人名。',
-  '5. 深度本地化与发音友好：避免让 TTS 读劈叉的符号堆叠；每段只讲透 1 个小点（70–160 字，硬上限 ≤ 240 字），每 2–3 个要点穿插一句听觉回顾锚点。',
-  '6. 角色名纯净不含〔〕括号；原素材为单人演讲时严禁编造多人圆桌（multi）。',
-  '7. 当前为长视频「按章精写」任务：chapters 数组必须仅输出当前指定的 1 个目标章节，充分展开细节、案例、推导与类比，严禁浓缩成几百字大纲摘要！',
+  '2. 彻底去视觉与防泄词：严禁视觉指代词（看屏幕/如图/点击按钮/看这张幻灯片/把镜头转）、Markdown 符号（**、```）、URL、舞台动作括号（（笑声）/[鼓掌]），且严禁在台词里直接念出内部提示词术语（如「听觉小锚点/听觉锚点/听觉小结/分节进度」）。',
+  '3. 先类比再抛指标：代码讲「输入→转换→解决的痛点」；架构与流程图按「入口到出口」顺次口播；遇到陌生专业术语、金融指标或底层机制时，必须先用 1 句生活大白话建立直觉，再报数据或对比倍数。',
+  '4. 人物与项目首次登场必做 1 句身份介绍；严禁幽灵前向引用（绝不说「前面提到的 X」若本章从未介绍过 X）。',
+  '5. 内容驱动选角与真实互动：概念密集、底层机制或复杂博弈类内容优先 dual（搭档代表普通听众打断追问大白话，严禁念提词器式长篇大论提问或空洞吹捧如「说得太好了」）；多演讲大会用固定 1–2 位主播串讲即可，严禁给每场嘉宾都新开角色；dual 模式下自然交替对话（避免单人连续霸麦 3 段以上），每条 style 限 2–6 字单标签。',
+  '6. 深度本地化与短段留白：避免让 TTS 读劈叉的符号堆叠；每段只讲透 1 个小点（70–160 字，硬上限 ≤ 240 字），每 2–3 个要点用自然口语顺嘴帮听众捋一下主线。',
+  '7. 当前为长视频「按章精写」任务：chapters 数组仅输出当前指定 1 个目标章节，严格遵循 Glossary Lock 术语表，充分展开细节与案例，严禁压缩成几百字大纲摘要！',
 ].join('\n');
 
 export function buildStaticProjectContext(params: {
   skillProtocol: string;
   catalogMarkdown: string;
+  glossaryLockMarkdown?: string;
   videoTitle: string;
   videoDescription?: string;
   allChapters: ChapterOutlineEntry[];
@@ -80,6 +82,7 @@ export function buildStaticProjectContext(params: {
   const staticProjectPrefix = [
     '## 项目共享静态上下文（全片通用，禁止随章节变动）',
     params.catalogMarkdown,
+    params.glossaryLockMarkdown?.trim() || '',
     `### 视频总标题\n${params.videoTitle.trim()}`,
     params.videoDescription?.trim()
       ? `### 视频简介\n---\n${params.videoDescription.trim().slice(0, 6000)}\n---`
@@ -120,9 +123,7 @@ export function buildChapterSectionInput(params: {
     );
     if (isFirst) {
       sectionRoleRules.push(
-        '- 本节定位（开篇节 1/' +
-          n +
-          '）：先做自然有吸引力的全章开场导入，然后深入讲透本节全部技术细节与案例；**本节末尾严禁收官告别或说"感谢收听/下期见"**，自然过渡引出下一节内容即可。'
+        `- 本节定位（开篇节 1/${n}）：先做自然有吸引力的全章开场导入，然后深入讲透**本节时间片内**的全部技术细节与案例；**严禁提前剧透或总结后续尚未进入的演讲/嘉宾，严禁收官告别或说"感谢收听/下期见"**，自然引出下一节即可。`
       );
     } else {
       const castDesc = continuity!.lockedCast
@@ -138,25 +139,17 @@ export function buildChapterSectionInput(params: {
 
       sectionRoleRules.push(
         `- 角色与形式锁定（必须严格延续第 1 节）：mode="${continuity!.lockedMode}"，cast=${castDesc}，严禁更改角色名或增减说话人！`,
-        `- 前序已讲要点（切勿重复赘述）：\n${coveredText}`,
-        `- 上一节最后两句台词（请无缝紧接此语境往下聊）：\n${lastLinesText}`,
-        '- **严禁重复开场白**：本节第一句严禁出现"大家好"、"欢迎收听"、"今天我们来聊"等开场寒暄！直接顺着上一节结尾自然接话切入本节干货。'
+        `- 前序已讲要点（严禁复述或再讲一遍）：\n${coveredText}`,
+        `- 上一节最后两句台词（**仅用于承接语气与上下文参考，严禁重复、复述或同义改写这两句的内容！**）：\n${lastLinesText}`,
+        '- **严禁重复开场白**：本节第一句严禁出现"大家好"、"欢迎收听"、"今天我们来聊"等开场寒暄！直接顺着上一节结尾切入本节新干货。'
       );
       if (isLast) {
         sectionRoleRules.push(
-          '- 本节定位（收官节 ' +
-            n +
-            '/' +
-            n +
-            '）：先充分讲透本节原字幕细节，最后用 2–3 段自然温暖的听觉要点回顾与收束结束全章。'
+          `- 本节定位（收官节 ${n}/${n}）：先充分讲透本节原字幕细节，最后用 2–3 段自然温暖的口语回顾与收束结束全章。`
         );
       } else {
         sectionRoleRules.push(
-          '- 本节定位（中段节 ' +
-            k +
-            '/' +
-            n +
-            '）：保持深入节奏，本节末尾严禁说"感谢收听/下期见/以上就是全部内容"，自然过渡到下一节。'
+          `- 本节定位（中段节 ${k}/${n}）：**只讲透本节时间片内的新内容，严禁提前剧透后续演讲/嘉宾，本节末尾严禁说"感谢收听/下期见/以上就是全部内容"**，自然过渡到下一节。`
         );
       }
     }
@@ -281,18 +274,64 @@ export function validateSectionContinuity(
   return issues;
 }
 
+export function splitOverlongSegments(segments: ScriptSegment[], maxChars = 260): ScriptSegment[] {
+  const out: ScriptSegment[] = [];
+  for (const seg of segments) {
+    const text = seg.text.trim();
+    if (text.length <= maxChars) {
+      out.push({ ...seg, text });
+      continue;
+    }
+    const sentences = text.match(/[^。！？；.!?\n]+[。！？；.!?\n]*/g) ?? [text];
+    let buf = '';
+    for (const raw of sentences) {
+      const part = raw.trim();
+      if (!part) continue;
+      if (buf && buf.length + part.length > maxChars - 20) {
+        out.push({ ...seg, text: buf.trim() });
+        buf = part;
+      } else {
+        buf = buf ? `${buf}${part}` : part;
+      }
+      while (buf.length > maxChars) {
+        const cut = Math.max(
+          buf.lastIndexOf('，', maxChars - 10),
+          buf.lastIndexOf(',', maxChars - 10),
+          buf.lastIndexOf(' ', maxChars - 10)
+        );
+        const splitAt = cut > 80 ? cut + 1 : maxChars - 20;
+        out.push({ ...seg, text: buf.slice(0, splitAt).trim() });
+        buf = buf.slice(splitAt).trim();
+      }
+    }
+    if (buf.trim()) out.push({ ...seg, text: buf.trim() });
+  }
+  return out.map((seg, idx) => ({ ...seg, id: `seg-${idx + 1}` }));
+}
+
 export function mergeChapterSections(
   sections: RewriteChapterDraft[],
   target: ChapterOutlineEntry
 ): RewriteChapterDraft {
   const first = sections[0];
   const fallbackRange = target.timeRange || formatTimeRange(target.startSec, target.endSec);
-  const allSegments = sections
-    .flatMap((s) => s.segments)
-    .map((seg, idx) => ({
-      ...seg,
-      id: `seg-${idx + 1}`,
-    }));
+  const dedupedSegments: ScriptSegment[] = [];
+  for (let sIdx = 0; sIdx < sections.length; sIdx++) {
+    const segs = sections[sIdx].segments;
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      const isBoundary = sIdx > 0 && i < 3;
+      const recentPrev = dedupedSegments.slice(-2);
+      if (
+        isBoundary &&
+        recentPrev.some((prev) => diceBigramSimilarity(seg.text, prev.text) >= 0.72)
+      ) {
+        continue;
+      }
+      dedupedSegments.push(seg);
+    }
+  }
+  const allSegments = splitOverlongSegments(dedupedSegments, 260);
   const mergedOutline = Array.from(
     new Set(
       sections

@@ -224,8 +224,12 @@ describe('CLI Boolean Flags & Rewrite JSON Resilience', () => {
 
   it('self-heals SyntaxError from Turn 1 via the 2-turn repair loop', async () => {
     let callCount = 0;
-    const validText =
+    const seg1Text =
       '各位听众早上好，今天我们拆解一下前端构建工具的底层加速原理。过去大家在大型项目里最头疼的就是冷启动慢和热更新卡顿，而新一代原生编译器把模块解析和依赖图构建直接搬到了高性能系统语言里，让开发体验提升了一个数量级。';
+    const seg2Text =
+      '具体到实现细节，原生工具链把词法扫描、语法树构造和符号表绑定收拢到同一块连续内存区域中，彻底消除了多阶段序列化与反序列化的隐性开销，即使面对上万个 TypeScript 文件也能在眨眼间完成静态分析。';
+    const seg3Text =
+      '落到日常研发体验上，保存代码后的热更新延迟稳定压低到几十毫秒，持续集成流水线的打包账单也随之大幅瘦身。这套工程思路把繁琐的工具链税削平之后，团队就能把精力真正放回产品打磨本身。';
 
     const mockCaller: RewriteModelCaller = async ({ turns }) => {
       callCount += 1;
@@ -250,9 +254,9 @@ describe('CLI Boolean Flags & Rewrite JSON Resilience', () => {
               title: '第一章：底层编译提速',
               outline: ['原生编译器为何更快'],
               segments: [
-                { speaker: '主播', style: '沉稳开场', text: validText },
-                { speaker: '主播', style: '深入拆解', text: validText },
-                { speaker: '主播', style: '总结收尾', text: validText },
+                { speaker: '主播', style: '沉稳开场', text: seg1Text },
+                { speaker: '主播', style: '深入拆解', text: seg2Text },
+                { speaker: '主播', style: '总结收尾', text: seg3Text },
               ],
             },
           ],

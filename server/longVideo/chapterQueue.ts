@@ -19,6 +19,7 @@ export interface EnqueueChapterTasksOptions {
   customNote?: string;
   ttsEngine?: TtsEngine;
   enableSearch?: boolean;
+  allowDuplicateVoices?: boolean;
   autoStart?: boolean;
 }
 
@@ -73,6 +74,7 @@ export function buildChapterQueueTasks(
         endSec: ch.endSec,
         model: options.model,
         enableSearch: options.enableSearch,
+        ...(options.allowDuplicateVoices ? { allowDuplicateVoices: true } : {}),
       },
     });
     allTasks.push(task);

@@ -65,6 +65,7 @@ export async function planProjectById(
       videoDescription: existing.description,
       durationSec: existing.durationSec,
       targetChapterMinutes: targetMinutes,
+      speechPacing: config.speechPacing,
       model: options?.model,
       jobId: options?.jobId,
     });
@@ -217,6 +218,7 @@ export async function generateSingleChapterSync(params: {
   model?: GeminiRewriteModel;
   customNote?: string;
   ttsEngine?: TtsEngine;
+  allowDuplicateVoices?: boolean;
   enableSearch?: boolean;
   jobId?: string;
   onProgress?: (
@@ -279,6 +281,7 @@ export async function generateSingleChapterSync(params: {
       enableSearch,
       customNote: params.customNote,
       ttsEngine,
+      speechPacing: config.speechPacing,
       jobId: params.jobId,
       onProgress: async (progressPct, message) => {
         await params.onProgress?.('rewriting', progressPct, message);
@@ -318,7 +321,7 @@ export async function generateSingleChapterSync(params: {
       segments: rewrite.segments,
       speakerBindings: buildBindingsForSpeakers(speakers, ttsEngine, customVoices, rewrite.cast),
       ttsEngine,
-      allowSingleDefaultFallback: true,
+      allowDuplicateVoices: params.allowDuplicateVoices,
       jobId: params.jobId,
       onProgress: async (synthPct, message) => {
         const mapped = Math.min(98, 68 + Math.round((synthPct / 100) * 30));

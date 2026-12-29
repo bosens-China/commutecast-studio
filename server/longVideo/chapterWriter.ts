@@ -14,6 +14,7 @@ import type {
   GeminiRewriteModel,
   PodcastMode,
   ScriptSegment,
+  SpeechPacingPreset,
   TranscriptLine,
   TtsEngine,
 } from '../types.ts';
@@ -25,6 +26,7 @@ import {
   type ChapterOutlineEntry,
   mergeChapterSections,
   type SectionContinuityBridge,
+  splitOverlongSegments,
 } from './chapterPrompts.ts';
 import {
   type ChapterWriterCaller,
@@ -33,6 +35,7 @@ import {
   runSectionWithAutoRepair,
 } from './chapterSectionRunner.ts';
 import { type AdaptiveChapterBudget, resolveAdaptiveChapterBudget } from './durationBudget.ts';
+import { buildGlossaryLockMarkdown, extractOutlineEntities } from './glossaryExtractor.ts';
 import {
   type ChapterTranscriptSection,
   formatTimeRange,
@@ -56,6 +59,7 @@ export interface WriteChapterScriptInput {
   enableSearch?: boolean;
   customNote?: string;
   ttsEngine?: TtsEngine;
+  speechPacing?: SpeechPacingPreset;
   paddingSec?: number;
   jobId?: string;
   recordUsageEnabled?: boolean;
@@ -127,6 +131,7 @@ export async function writeChapterScript(
     sourceDurationSec,
     sourceCharCount: slice.charCount,
     ttsEngine: catalog.engine,
+    speechPacing: input.speechPacing,
     aiRecommendedMinutes:
       input.targetChapter.recommendedMinutes ?? input.targetChapter.estimatedMinutes,
     fallbackTargetMinutes: input.targetChapterMinutes,
@@ -161,9 +166,20 @@ export async function writeChapterScript(
               : Math.round((budget.targetChars / Math.max(1, sections.length)) * 0.72),
         };
 
+  const glossaryLockMarkdown = buildGlossaryLockMarkdown({
+    videoTitle: input.videoTitle,
+    videoDescription: input.videoDescription,
+    allChapters: input.allChapters,
+  });
+  const expectedOutlineTerms = extractOutlineEntities(
+    input.targetChapter.title,
+    input.targetChapter.outline
+  );
+
   const { systemInstruction, staticProjectPrefix } = buildStaticProjectContext({
     skillProtocol,
     catalogMarkdown: catalog.catalogMarkdown,
+    glossaryLockMarkdown,
     videoTitle: input.videoTitle,
     videoDescription: input.videoDescription,
     allChapters: input.allChapters,
@@ -234,7 +250,9 @@ export async function writeChapterScript(
       sectionCharCount: section.charCount,
       targetMinutes: effectiveBudget.targetMinutes,
       ttsEngine: catalog.engine,
+      speechPacing: effectiveBudget.speechPacing,
       minCharsPerSection: effectiveBudget.minCharsPerSection,
+      expectedOutlineTerms: n === 1 ? expectedOutlineTerms : undefined,
       continuity,
       basePct,
       emitProgress,
@@ -281,8 +299,24 @@ export async function writeChapterScript(
 
   const mergedChapter =
     writtenSections.length === 1
-      ? writtenSections[0]
+      ? {
+          ...writtenSections[0],
+          segments: splitOverlongSegments(writtenSections[0].segments, 260),
+        }
       : mergeChapterSections(writtenSections, input.targetChapter);
+
+  if (sections.length > 1 && expectedOutlineTerms.length >= 2) {
+    const bodyLower = mergedChapter.segments
+      .map((s) => s.text)
+      .join('\n')
+      .toLowerCase();
+    if (!expectedOutlineTerms.some((term) => bodyLower.includes(term.toLowerCase()))) {
+      remainingIssues.push({
+        rule: 'outline_entity_coverage',
+        message: `合并后的完整章节正文未覆盖本章大纲核心实体（${expectedOutlineTerms.slice(0, 6).join('、')}），请核对章节时间范围是否对齐。`,
+      });
+    }
+  }
 
   if (sections.length > 1) {
     await emitProgress(

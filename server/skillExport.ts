@@ -2,12 +2,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.ts';
-import { getSpeechRateCharsPerMin } from './longVideo/durationBudget.ts';
+import {
+  getSpeechRateCharsPerMin,
+  resolveSpeechPacingProfile,
+} from './longVideo/durationBudget.ts';
 import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES } from './mimoTts.ts';
 import type {
   ChapterTargetMinutes,
   PodcastMode,
   PresetVoiceOption,
+  SpeechPacingPreset,
   TtsEngine,
   VideoMeta,
   VoiceProfile,
@@ -65,7 +69,7 @@ export async function buildDynamicVoiceCatalog(options?: {
     }
   } else {
     lines.push(
-      '- **引擎预置音色**：当前本地引擎未检测到多个内置预置，优先从下方音色库选声线或提议自定义声线。'
+      '- **引擎预置音色**：当前本地引擎未内置多预置，仍请按内容本质选角（如硬核技术优先 dual），优先从下方音色库选声线或按需提议 `custom:<slug>` 新声线（合成前将做角色-音色匹配校验）。'
     );
   }
 
@@ -78,11 +82,11 @@ export async function buildDynamicVoiceCatalog(options?: {
 
   if (allowCustomVoiceProposal) {
     lines.push(
-      '- **允许 AI 按需提议新声线（`custom:<slug>`）**：✅ 允许。若现有预置与音色库无法贴合某位重要角色，可将 `voice_id` 设为 `custom:<英文短标识>`（如 `custom:warm_architect`），并在 `voice_design_prompt` 中用一句清晰中文描述声音年龄、性别、音色质感与语速，软件第 3 步将一键生成并入库！'
+      '- **允许 AI 按需提议新声线（`custom:<slug>`）**：✅ 允许。请按内容本质选角（勿因本机暂只有 1 个音色就强行降级为单人）；若现有音色不足以区分角色，可将 `voice_id` 设为 `custom:<英文短标识>`（如 `custom:warm_architect`）并填写 `voice_design_prompt`，合成前软件会引导一键生成或上传补齐！'
     );
   } else {
     lines.push(
-      '- **允许 AI 按需提议新声线**：❌ 禁用（当前 Gemini TTS 仅支持上述 5 个固定预置音色）。`cast[].voice_id` **必须**从上述 5 个预置 ID 中选择，严禁编造 `custom:` 声线。'
+      `- **允许 AI 按需提议新声线**：❌ 禁用（当前 Gemini TTS 仅支持上述 ${presets.length} 个固定预置音色）。\`cast[].voice_id\` **必须**从上述预置 ID 中选择不同音色区分角色，严禁编造 \`custom:\` 声线。`
     );
   }
 
@@ -98,25 +102,27 @@ export async function buildDynamicVoiceCatalog(options?: {
 
 export function formatChapterTargetGuidance(
   targetMinutes: ChapterTargetMinutes | number = 45,
-  ttsEngine?: TtsEngine
+  ttsEngine?: TtsEngine,
+  speechPacing?: SpeechPacingPreset
 ): string {
-  const rate = getSpeechRateCharsPerMin(ttsEngine);
+  const profile = resolveSpeechPacingProfile(speechPacing);
+  const rate = getSpeechRateCharsPerMin(ttsEngine, profile.preset);
   const exactTarget = Math.round(targetMinutes * rate);
   const lowTarget = Math.round(exactTarget * 0.88);
   const highTarget = Math.round(exactTarget * 1.12);
   if (targetMinutes === 10) {
-    return `快听精炼 ~10 分钟（按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字）`;
+    return `快听精炼 ~10 分钟（${profile.label} ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字）`;
   }
   if (targetMinutes === 20) {
-    return `标准深度 ~20 分钟（按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字）`;
+    return `标准深度 ~20 分钟（${profile.label} ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字）`;
   }
   if (targetMinutes === 30) {
-    return `长途深聊 ~30 分钟（按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字；若外部网页 AI 单轮输出受限，允许分「上半 / 下半」两轮续写并保持相同 \`## 章节 XX｜...\` 标题，软件会自动合并为同一章）`;
+    return `长途深聊 ~30 分钟（${profile.label} ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字；若外部网页 AI 单轮输出受限，允许分「上半 / 下半」两轮续写并保持相同 \`## 章节 XX｜...\` 标题，软件会自动合并为同一章）`;
   }
   if (targetMinutes >= 55) {
-    return `深度长播客 ~${Math.round(targetMinutes)} 分钟（按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字；建议分多轮续写并沿用相同 \`## 章节 XX｜...\` 标题，软件会自动合并为同一章）`;
+    return `深度长播客 ~${Math.round(targetMinutes)} 分钟（${profile.label} ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，范围 ${lowTarget.toLocaleString('en-US')}–${highTarget.toLocaleString('en-US')} 字；建议分多轮续写并沿用相同 \`## 章节 XX｜...\` 标题，软件会自动合并为同一章）`;
   }
-  return `30–60 分钟深度播客 · AI 依内容密度自适应（默认基准约 ${Math.round(targetMinutes)} 分钟，按实测语速 ~${rate} 字/分，每章目标约 ${exactTarget.toLocaleString('en-US')} 字，30–60 分钟区间约 ${Math.round(30 * rate).toLocaleString('en-US')}–${Math.round(60 * rate).toLocaleString('en-US')} 字；若原素材不足 25 分钟则按原长比例不注水；外部网页 AI 可分「上半 / 下半」或多轮沿用相同 \`## 章节 XX｜...\` 标题续写自动合并）`;
+  return `30–60 分钟深度播客 · AI 依内容密度自适应（${profile.label} ~${rate} 字/分，默认基准约 ${Math.round(targetMinutes)} 分钟 / ${exactTarget.toLocaleString('en-US')} 字，30–60 分钟区间约 ${Math.round(30 * rate).toLocaleString('en-US')}–${Math.round(60 * rate).toLocaleString('en-US')} 字；不足 25 分钟短素材按原长比例不注水；外部网页 AI 可分「上半 / 下半」或多轮沿用相同 \`## 章节 XX｜...\` 标题续写自动合并）`;
 }
 
 export async function loadCanonicalSkillMarkdown(): Promise<string> {
@@ -139,6 +145,7 @@ export interface ExportSkillOptions {
   mode?: PodcastMode;
   targetChapterMinutes?: ChapterTargetMinutes;
   ttsEngine?: TtsEngine;
+  speechPacing?: SpeechPacingPreset;
   voiceCount?: number;
   voices?: string[];
   customNote?: string;
@@ -152,33 +159,36 @@ export interface SkillTemplateResult {
 }
 
 const MODE_LABELS: Record<PodcastMode, string> = {
-  auto: 'AI 内容驱动判断（单人素材默认单人精讲 solo，信息密集/适合碰撞时可升级双人对谈 dual 并写明 mode_reason；严禁将单人演讲编造为多人圆桌 multi！）',
+  auto: 'AI 内容驱动判断（硬核底层/编译器/内存/架构演讲默认双人对谈 dual，由搭档替听众打断追问大白话；轻松单人综述用 solo；多演讲合集用固定 1–2 主播串讲，严禁单人演讲编造 multi，且勿因本地当前音色少就降级选角！）',
   solo: '单人电台精讲（严格 1 角色：主播）',
-  dual: '双人深度对谈（严格 2 角色：主播 + 搭档）',
+  dual: '双人深度对谈（严格 2 角色：主播 + 搭档，严格交替发言）',
   multi: '多人圆桌访谈（2–4 角色：主持人 + 嘉宾）',
 };
 
 const TECH_LISTENING_GUIDANCE =
-  '- **脱屏降密与技术听觉增强（开车/干活/健身友好）**：每段只讲透 1 个小点（70–150 字），多用生活化类比，每 2–3 个要点穿插一句大白话回顾锚点，避免一口气堆叠概念；代码演示讲「输入→转换→解决的痛点」；架构图按「数据从入口到出口」顺次口播；性能图表转为「快了多少倍 + 体感类比」；首次出现冷门术语/缩写顺嘴用 1 句大白话交代背景与作用；海外价格、单位与产品梗转为中文听众秒懂的参照。';
+  '- **纯听觉脱屏与防泄词硬约束**：每段只讲透 1 个小点（70–160 字，严禁念出「听觉小锚点/分节进度」等内部提示词，严禁提及「幻灯片/Slide/PPT/把镜头转」）；先用 1 句生活类比讲透机制（如 IPC/SIMD/位图）再抛性能指标；人物与项目首次登场必做 1 句身份介绍，绝不出现未介绍的幽灵前向引用；每条 `style` 限 2–6 字单标签。';
 
 export async function buildSkillTemplateMarkdown(options?: {
   ttsEngine?: TtsEngine;
   mode?: PodcastMode;
   targetChapterMinutes?: ChapterTargetMinutes;
+  speechPacing?: SpeechPacingPreset;
 }): Promise<SkillTemplateResult> {
-  const [skillDoc, catalog] = await Promise.all([
+  const [skillDoc, catalog, config] = await Promise.all([
     loadCanonicalSkillMarkdown(),
     buildDynamicVoiceCatalog({ ttsEngine: options?.ttsEngine }),
+    loadConfig(),
   ]);
   const mode: PodcastMode = options?.mode ?? 'auto';
   const targetMinutes: ChapterTargetMinutes = options?.targetChapterMinutes ?? 45;
+  const speechPacing: SpeechPacingPreset = options?.speechPacing ?? config.speechPacing;
 
   const contextLines: string[] = [
     '## 运行时动态补充栏（CommuteCast Studio Skill v2 实时模板）',
     '',
     `- **收听场景**：开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉中文播客`,
     `- **期望播客形式**：${MODE_LABELS[mode]}`,
-    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes, catalog.engine)}`,
+    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes, catalog.engine, speechPacing)}`,
     TECH_LISTENING_GUIDANCE,
     `- **顶部 YAML Frontmatter 规范**：请务必以 \`---\` 包裹输出 \`protocol: commutecast-v2\`、\`title\`、\`mode\`、\`mode_reason\`、\`engine_hint: ${catalog.engine}\`、\`target_minutes: ${targetMinutes}\` 与 \`cast\`（含 \`role\`、\`voice_id\`、\`persona\`${catalog.allowCustomVoiceProposal ? '，按需含 `voice_design_prompt`' : ''}）。`,
     '',
@@ -213,12 +223,14 @@ export async function buildSkillTemplateMarkdown(options?: {
 }
 
 export async function buildSkillExportMarkdown(options: ExportSkillOptions): Promise<string> {
-  const [skillDoc, catalog] = await Promise.all([
+  const [skillDoc, catalog, config] = await Promise.all([
     loadCanonicalSkillMarkdown(),
     buildDynamicVoiceCatalog({ ttsEngine: options.ttsEngine }),
+    loadConfig(),
   ]);
   const mode = options.mode ?? 'auto';
   const targetMinutes: ChapterTargetMinutes = options.targetChapterMinutes ?? 45;
+  const speechPacing: SpeechPacingPreset = options.speechPacing ?? config.speechPacing;
   const durationMin = options.durationSec ? Math.round(options.durationSec / 60) : 0;
   const isLongForm = durationMin > 60 && !options.windowLabel;
 
@@ -228,7 +240,7 @@ export async function buildSkillExportMarkdown(options: ExportSkillOptions): Pro
     '- **收听场景**：开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉中文播客',
     `- **期望播客形式**：${MODE_LABELS[mode]}`,
     '- **多人模式红线**：仅当原始素材本身包含 ≥ 2 位真实发言人（访谈、对谈、圆桌）或用户显式指定时，才允许使用 `multi`；单人演讲/单人文章严禁虚构 3+ 人圆桌。',
-    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes, catalog.engine)}`,
+    `- **单章目标音频时长与字数预算**：${formatChapterTargetGuidance(targetMinutes, catalog.engine, speechPacing)}`,
     '- **分章铁律（区分输入分窗与输出章节）**：45 分钟「输入分窗」仅用于安全投喂长字幕；输出章节以最终音频时长为基准——若原素材仅 20–30 分钟且目标为 20–30 分钟一章，请保留丰富细节与案例合并为 **1 个饱满深度章**，不要硬拆成多个 7 分钟碎章；超长大会则按主题合并演讲以凑足目标时长。',
     TECH_LISTENING_GUIDANCE,
     `- **顶部 YAML Frontmatter 规范**：请务必以 \`---\` 包裹输出 \`protocol: commutecast-v2\`、\`title\`、\`mode\`、\`mode_reason\`、\`engine_hint: ${catalog.engine}\`、\`target_minutes: ${targetMinutes}\` 与 \`cast\`（含 \`role\`、\`voice_id\`、\`persona\`${catalog.allowCustomVoiceProposal ? '，按需含 `voice_design_prompt`' : ''}）。`,

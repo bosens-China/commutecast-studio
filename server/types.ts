@@ -10,6 +10,26 @@ type HardwareProfile = 'm1-pro' | 'rx-7700xt';
 export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'arc';
 export type PodcastMode = 'auto' | 'solo' | 'dual' | 'multi';
 export type GeminiRewriteModel = 'gemini-3.5-flash-lite' | 'gemini-helium';
+export type SpeechPacingPreset = 'relaxed' | 'balanced' | 'brisk';
+
+type VoiceCastingIssueCode =
+  | 'DUPLICATE_VOICE_BINDING'
+  | 'UNRESOLVED_CUSTOM_VOICE'
+  | 'INSUFFICIENT_LOCAL_VOICES';
+
+export interface VoiceCastingIssue {
+  code: VoiceCastingIssueCode;
+  speakers: string[];
+  voiceId?: string;
+  message: string;
+}
+
+export interface VoiceCastingValidationResult {
+  ok: boolean;
+  requiredSpeakerCount: number;
+  uniqueVoiceCount: number;
+  issues: VoiceCastingIssue[];
+}
 
 export interface AppConfig {
   host: string;
@@ -27,6 +47,7 @@ export interface AppConfig {
   preferredHardware: HardwareProfile;
   defaultWindowMinutes: number;
   defaultChapterTargetMinutes: ChapterTargetMinutes;
+  speechPacing: SpeechPacingPreset;
   setupCompleted: boolean;
   workflowProfile: WorkflowProfile;
   defaultCookiesBrowser: CookiesBrowser;

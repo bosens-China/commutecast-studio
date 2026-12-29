@@ -34,10 +34,6 @@ after(async () => {
 });
 
 function makeHealthyDraft(overrides?: Partial<RewriteDraft>): RewriteDraft {
-  const longText =
-    '今天早上开车路上，咱们一起拆解 ViteConf 2026 尤雨溪的开场演讲。过去几年前端构建工具最大的变化，是从人写代码变成 AI 编程助手高频修改文件，所以工具链的执行速度和统一契约成了决定效率的关键底座。'.repeat(
-      2
-    );
   return {
     title: 'ViteConf 2026 开场核心精华',
     mode: 'dual',
@@ -55,9 +51,30 @@ function makeHealthyDraft(overrides?: Partial<RewriteDraft>): RewriteDraft {
         format: '双人晨间对谈',
         outline: ['Vite 周下载量破 1.5 亿', 'Rust 底层工具链落地'],
         segments: [
-          { id: 's1', speaker: '主播', style: '沉稳开场', text: longText },
-          { id: 's2', speaker: '搭档', style: '明快追问', text: longText },
-          { id: 's3', speaker: '主播', style: '干货拆解', text: longText },
+          {
+            id: 's1',
+            speaker: '主播',
+            style: '沉稳开场',
+            text: '今天早上开车路上，咱们一起拆解 ViteConf 2026 尤雨溪的开场演讲。过去几年前端构建工具最大的变化，是从人手写代码变成 AI 编程助手高频修改文件，每次保存和校验的响应速度直接决定了自动化工作流的流畅上限，整个工具链正在全面迈向统一契约。',
+          },
+          {
+            id: 's2',
+            speaker: '搭档',
+            style: '明快追问',
+            text: '这听起来特别直观，那以前开发服务器和生产打包各自为战，到底给大中型研发团队带来了哪些实打实的维护麻烦？为什么大伙儿一升级配置就容易踩坑，甚至经常出现本地运行正常、一到线上发布就行为不一致的怪现象呢？',
+          },
+          {
+            id: 's3',
+            speaker: '主播',
+            style: '干货拆解',
+            text: '最痛的是缓存无法跨阶段复用，而且不同打包器的插件钩子总有微妙差异。如今借助 Rolldown 与 Oxc 把语法解析、依赖打包与代码规范检查统一到 Rust 底层，构建耗时从几分钟直接压缩到眨眼之间，开发和发布终于跑在同一条流水线上。',
+          },
+          {
+            id: 's4',
+            speaker: '搭档',
+            style: '恍然大悟',
+            text: '这下彻底明白了，以前工具慢浪费的是程序员等编译喝咖啡的时间，现在工具慢卡住的是整条 AI 编程自动化闭环。把底层统一成原生工具链之后，不管人写代码还是智能体改代码都能保持丝滑节奏，工程团队也能把精力真正放回业务创新上。',
+          },
         ],
       },
     ],
@@ -130,8 +147,8 @@ describe('Skill v2 Deterministic 6-Rule Validator', () => {
       ttsEngine: 'gemini',
     });
     assert.ok(
-      r4Long.some((i) => i.rule === 'length_budget' && i.message.includes('10355')),
-      '45m Gemini chapter on long source must enforce real speech-rate char floor (~10355 chars)'
+      r4Long.some((i) => i.rule === 'length_budget' && i.message.includes('8951')),
+      '45m balanced chapter on long source must enforce scientific speech-rate char floor (8951 chars)'
     );
 
     // Rule 5 & 6: overlong segment (>320 chars) + missing style cue

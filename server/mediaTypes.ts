@@ -169,6 +169,7 @@ interface QueueBranchPayload {
   speakerBindings: SpeakerBinding[];
   sourceAuthor?: string;
   sourceUrl?: string;
+  allowDuplicateVoices?: boolean;
 }
 
 interface QueueChapterPayload {
@@ -180,6 +181,7 @@ interface QueueChapterPayload {
   endSec: number;
   model?: GeminiRewriteModel;
   enableSearch?: boolean;
+  allowDuplicateVoices?: boolean;
 }
 
 export interface QueueTask {
