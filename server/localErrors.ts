@@ -92,7 +92,7 @@ export function buildLocalServiceUnavailableError(
     return new LocalServiceUnavailableError(
       'tts',
       baseUrl,
-      `无法连接本地 TTS 服务（${baseUrl}）。请先在本机启动 mlx_audio.server（例如：mlx_audio.server --host 127.0.0.1 --port 8001 --allowed-origins "*"），或前往「引擎与硬件」将 TTS 引擎切换为小米 MiMo-V2.5 / Gemini 云端合成。`
+      `无法连接本地 TTS 服务（${baseUrl}）。请先在本机启动 mlx_audio.server（例如：mlx_audio.server --host 127.0.0.1 --port 8001 --allowed-origins "*"），或前往「引擎与硬件」将 TTS 引擎切换为 Gemini 云端合成。`
     );
   }
   return new LocalServiceUnavailableError(

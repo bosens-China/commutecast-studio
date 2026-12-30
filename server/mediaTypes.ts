@@ -71,7 +71,7 @@ export interface SpeakerVoiceInput {
   style?: string;
 }
 
-export type VoiceSource = 'upload' | 'record' | 'voicedesign';
+export type VoiceSource = 'upload' | 'record' | 'voicedesign' | 'youtube';
 
 export interface VoiceProfile {
   id: string;
@@ -84,6 +84,12 @@ export interface VoiceProfile {
   byteSize: number;
   durationSec?: number;
   createdAt: number;
+}
+
+export interface EphemeralVoiceClip {
+  base64: string;
+  mimeType: string;
+  referenceText: string;
 }
 
 export interface PresetVoiceOption {
@@ -103,17 +109,13 @@ export interface LocalTtsCapabilities {
   detectedModels: string[];
   presetVoices: PresetVoiceOption[];
   supportsVoiceDesign: boolean;
+  demucsAvailable?: boolean;
   customVoiceCount: number;
   fallbackLevel: LocalFallbackLevel;
   hint: string;
 }
 
-type SpeakerBindingSource =
-  | 'voice-library'
-  | 'mimo-preset'
-  | 'gemini-preset'
-  | 'local-preset'
-  | 'local-default';
+type SpeakerBindingSource = 'voice-library' | 'gemini-preset' | 'local-preset' | 'local-default';
 
 export interface SpeakerBinding {
   speaker: string;
@@ -170,6 +172,7 @@ interface QueueBranchPayload {
   sourceAuthor?: string;
   sourceUrl?: string;
   allowDuplicateVoices?: boolean;
+  pronunciationHints?: Array<{ term: string; spoken: string }>;
 }
 
 interface QueueChapterPayload {
@@ -210,6 +213,8 @@ export interface QueueTask {
   mode?: PodcastMode;
   customNote: string;
   ttsEngine?: TtsEngine;
+  dualTtsCompare?: boolean;
+  cloneSourceSpeaker?: boolean;
   status: QueueTaskStatus;
   stage: QueueTaskStage;
   stageMessage: string;

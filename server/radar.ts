@@ -7,10 +7,8 @@ import {
   batchTranslateRadarItems,
   isGeminiConfigured,
   needsRadarTranslation,
-  pickWeeklyHighlightsWithAi,
 } from './radarTranslate.ts';
 import type {
-  RadarAiPick,
   RadarFeedError,
   RadarGroupId,
   RadarMonthOption,
@@ -179,8 +177,6 @@ export async function getRadarPayload(options: RadarFilterOptions = {}): Promise
     stale,
     errors: cache.errors,
     hasGeminiKey,
-    aiPicks: cache.aiPicks ?? [],
-    aiPicksAt: cache.aiPicksAt ?? null,
   };
 }
 
@@ -292,8 +288,6 @@ export async function refreshRadar(options?: {
       lastRefreshedAt: now,
       items: finalList,
       errors,
-      aiPicks: latest.aiPicks ?? [],
-      aiPicksAt: latest.aiPicksAt ?? null,
     });
   });
 
@@ -334,26 +328,4 @@ export async function translateCachedRadarItems(options?: {
   }
 
   return { translatedCount: res.translatedCount, skippedNoKey: res.skippedNoKey };
-}
-
-export async function generateRadarAiPicks(options?: {
-  days?: number;
-  month?: string;
-  minMinutes?: number;
-}): Promise<RadarAiPick[]> {
-  const [sources, cache] = await Promise.all([loadRadarSources(), loadRadarCache()]);
-  const enabledIds = new Set(sources.filter((s) => s.enabled).map((s) => s.id));
-  const pool = filterRadarItems(cache.items, enabledIds, {
-    days: options?.days ?? 30,
-    month: options?.month,
-    minMinutes: options?.minMinutes ?? 10,
-  });
-  const picks = await pickWeeklyHighlightsWithAi(pool);
-  await withRadarLock(async () => {
-    const latest = await loadRadarCache();
-    latest.aiPicks = picks;
-    latest.aiPicksAt = Date.now();
-    await saveRadarCache(latest);
-  });
-  return picks;
 }

@@ -124,8 +124,8 @@ describe('Legacy JSON one-time lossless migration & backup', () => {
         sourceAuthor: 'Legacy Author',
         createdAt: 1700000000000,
         durationSec: 120,
-        engineLabel: 'MiMo',
-        ttsEngine: 'mimo',
+        engineLabel: 'Gemini',
+        ttsEngine: 'gemini',
         speakers: ['主播'],
         outline: ['要点一'],
         segments: [{ id: 's1', speaker: '主播', style: '自然', text: '测试台词' }],
@@ -274,7 +274,6 @@ describe('Legacy JSON one-time lossless migration & backup', () => {
     const radarCache = await loadRadarCache();
     assert.equal(radarCache.items.length, 1);
     assert.equal(radarCache.items[0].videoId, 'vidLegacy01');
-    assert.equal(radarCache.aiPicks?.length, 1);
 
     const usageSummary = await getUsageSummary('all');
     assert.equal(usageSummary.totalCalls, 1);
@@ -417,8 +416,8 @@ describe('Source Projects, Chapters CRUD, Queue & Episode Linking', () => {
       sourceAuthor: 'Vite',
       createdAt: Date.now(),
       durationSec: 900,
-      engineLabel: 'MiMo',
-      ttsEngine: 'mimo',
+      engineLabel: 'Gemini',
+      ttsEngine: 'gemini',
       speakers: ['主播', '搭档'],
       outline: ['Rolldown'],
       segments: [],
@@ -441,8 +440,8 @@ describe('Source Projects, Chapters CRUD, Queue & Episode Linking', () => {
       sourceAuthor: 'Solo Author',
       createdAt: Date.now() + 1,
       durationSec: 300,
-      engineLabel: 'MiMo',
-      ttsEngine: 'mimo',
+      engineLabel: 'Gemini',
+      ttsEngine: 'gemini',
       speakers: ['主播'],
       outline: [],
       segments: [],
@@ -481,8 +480,8 @@ describe('Source Projects, Chapters CRUD, Queue & Episode Linking', () => {
       sourceAuthor: 'Vite',
       createdAt: Date.now(),
       durationSec: 900,
-      engineLabel: 'MiMo',
-      ttsEngine: 'mimo',
+      engineLabel: 'Gemini',
+      ttsEngine: 'gemini',
       speakers: ['主播', '搭档'],
       outline: ['Rolldown'],
       segments: [],

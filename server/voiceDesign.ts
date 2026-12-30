@@ -1,5 +1,3 @@
-import { getEffectiveMimoKey } from './config.ts';
-import { synthesizeWithMimo } from './mimoTts.ts';
 import type { VoiceProfile } from './types.ts';
 import { sanitizeLocalServiceUrl } from './urlSecurity.ts';
 import { buildLocalTtsSpeechPayload, detectLocalTtsCapabilities } from './voiceCapabilities.ts';
@@ -10,7 +8,7 @@ const STARTER_PACK_SPECS = [
     name: '陈默',
     persona: '沉稳男主播：声音浑厚清晰、节奏稳健，适合搭建框架与提炼核心结论',
     voiceDescription: '沉稳成熟的中国男性电台主播，吐字清晰、语速适中、有质感，适合开车收听',
-    referenceText: '早上好，欢迎来到晨途播客。今天开车路上，我们用十分钟把最核心的技术变化讲透。',
+    referenceText: '你好，欢迎来到耳畔播客。今天我们用十分钟，把最核心的技术变化讲透。',
   },
   {
     name: '小雨',
@@ -27,7 +25,7 @@ const STARTER_PACK_SPECS = [
 ] as const;
 
 const DEFAULT_DESIGN_SAMPLE_TEXT =
-  '早上好，欢迎收听晨途播客。今天开车路上，我们一起用最接地气的大白话把核心干货拆解清楚。';
+  '你好，欢迎收听耳畔播客。今天我们一起用最接地气的大白话，把核心干货拆解清楚。';
 
 export class VoiceDesignUnavailableError extends Error {
   readonly code = 'VOICE_DESIGN_UNAVAILABLE';
@@ -74,21 +72,18 @@ async function synthesizeViaLocalVoiceDesign(params: {
 }
 
 async function resolveVoiceDesignProvider(): Promise<{
-  provider: 'mimo' | 'local';
-  localBaseUrl?: string;
-  localModel?: string;
+  provider: 'local';
+  localBaseUrl: string;
+  localModel: string;
 }> {
-  const mimoKey = await getEffectiveMimoKey();
-  if (mimoKey) return { provider: 'mimo' };
-
   const localCaps = await detectLocalTtsCapabilities();
   if (localCaps.reachable && localCaps.supportsVoiceDesign) {
     return { provider: 'local', localBaseUrl: localCaps.baseUrl, localModel: localCaps.model };
   }
 
   throw new VoiceDesignUnavailableError(
-    '尚未配置可用的声线生成引擎，无法自动生成声线干声。',
-    '请先在左侧「密钥与用量」填写小米 MIMO_API_KEY（支持 mimo-v2.5-tts-voicedesign），或启动本地 Qwen3-TTS-VoiceDesign 服务；也可以在音色库手动上传/录制 3–10 秒干声。'
+    '尚未检测到支持 VoiceDesign 的本地声线生成引擎。',
+    '请先启动本地 Qwen3-TTS-VoiceDesign 服务，或在音色库直接上传/录制 3–10 秒参考干声（云端推荐使用 Gemini 预置音色）。'
   );
 }
 
@@ -97,7 +92,7 @@ export async function designSingleVoice(params: {
   voiceDesignPrompt: string;
   persona?: string;
   referenceText?: string;
-}): Promise<{ provider: 'mimo' | 'local'; voice: VoiceProfile }> {
+}): Promise<{ provider: 'local'; voice: VoiceProfile }> {
   const cleanName = params.name.trim();
   const cleanPrompt = params.voiceDesignPrompt.trim();
   if (!cleanName || !cleanPrompt) {
@@ -107,19 +102,12 @@ export async function designSingleVoice(params: {
   const resolved = await resolveVoiceDesignProvider();
   const sampleText = params.referenceText?.trim() || DEFAULT_DESIGN_SAMPLE_TEXT;
 
-  const audio =
-    resolved.provider === 'mimo'
-      ? await synthesizeWithMimo({
-          text: sampleText,
-          mode: 'voicedesign',
-          voiceDescription: cleanPrompt,
-        })
-      : await synthesizeViaLocalVoiceDesign({
-          baseUrl: resolved.localBaseUrl!,
-          model: resolved.localModel!,
-          text: sampleText,
-          voiceDescription: cleanPrompt,
-        });
+  const audio = await synthesizeViaLocalVoiceDesign({
+    baseUrl: resolved.localBaseUrl,
+    model: resolved.localModel,
+    text: sampleText,
+    voiceDescription: cleanPrompt,
+  });
 
   const voice = await saveGeneratedVoiceClip({
     audioBytes: audio.audioBytes,
@@ -134,7 +122,7 @@ export async function designSingleVoice(params: {
 
 export async function generateStarterVoicePack(options?: {
   overwrite?: boolean;
-}): Promise<{ provider: 'mimo' | 'local'; created: VoiceProfile[]; voices: VoiceProfile[] }> {
+}): Promise<{ provider: 'local'; created: VoiceProfile[]; voices: VoiceProfile[] }> {
   const resolved = await resolveVoiceDesignProvider();
   const existing = await listCustomVoices();
   const existingNames = new Set(existing.map((v) => v.name));
@@ -145,19 +133,12 @@ export async function generateStarterVoicePack(options?: {
       continue;
     }
 
-    const audio =
-      resolved.provider === 'mimo'
-        ? await synthesizeWithMimo({
-            text: spec.referenceText,
-            mode: 'voicedesign',
-            voiceDescription: spec.voiceDescription,
-          })
-        : await synthesizeViaLocalVoiceDesign({
-            baseUrl: resolved.localBaseUrl!,
-            model: resolved.localModel!,
-            text: spec.referenceText,
-            voiceDescription: spec.voiceDescription,
-          });
+    const audio = await synthesizeViaLocalVoiceDesign({
+      baseUrl: resolved.localBaseUrl,
+      model: resolved.localModel,
+      text: spec.referenceText,
+      voiceDescription: spec.voiceDescription,
+    });
 
     const profile = await saveGeneratedVoiceClip({
       audioBytes: audio.audioBytes,

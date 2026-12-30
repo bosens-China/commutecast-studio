@@ -4,13 +4,7 @@ import {
   hasLongCommonSubstring,
   normalizeForSimilarity,
 } from './longVideo/glossaryExtractor.ts';
-import type {
-  ChapterTargetMinutes,
-  PodcastMode,
-  ScriptSegment,
-  SpeechPacingPreset,
-  TtsEngine,
-} from './types.ts';
+import type { ChapterTargetMinutes, PodcastMode, ScriptSegment, TtsEngine } from './types.ts';
 
 export type ResolvedPodcastMode = 'solo' | 'dual' | 'multi';
 
@@ -32,12 +26,18 @@ export interface RewriteChapterDraft {
   segments: ScriptSegment[];
 }
 
+export interface PronunciationHint {
+  term: string;
+  spoken: string;
+}
+
 export interface RewriteDraft {
   title: string;
   mode: ResolvedPodcastMode;
   modeReason: string;
   cast: CastMember[];
   chapters: RewriteChapterDraft[];
+  pronunciationHints?: PronunciationHint[];
 }
 
 export interface ValidationIssue {
@@ -68,7 +68,6 @@ export interface ValidateRewriteOptions {
   sourceCharCount: number;
   targetChapterMinutes: ChapterTargetMinutes | number;
   ttsEngine?: TtsEngine;
-  speechPacing?: SpeechPacingPreset;
   minCharsOverride?: number;
   expectedOutlineTerms?: string[];
   /** When true, scans all prior segments globally instead of only a local window of 6. */
@@ -100,8 +99,8 @@ const STAGE_DIRECTION_REGEX =
   /[（([【]\s*(?:笑声?|大笑|轻笑|鼓掌|掌声|叹气|停顿|音乐起|片头曲|BGM|音效|咳嗽|沉默)\s*[）)\]】]/i;
 const VISUAL_POINTER_REGEX =
   /看屏幕|如图所示|如图表|画面左|画面右|屏幕左|屏幕右|点击这个按钮|点开这个按钮|看这行代码|看这张图|(?:看|翻到|打开|注意|展示|这张|这页|上面那张|这页里|下一页)\s*(?:幻灯片|PPT|Slide)|把镜头转/i;
-const PROMPT_LEAK_REGEX = /听觉小锚点|听觉锚点|听觉小结|分节进度/;
-const TYPO_GLOSSARY_REGEX = /九芬之|全球安装\s*[A-Za-z0-9@._-]/;
+const PROMPT_LEAK_REGEX =
+  /听觉小锚点|听觉锚点|听觉小结|分节进度|第\s*\d+\s*\/\s*\d+\s*节|下一小?节/;
 const URL_REGEX = /https?:\/\/\S+/i;
 const DIRTY_SPEAKER_REGEX = /[〔〕【】[\]<>]/;
 
@@ -109,7 +108,6 @@ function getMinChapterChars(
   targetMinutes: ChapterTargetMinutes | number,
   sourceCharCount: number,
   ttsEngine?: TtsEngine,
-  speechPacing?: SpeechPacingPreset,
   minCharsOverride?: number
 ): number {
   if (
@@ -119,7 +117,7 @@ function getMinChapterChars(
   ) {
     return Math.round(minCharsOverride);
   }
-  const rate = getSpeechRateCharsPerMin(ttsEngine, speechPacing);
+  const rate = getSpeechRateCharsPerMin(ttsEngine);
   const safeMinutes = Math.max(5, Number(targetMinutes) || 45);
   const longFloor = Math.round(MIN_LONG_MINUTES * rate * 0.78);
   const idealMin =
@@ -181,7 +179,6 @@ export function validateRewriteDraft(
     [(t) => STAGE_DIRECTION_REGEX.test(t), '台词含舞台动作括号说明（如笑声/鼓掌）'],
     [(t) => VISUAL_POINTER_REGEX.test(t), '台词含视觉指代词（如看屏幕/如图/看这张幻灯片）'],
     [(t) => PROMPT_LEAK_REGEX.test(t), '台词泄露内部提示词术语（如听觉小锚点/分节进度）'],
-    [(t) => TYPO_GLOSSARY_REGEX.test(t), '台词含明显错别字或机器直译错误（如九芬之/全球安装）'],
   ];
   for (const [check, label] of hygieneChecks) {
     const hit = allSegments.find((s) => check(s.text));
@@ -224,7 +221,6 @@ export function validateRewriteDraft(
     options.targetChapterMinutes,
     options.sourceCharCount,
     options.ttsEngine,
-    options.speechPacing,
     options.minCharsOverride
   );
   const totalSpokenChars = allSegments.reduce((sum, s) => sum + s.text.trim().length, 0);

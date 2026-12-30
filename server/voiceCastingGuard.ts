@@ -1,4 +1,3 @@
-import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES } from './mimoTts.ts';
 import type {
   SpeakerBinding,
   TtsEngine,
@@ -6,6 +5,7 @@ import type {
   VoiceCastingValidationResult,
   VoiceProfile,
 } from './types.ts';
+import { GEMINI_PRESET_VOICES } from './voiceCapabilities.ts';
 
 export class VoiceCastingBlockedError extends Error {
   readonly status = 409;
@@ -45,10 +45,6 @@ function resolveEffectiveVoiceKey(
     return `${binding.source}:${voiceId}`;
   }
 
-  if (ttsEngine === 'mimo') {
-    const fallback = MIMO_PRESET_VOICES[(idx + 1) % MIMO_PRESET_VOICES.length];
-    return `mimo-preset:${fallback.id}`;
-  }
   if (ttsEngine === 'gemini') {
     const fallback = GEMINI_PRESET_VOICES[idx % GEMINI_PRESET_VOICES.length];
     return `gemini-preset:${fallback.id}`;

@@ -51,18 +51,10 @@ export interface RadarFeedError {
   message: string;
 }
 
-export interface RadarAiPick {
-  videoId: string;
-  title: string;
-  reason: string;
-}
-
 export interface RadarCacheData {
   lastRefreshedAt: number | null;
   items: RadarVideoItem[];
   errors: RadarFeedError[];
-  aiPicks?: RadarAiPick[];
-  aiPicksAt?: number | null;
 }
 
 export interface RadarVideoView extends RadarVideoItem {
@@ -87,6 +79,4 @@ export interface RadarPayload {
   stale: boolean;
   errors: RadarFeedError[];
   hasGeminiKey: boolean;
-  aiPicks: RadarAiPick[];
-  aiPicksAt: number | null;
 }

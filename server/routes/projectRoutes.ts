@@ -2,16 +2,16 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { loadConfig } from '../config.ts';
 import { deleteProject, getProjectById, listProjects } from '../db/projectsRepo.ts';
+import { buildBindingsForSpeakers } from '../directScriptParser.ts';
 import { ensureYouTubeProject, planProjectById } from '../longVideo/projectService.ts';
 import { batchQueue } from '../queue.ts';
 import type {
   ChapterTargetMinutes,
   CookiesBrowser,
   GeminiRewriteModel,
-  SpeakerBinding,
   TtsEngine,
 } from '../types.ts';
-import { detectLocalTtsCapabilities } from '../voiceCapabilities.ts';
+import { resolveLocalVoiceContext } from '../voiceCapabilities.ts';
 import { assertSpeakerVoiceBindings, VoiceCastingBlockedError } from '../voiceCastingGuard.ts';
 import { listCustomVoices } from '../voices.ts';
 
@@ -20,7 +20,7 @@ const TARGET_MIN_SCHEMA = z
   .optional();
 const MODEL_SCHEMA = z.enum(['gemini-3.5-flash-lite', 'gemini-helium']).optional();
 const MODE_SCHEMA = z.enum(['auto', 'solo', 'dual', 'multi']).optional();
-const ENGINE_SCHEMA = z.enum(['mimo', 'local', 'gemini']).optional();
+const ENGINE_SCHEMA = z.enum(['local', 'gemini']).optional();
 const COOKIES_SCHEMA = z.enum(['none', 'chrome', 'safari', 'edge', 'firefox', 'arc']).optional();
 
 const fromYouTubeSchema = z.object({
@@ -133,7 +133,7 @@ export function mountProjectRoutes(app: Hono): void {
 
     try {
       const effectiveEngine: TtsEngine =
-        parsed.data.ttsEngine ?? (await loadConfig()).ttsEngine ?? 'mimo';
+        parsed.data.ttsEngine ?? (await loadConfig()).ttsEngine ?? 'gemini';
       const selectedChapters = project.chapters.filter((ch) =>
         parsed.data.chapterIds.includes(ch.id)
       );
@@ -145,28 +145,24 @@ export function mountProjectRoutes(app: Hono): void {
             (ch) => ch.suggestedMode === 'dual' || ch.suggestedMode === 'multi'
           ));
       if (effectiveEngine === 'local' && needsMultiSpeaker && !parsed.data.allowDuplicateVoices) {
+        const config = await loadConfig();
         const customVoices = await listCustomVoices();
-        const localCaps = await detectLocalTtsCapabilities({
-          customVoiceCount: customVoices.length,
-        });
-        const localPresetIds = localCaps.presetVoices.map((v) => v.id);
+        const localCtx = await resolveLocalVoiceContext(config, customVoices);
         const speakers = ['主播', '搭档'];
-        const localPool: Array<Pick<SpeakerBinding, 'source' | 'voiceId'>> = [
-          ...customVoices.map((v) => ({ source: 'voice-library' as const, voiceId: v.id })),
-          ...localPresetIds.map((id) => ({ source: 'local-preset' as const, voiceId: id })),
-        ];
-        const autoBindings: SpeakerBinding[] = speakers.map((speaker, idx) => {
-          const picked = localPool[idx] ?? localPool[0];
-          return picked
-            ? { speaker, source: picked.source, voiceId: picked.voiceId }
-            : { speaker, source: 'local-default', voiceId: 'default' };
-        });
+        const autoBindings = buildBindingsForSpeakers(
+          speakers,
+          'local',
+          localCtx.effectiveCustomVoices,
+          [],
+          localCtx.localPresetIds,
+          config.defaultHostVoiceId
+        );
         assertSpeakerVoiceBindings({
           speakers,
           speakerBindings: autoBindings,
           ttsEngine: 'local',
-          customVoices,
-          localPresetIds,
+          customVoices: localCtx.effectiveCustomVoices,
+          localPresetIds: localCtx.localPresetIds,
           allowDuplicateVoices: false,
         });
       }

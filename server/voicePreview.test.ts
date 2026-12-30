@@ -30,24 +30,16 @@ async function withTempHome<T>(fn: (homeDir: string) => Promise<T>): Promise<T> 
 
 describe('Preset Voice Audition & Local Cache', () => {
   it('validates engine/voiceId allowlists and chooses language-matched sample text', () => {
-    const zh = validatePreviewRequest('mimo', '白桦');
-    assert.equal(zh.voiceId, '白桦');
-    assert.match(zh.sampleText, /晨途播客工坊/);
-
-    const en = validatePreviewRequest('mimo', 'Mia');
-    assert.equal(en.voiceId, 'Mia');
-    assert.match(en.sampleText, /CommuteCast Studio/);
-
     const gem = validatePreviewRequest('gemini', 'Kore');
     assert.equal(gem.voiceId, 'Kore');
+    assert.match(gem.sampleText, /耳畔播客/);
 
     const local = validatePreviewRequest('local', 'Vivian');
     assert.equal(local.voiceId, 'Vivian');
 
-    assert.throws(
-      () => validatePreviewRequest('mimo', 'nonexistent_voice'),
-      VoicePreviewValidationError
-    );
+    const localEn = validatePreviewRequest('local', '英文女');
+    assert.match(localEn.sampleText, /EarFlow/);
+
     assert.throws(
       () => validatePreviewRequest('gemini', 'InvalidSpeaker'),
       VoicePreviewValidationError
@@ -61,10 +53,10 @@ describe('Preset Voice Audition & Local Cache', () => {
   it('guards preview audio path strictly within voice-previews directory', async () => {
     await withTempHome(async () => {
       assert.equal(resolveSafeVoicePreviewPath('../config.json'), null);
-      assert.equal(resolveSafeVoicePreviewPath('mimo-1234.txt'), null);
+      assert.equal(resolveSafeVoicePreviewPath('gemini-1234.txt'), null);
       assert.equal(resolveSafeVoicePreviewPath('evil-0123456789abcdef.wav'), null);
 
-      const safe = resolveSafeVoicePreviewPath('mimo-0123456789abcdef.wav');
+      const safe = resolveSafeVoicePreviewPath('gemini-0123456789abcdef.wav');
       assert.ok(safe);
       assert.equal(safe.mimeType, 'audio/wav');
       assert.ok(safe.filePath.startsWith(path.resolve(getVoicePreviewsRootDir())));
@@ -80,15 +72,15 @@ describe('Preset Voice Audition & Local Cache', () => {
       const badRes = await app.request('/api/voices/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engine: 'mimo', voiceId: 'not-a-real-preset' }),
+        body: JSON.stringify({ engine: 'gemini', voiceId: 'not-a-real-preset' }),
       });
       assert.equal(badRes.status, 400);
 
-      // Seed a cached WAV clip for MiMo default preset (`mimo-v2.5-tts` default model)
+      // Seed a cached WAV clip for Gemini default preset
       const stem = buildPreviewCacheStem({
-        engine: 'mimo',
-        voiceId: '白桦',
-        modelScope: 'mimo-v2.5-tts',
+        engine: 'gemini',
+        voiceId: 'Kore',
+        modelScope: '',
       });
       const cacheKey = `${stem}.wav`;
       const fakeWav = Buffer.from(
@@ -99,7 +91,7 @@ describe('Preset Voice Audition & Local Cache', () => {
       const okRes = await app.request('/api/voices/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engine: 'mimo', voiceId: '白桦' }),
+        body: JSON.stringify({ engine: 'gemini', voiceId: 'Kore' }),
       });
       assert.equal(okRes.status, 200);
       const data = (await okRes.json()) as {
@@ -127,6 +119,54 @@ describe('Preset Voice Audition & Local Cache', () => {
       const badAudio = await app.request('/api/voices/preview/..%2Fconfig.json');
       assert.equal(badAudio.status, 400);
     });
+  });
+
+  it('routes local preset preview from Base model config to CustomVoice automatically', async () => {
+    const requestedModels: string[] = [];
+    const fakeWav = Buffer.from(
+      'RIFF$\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00'
+    );
+    const server = http.createServer((req, res) => {
+      if (req.url === '/v1/audio/speech' && req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model?: string };
+          if (parsed.model) requestedModels.push(parsed.model);
+          res.writeHead(200, { 'Content-Type': 'audio/wav' });
+          res.end(fakeWav);
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    try {
+      await withTempHome(async () => {
+        await ensureAppDirs();
+        await saveConfig({
+          ttsEngine: 'local',
+          ttsLocalBaseUrl: `http://127.0.0.1:${port}`,
+          ttsLocalModel: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base',
+        });
+        const { app } = createApp();
+        const res = await app.request('/api/voices/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ engine: 'local', voiceId: 'Vivian' }),
+        });
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { ok: boolean; cached: boolean; audioUrl: string };
+        assert.equal(body.ok, true);
+        assert.equal(body.cached, false);
+        assert.deepEqual(requestedModels, ['Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice']);
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it('updates saved voices via PATCH /api/voices/:id and handles 404/400 cleanly', async () => {

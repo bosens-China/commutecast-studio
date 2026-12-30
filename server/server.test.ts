@@ -235,7 +235,7 @@ describe('youtube parsing, windowing & skill export', () => {
     });
     assert.ok(md.includes('CommuteCast Studio'));
     assert.ok(md.includes('运行时动态补充栏'));
-    assert.ok(md.includes('双人深度对谈'));
+    assert.ok(md.includes('平等同行对谈'));
     assert.ok(md.includes('模式 B 两步协作法'));
     assert.ok(md.includes('[00:00:00] Welcome to ViteConf 2026.'));
   });

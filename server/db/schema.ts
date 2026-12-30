@@ -2,6 +2,8 @@ import type { DatabaseSync } from 'node:sqlite';
 
 const SCHEMA_VERSION_V1 = 1;
 const SCHEMA_VERSION_V2 = 2;
+const SCHEMA_VERSION_V3 = 3;
+const SCHEMA_VERSION_V4 = 4;
 
 const SCHEMA_V1_DDL = `
 CREATE TABLE IF NOT EXISTS source_projects (
@@ -72,7 +74,7 @@ CREATE TABLE IF NOT EXISTS episodes (
   created_at INTEGER NOT NULL,
   duration_sec REAL NOT NULL DEFAULT 0,
   engine_label TEXT NOT NULL DEFAULT '',
-  tts_engine TEXT NOT NULL DEFAULT 'mimo',
+  tts_engine TEXT NOT NULL DEFAULT 'gemini',
   speakers_json TEXT NOT NULL DEFAULT '[]',
   outline_json TEXT NOT NULL DEFAULT '[]',
   segments_json TEXT NOT NULL DEFAULT '[]',
@@ -125,6 +127,8 @@ CREATE TABLE IF NOT EXISTS queue_tasks (
   mode TEXT,
   custom_note TEXT NOT NULL DEFAULT '',
   tts_engine TEXT,
+  dual_tts_compare INTEGER NOT NULL DEFAULT 0,
+  clone_source_speaker INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'queued',
   stage TEXT NOT NULL DEFAULT 'idle',
   stage_message TEXT NOT NULL DEFAULT '',
@@ -254,6 +258,56 @@ export function applySchemaMigrations(db: DatabaseSync): void {
       db.prepare(
         'INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
       ).run(SCHEMA_VERSION_V2, 'v5_chapter_recommended_minutes', Date.now());
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  const appliedV3 = db
+    .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+    .get(SCHEMA_VERSION_V3) as { version: number } | undefined;
+
+  if (!appliedV3) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const cols = db.prepare('PRAGMA table_info(queue_tasks)').all() as Array<{
+        name: string;
+      }>;
+      const colNames = new Set(cols.map((c) => c.name));
+      if (!colNames.has('dual_tts_compare')) {
+        db.exec('ALTER TABLE queue_tasks ADD COLUMN dual_tts_compare INTEGER NOT NULL DEFAULT 0');
+      }
+      db.prepare(
+        'INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
+      ).run(SCHEMA_VERSION_V3, 'v6_queue_dual_tts_compare', Date.now());
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  const appliedV4 = db
+    .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+    .get(SCHEMA_VERSION_V4) as { version: number } | undefined;
+
+  if (!appliedV4) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const cols = db.prepare('PRAGMA table_info(queue_tasks)').all() as Array<{
+        name: string;
+      }>;
+      const colNames = new Set(cols.map((c) => c.name));
+      if (!colNames.has('clone_source_speaker')) {
+        db.exec(
+          'ALTER TABLE queue_tasks ADD COLUMN clone_source_speaker INTEGER NOT NULL DEFAULT 0'
+        );
+      }
+      db.prepare(
+        'INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
+      ).run(SCHEMA_VERSION_V4, 'v7_queue_clone_source_speaker', Date.now());
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');

@@ -1,9 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { z } from 'zod';
 import { ensureAppDirs, getConfigFilePath, getDefaultOutputDir } from './appPaths.ts';
-import { SPEECH_PACING_ENUM } from './appSchemas.ts';
-import type { AppConfig, PublicConfig } from './types.ts';
-import { localServiceUrlSchema, mimoBaseUrlSchema } from './urlSecurity.ts';
+import type { AppConfig, GeminiKeyPolicy, GeminiRewriteModel, PublicConfig } from './types.ts';
+import { localServiceUrlSchema } from './urlSecurity.ts';
 
 export {
   ensureAppDirs,
@@ -33,17 +33,15 @@ export const configPatchSchema = z.object({
   asrLocalBaseUrl: localServiceUrlSchema.optional(),
   asrLocalModel: z.string().min(1).max(200).optional(),
   ttsMode: z.enum(['cloud', 'local']).optional(),
-  ttsEngine: z.enum(['mimo', 'local', 'gemini']).optional(),
+  ttsEngine: z.enum(['local', 'gemini']).optional(),
   ttsLocalBaseUrl: localServiceUrlSchema.optional(),
   ttsLocalModel: z.string().min(1).max(200).optional(),
-  mimoModel: z.string().min(1).max(120).optional(),
-  mimoBaseUrl: mimoBaseUrlSchema.optional(),
   preferredHardware: z.enum(['m1-pro', 'rx-7700xt']).optional(),
   defaultWindowMinutes: z.number().int().min(10).max(120).optional(),
   defaultChapterTargetMinutes: z
     .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
     .optional(),
-  speechPacing: SPEECH_PACING_ENUM.optional(),
+  defaultHostVoiceId: z.string().max(80).optional(),
   listenerProfile: z.string().max(1200).optional(),
   setupCompleted: z.boolean().optional(),
   workflowProfile: z.enum(['hybrid-free', 'cloud-full', 'local-offline']).optional(),
@@ -55,29 +53,28 @@ export const configPatchSchema = z.object({
   geminiApiKey: z.string().max(256).optional(),
   geminiFreeApiKey: z.string().max(256).optional(),
   geminiPaidApiKey: z.string().max(256).optional(),
-  mimoApiKey: z.string().max(256).optional(),
 });
 
 export type ConfigPatch = z.infer<typeof configPatchSchema>;
 
 function getDefaultConfig(): AppConfig {
+  const isMacArm64 = process.platform === 'darwin' && process.arch === 'arm64';
   return {
     host: '127.0.0.1',
     port: 3000,
     outputDir: getDefaultOutputDir(),
     asrMode: 'cloud',
     asrLocalBaseUrl: 'http://127.0.0.1:8000',
-    asrLocalModel: 'Qwen/Qwen3-ASR-1.7B',
+    asrLocalModel: isMacArm64 ? 'mlx-community/Qwen3-ASR-1.7B-8bit' : 'Qwen/Qwen3-ASR-1.7B',
     ttsMode: 'cloud',
-    ttsEngine: 'mimo',
+    ttsEngine: 'gemini',
     ttsLocalBaseUrl: 'http://127.0.0.1:8001',
-    ttsLocalModel: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit',
-    mimoModel: 'mimo-v2.5-tts',
-    mimoBaseUrl: 'https://api.xiaomimimo.com/v1',
-    preferredHardware: 'm1-pro',
+    ttsLocalModel: isMacArm64
+      ? 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit'
+      : 'Qwen/Qwen3-TTS-12Hz-1.7B-Base',
+    preferredHardware: isMacArm64 ? 'm1-pro' : 'rx-7700xt',
     defaultWindowMinutes: 45,
     defaultChapterTargetMinutes: 45,
-    speechPacing: 'balanced',
     listenerProfile: '',
     setupCompleted: false,
     workflowProfile: 'hybrid-free',
@@ -101,14 +98,43 @@ export async function loadConfig(): Promise<AppConfig> {
   const filePath = getConfigFilePath();
   try {
     const raw = await fs.readFile(filePath, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<AppConfig>;
-    const validated = configPatchSchema.partial().safeParse(parsed);
-    if (!validated.success) return defaults;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    // Gracefully migrate legacy config.json files that stored deprecated mimo or speechPacing fields
+    const sanitized: Record<string, unknown> = { ...parsed };
+    if (sanitized.ttsEngine !== 'local' && sanitized.ttsEngine !== 'gemini') {
+      if (sanitized.ttsEngine !== undefined) sanitized.ttsEngine = 'gemini';
+    }
+    if (
+      typeof sanitized.defaultChapterTargetMinutes === 'number' &&
+      sanitized.defaultChapterTargetMinutes > 45
+    ) {
+      sanitized.defaultChapterTargetMinutes = 45;
+    }
+    if (typeof sanitized.asrLocalModel === 'string' && /0\.6b/i.test(sanitized.asrLocalModel)) {
+      sanitized.asrLocalModel = defaults.asrLocalModel;
+    }
+    if (typeof sanitized.ttsLocalModel === 'string' && /0\.6b/i.test(sanitized.ttsLocalModel)) {
+      sanitized.ttsLocalModel = defaults.ttsLocalModel;
+    }
+    delete sanitized.mimoModel;
+    delete sanitized.mimoBaseUrl;
+    delete sanitized.mimoApiKey;
+    delete sanitized.speechPacing;
+
+    // Validate field-by-field so one invalid/legacy value never wipes valid API keys or settings
+    const fieldSchemas = configPatchSchema.shape as Record<string, z.ZodTypeAny>;
+    const validPatch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(sanitized)) {
+      const schema = fieldSchemas[key];
+      if (!schema || value === undefined) continue;
+      const res = schema.safeParse(value);
+      if (res.success) validPatch[key] = res.data;
+    }
     const merged: AppConfig = {
       ...defaults,
-      ...validated.data,
+      ...(validPatch as Partial<AppConfig>),
     };
-    if (!validated.data.ttsEngine && validated.data.ttsMode === 'local') {
+    if (!validPatch.ttsEngine && validPatch.ttsMode === 'local') {
       merged.ttsEngine = 'local';
     }
     if (!merged.geminiFreeApiKey && merged.geminiApiKey) {
@@ -131,16 +157,16 @@ export async function saveConfig(patch: ConfigPatch): Promise<AppConfig> {
   if (validated.listenerProfile !== undefined) {
     next.listenerProfile = validated.listenerProfile.trim();
   }
+  if (validated.defaultHostVoiceId !== undefined) {
+    const trimmedHost = validated.defaultHostVoiceId.trim();
+    if (trimmedHost) next.defaultHostVoiceId = trimmedHost;
+    else delete next.defaultHostVoiceId;
+  }
 
   if (validated.ttsEngine) {
     next.ttsMode = validated.ttsEngine === 'local' ? 'local' : 'cloud';
   } else if (validated.ttsMode) {
-    next.ttsEngine =
-      validated.ttsMode === 'local'
-        ? 'local'
-        : current.ttsEngine === 'local'
-          ? 'mimo'
-          : current.ttsEngine;
+    next.ttsEngine = validated.ttsMode === 'local' ? 'local' : 'gemini';
   }
 
   // Support legacy geminiApiKey alias mapped cleanly to geminiFreeApiKey
@@ -165,19 +191,37 @@ export async function saveConfig(patch: ConfigPatch): Promise<AppConfig> {
     next.geminiPaidApiKey = current.geminiPaidApiKey;
   }
 
-  if (validated.mimoApiKey === '') {
-    delete next.mimoApiKey;
-  } else if (validated.mimoApiKey !== undefined) {
-    next.mimoApiKey = validated.mimoApiKey.trim();
-  } else {
-    next.mimoApiKey = current.mimoApiKey;
-  }
-
   await ensureAppDirs(next.outputDir);
   const configPath = getConfigFilePath();
-  await fs.writeFile(configPath, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 });
-  await fs.chmod(configPath, 0o600).catch(() => undefined);
+  const tmpPath = `${configPath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    await fs.writeFile(tmpPath, `${JSON.stringify(next, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    await fs.chmod(tmpPath, 0o600).catch(() => undefined);
+    await fs.rename(tmpPath, configPath);
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => undefined);
+    throw err;
+  }
   return next;
+}
+
+export async function resolveDefaultRewriteModel(
+  pinnedModel?: GeminiRewriteModel,
+  explicitPolicy?: GeminiKeyPolicy
+): Promise<GeminiRewriteModel> {
+  if (pinnedModel) {
+    return pinnedModel === 'gemini-3.5-flash-lite' ? 'gemini-3.5-flash-lite' : 'gemini-helium';
+  }
+  const resolved = await resolveGeminiKeys();
+  const policy = explicitPolicy ?? resolved.policy;
+  const hasPaidKey = Boolean(resolved.paid.value);
+  if (policy === 'free-only' || !hasPaidKey) {
+    return 'gemini-3.5-flash-lite';
+  }
+  return 'gemini-helium';
 }
 
 function resolveKeyFromEnvOrConfig(
@@ -207,24 +251,17 @@ export async function resolveGeminiKeys(): Promise<{
   return { free, paid, policy: cfg.geminiKeyPolicy };
 }
 
-export async function getEffectiveMimoKey(): Promise<string> {
-  const cfg = await loadConfig();
-  return resolveKeyFromEnvOrConfig(['MIMO_API_KEY'], cfg.mimoApiKey).value;
-}
-
 export function toPublicConfig(config: AppConfig): PublicConfig {
   const free = resolveKeyFromEnvOrConfig(
     ['GEMINI_FREE_API_KEY', 'GEMINI_API_KEY'],
     config.geminiFreeApiKey || config.geminiApiKey
   );
   const paid = resolveKeyFromEnvOrConfig(['GEMINI_PAID_API_KEY'], config.geminiPaidApiKey);
-  const mimo = resolveKeyFromEnvOrConfig(['MIMO_API_KEY'], config.mimoApiKey);
   const primaryGemini = free.value ? free : paid;
   const {
     geminiApiKey: _legacy,
     geminiFreeApiKey: _free,
     geminiPaidApiKey: _paid,
-    mimoApiKey: _mimo,
     ...rest
   } = config;
   return {
@@ -232,15 +269,12 @@ export function toPublicConfig(config: AppConfig): PublicConfig {
     hasGeminiApiKey: free.value.length > 0 || paid.value.length > 0,
     hasGeminiFreeKey: free.value.length > 0,
     hasGeminiPaidKey: paid.value.length > 0,
-    hasMimoApiKey: mimo.value.length > 0,
     geminiKeySource: primaryGemini.source,
     geminiFreeKeySource: free.source,
     geminiPaidKeySource: paid.source,
-    mimoKeySource: mimo.source,
     geminiApiKeyMasked: maskSecret(primaryGemini.value),
     geminiFreeKeyMasked: maskSecret(free.value),
     geminiPaidKeyMasked: maskSecret(paid.value),
-    mimoApiKeyMasked: maskSecret(mimo.value),
   };
 }
 

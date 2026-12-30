@@ -2,17 +2,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ensureAppDirs, getVoicePreviewsRootDir, loadConfig } from './config.ts';
-import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES, synthesizeWithMimo } from './mimoTts.ts';
+import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
 import { synthesizeCloudTts, synthesizeSegmentViaLocalProxy } from './tts.ts';
 import type { PresetVoiceOption, TtsEngine } from './types.ts';
+import { GEMINI_PRESET_VOICES, resolveLocalPresetModel } from './voiceCapabilities.ts';
 
 const VALID_LOCAL_VOICE_ID = /^[a-zA-Z0-9_\u4e00-\u9fff.-]{1,64}$/;
-const VALID_CACHE_KEY = /^(mimo|gemini|local)-[a-f0-9]{16}\.(wav|mp3)$/;
+const VALID_CACHE_KEY = /^(gemini|local)-[a-f0-9]{16}\.(wav|mp3)$/;
 
-const SAMPLE_TEXT_ZH = '你好，欢迎收听晨途播客工坊。今天我们用轻松聊天的方式，把复杂内容讲明白。';
+const SAMPLE_TEXT_ZH = '你好，欢迎收听耳畔播客。今天我们用轻松聊天的方式，把复杂内容讲明白。';
 const SAMPLE_TEXT_EN =
-  "Hi there, welcome to CommuteCast Studio. Let's turn complex ideas into an easy listen.";
-const PREVIEW_CACHE_VERSION = 'v1';
+  "Hi there, welcome to EarFlow. Let's turn complex ideas into an easy listen.";
+const PREVIEW_CACHE_VERSION = 'v2';
 
 export class VoicePreviewValidationError extends Error {
   constructor(message: string) {
@@ -32,7 +33,6 @@ export interface VoicePreviewResult {
 const inFlightPreviews = new Map<string, Promise<VoicePreviewResult>>();
 
 function findPresetMeta(engine: TtsEngine, voiceId: string): PresetVoiceOption | undefined {
-  if (engine === 'mimo') return MIMO_PRESET_VOICES.find((v) => v.id === voiceId);
   if (engine === 'gemini') return GEMINI_PRESET_VOICES.find((v) => v.id === voiceId);
   return undefined;
 }
@@ -48,15 +48,6 @@ export function validatePreviewRequest(
   const voiceId = rawVoiceId.trim();
   if (!voiceId) {
     throw new VoicePreviewValidationError('请指定要试听的音色 ID。');
-  }
-
-  if (engine === 'mimo') {
-    const meta = findPresetMeta('mimo', voiceId);
-    if (!meta) {
-      throw new VoicePreviewValidationError(`不支持的 MiMo 预置音色：${voiceId}`);
-    }
-    const sampleText = meta.language === 'en' ? SAMPLE_TEXT_EN : SAMPLE_TEXT_ZH;
-    return { engine, voiceId: meta.id, sampleText };
   }
 
   if (engine === 'gemini') {
@@ -144,9 +135,9 @@ export async function generateOrGetVoicePreview(params: {
 }): Promise<VoicePreviewResult> {
   const { engine, voiceId, sampleText } = validatePreviewRequest(params.engine, params.voiceId);
   const config = await loadConfig();
-  const modelScope =
-    engine === 'local' ? config.ttsLocalModel : engine === 'mimo' ? config.mimoModel : '';
-  const stem = buildPreviewCacheStem({ engine, voiceId, modelScope });
+  const effectiveLocalModel =
+    engine === 'local' ? resolveLocalPresetModel(config.ttsLocalModel) : '';
+  const stem = buildPreviewCacheStem({ engine, voiceId, modelScope: effectiveLocalModel });
 
   const existing = await findExistingPreviewFile(stem);
   if (existing) {
@@ -166,15 +157,7 @@ export async function generateOrGetVoicePreview(params: {
     let audioBytes: Buffer;
     let ext: '.wav' | '.mp3' = '.wav';
 
-    if (engine === 'mimo') {
-      const res = await synthesizeWithMimo({
-        text: sampleText,
-        voiceId,
-        mode: 'preset',
-      });
-      audioBytes = res.audioBytes;
-      ext = res.mimeType.includes('mpeg') || res.mimeType.includes('mp3') ? '.mp3' : '.wav';
-    } else if (engine === 'gemini') {
+    if (engine === 'gemini') {
       const res = await synthesizeCloudTts({
         segments: [
           {
@@ -196,11 +179,11 @@ export async function generateOrGetVoicePreview(params: {
     } else {
       const res = await synthesizeSegmentViaLocalProxy({
         baseUrl: config.ttsLocalBaseUrl,
-        model: config.ttsLocalModel,
+        model: effectiveLocalModel,
         text: sampleText,
         voice: voiceId,
         style: '自然清晰、语速从容的中文播客讲述',
-        speed: 0.94,
+        speed: resolveSpeechPacingProfile().localTempoFactor,
       });
       audioBytes = res.audioBytes;
       ext = res.ext === '.mp3' ? '.mp3' : '.wav';

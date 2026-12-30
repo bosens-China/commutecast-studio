@@ -1,10 +1,9 @@
-import { loadConfig } from '../config.ts';
+import { resolveDefaultRewriteModel } from '../config.ts';
 import { executeWithGeminiPool } from '../geminiPool.ts';
 import type {
   ChapterTargetMinutes,
   GeminiKeyPolicy,
   GeminiRewriteModel,
-  SpeechPacingPreset,
   TranscriptLine,
 } from '../types.ts';
 import { recordUsage } from '../usage.ts';
@@ -33,7 +32,6 @@ export interface PlanChaptersInput {
   videoDescription?: string;
   durationSec?: number;
   targetChapterMinutes?: ChapterTargetMinutes;
-  speechPacing?: SpeechPacingPreset;
   model?: GeminiRewriteModel;
   keyPolicy?: GeminiKeyPolicy;
   jobId?: string;
@@ -127,13 +125,7 @@ async function resolvePlannerStageModels(
   if (pinnedModel) {
     return { mapModel: pinnedModel, reduceModel: pinnedModel, singlePassModel: pinnedModel };
   }
-  const policy =
-    explicitPolicy ??
-    (await loadConfig()
-      .then((c) => c.geminiKeyPolicy)
-      .catch(() => 'free-first-fallback-paid' as GeminiKeyPolicy));
-  const strong: GeminiRewriteModel =
-    policy === 'free-only' ? 'gemini-3.5-flash-lite' : 'gemini-helium';
+  const strong = await resolveDefaultRewriteModel(undefined, explicitPolicy);
   return {
     mapModel: 'gemini-3.5-flash-lite' as GeminiRewriteModel,
     reduceModel: strong,
@@ -157,8 +149,7 @@ export async function planVideoChapters(
 
   const stageModels = await resolvePlannerStageModels(input.model, input.keyPolicy);
   const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 45;
-  const speechPacing: SpeechPacingPreset = input.speechPacing ?? 'balanced';
-  const systemInstruction = buildPlannerSystemInstruction(speechPacing);
+  const systemInstruction = buildPlannerSystemInstruction();
   const maxSinglePassChars = input.maxSinglePassChars ?? 140_000;
   const maxCharsPerChunk = input.maxCharsPerChunk ?? 120_000;
   const shouldRecord = input.recordUsageEnabled ?? caller === defaultPlannerCaller;
@@ -247,11 +238,11 @@ export async function planVideoChapters(
     Math.ceil(effectiveDurationSec / 3600)
   );
   const chapterSizingGuidance = isUltraLong
-    ? `超长视频（> 60 分钟）厚章规划要求：请将相邻相关演讲归组为约 ${idealThickMinCount}–${idealThickMaxCount} 个厚实主题章节（每章覆盖约 60–100 分钟原始素材，切勿切碎成 15–20 分钟小章），并为每章依据内容密度给出 30–60 分钟范围内的 recommendedMinutes 与简洁 densityReason。`
-    : `成片时长自适应规划要求：按原素材信息密度给出合理的 recommendedMinutes（≥ 25 分钟素材落在 30–60 分钟区间，不足 25 分钟素材按原长比例不注水）与简洁 densityReason，不要硬拆碎章。`;
+    ? `超长视频（> 60 分钟）厚章规划要求：请将相邻相关议题/段落归组为约 ${idealThickMinCount}–${idealThickMaxCount} 个厚实主题章节（每章覆盖约 60–100 分钟原始素材，切勿切碎成 15–20 分钟小章），并为每章依据内容密度给出 30–45 分钟范围内的 recommendedMinutes 与简洁 densityReason。`
+    : `成片时长自适应规划要求：按原素材信息密度给出合理的 recommendedMinutes（≥ 25 分钟素材落在 30–45 分钟区间，不足 25 分钟素材按原长比例不注水）与简洁 densityReason，不要硬拆碎章。`;
 
   if (fullTimestamped.length <= maxSinglePassChars) {
-    emit(30, '正在通读完整字幕并按内容密度规划 30–60 分钟深度播客目录...');
+    emit(30, '正在通读完整字幕并按内容密度规划 30–45 分钟深度播客目录...');
     const prompt = [
       `视频标题：${input.videoTitle}`,
       `视频总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
@@ -269,14 +260,12 @@ export async function planVideoChapters(
         parseRawChapters(rawJson),
         0,
         effectiveDurationSec,
-        targetMinutes,
-        speechPacing
+        targetMinutes
       ),
       fallbackSegments: [],
       lines: input.lines,
       totalDurationSec: effectiveDurationSec,
       targetMinutes,
-      speechPacing,
     });
     if (chapters.length === 0) throw new Error('章节规划结果为空，请重试或切换模型。');
     return {
@@ -301,7 +290,7 @@ export async function planVideoChapters(
       `全片总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
       `当前扫描分段：第 ${chunk.index + 1} / ${chunks.length} 段，时间范围 ${formatTimeRange(chunk.startSec, chunk.endSec)}（${Math.floor(chunk.startSec)} 秒 ~ ${Math.ceil(chunk.endSec)} 秒）`,
       descBlock,
-      '请提取本时间段内出现的每一场独立演讲 / 主题段落，准确标注来自字幕的真实 startSec 与 endSec（秒），忽略中场音乐或空白等待（如 [music] / Heat.）。title、summary、outline 必须严格仅总结该 [startSec, endSec] 内真实讲到的内容，严禁混入视频简介或其他时间段的议程。如某演讲在分段末尾未结束，请将 endSec 标到本段末尾。',
+      '请提取本时间段内出现的每一段独立主题/议题段落，准确标注来自字幕的真实 startSec 与 endSec（秒），忽略中场音乐或空白等待（如 [music] / [applause]）。title、summary、outline 必须严格仅总结该 [startSec, endSec] 内真实讲到的内容，严禁混入简介或其他时间段的议程。如某议题在分段末尾未结束，请将 endSec 标到本段末尾。',
       `本分段带时间戳原始字幕：\n---\n${chunk.timestampedText}\n---`,
     ]
       .filter(Boolean)
@@ -313,8 +302,7 @@ export async function planVideoChapters(
         parseRawChapters(rawMapJson),
         chunk.startSec,
         chunk.endSec,
-        targetMinutes,
-        speechPacing
+        targetMinutes
       )
     );
   }
@@ -334,10 +322,10 @@ export async function planVideoChapters(
     localCatalogLines.join('\n'),
     [
       '请执行最终汇总、去重与厚章归组（Reduce）：',
-      '1. 合并被分段边界切开的同一场演讲（取最早真实 startSec 与最晚真实 endSec），消除重叠；',
-      `2. 严禁保留十几分钟的碎章！将相邻且主题相关的演讲合并为「每章覆盖约 60–100 分钟原始素材」的厚实主题大章（全片约 ${idealThickMinCount}–${idealThickMaxCount} 章，例如 10 小时大会约 7–9 章），确保每章足以撑起 30–60 分钟的深度播客；`,
-      '3. **严格时间轴与大纲对齐**：每章的 title、summary、outline 必须 100% 仅总结该最终 [startSec, endSec] 内确实包含的局部议题，严禁把相邻章节的演讲主题、版本号或嘉宾误写到本章！',
-      '4. 为每个最终章节基于实际原素材跨度与干货密度评估 recommendedMinutes（30–60 整数）及 1 句中文 densityReason；',
+      '1. 合并被分段边界切开的同一主题段落（取最早真实 startSec 与最晚真实 endSec），消除重叠；',
+      `2. 严禁保留十几分钟的碎章！将相邻且主题相关的段落合并为「每章覆盖约 60–100 分钟原始素材」的厚实主题大章（全片约 ${idealThickMinCount}–${idealThickMaxCount} 章，例如 10 小时超长内容约 7–9 章），确保每章足以撑起 30–45 分钟的深度播客；`,
+      '3. **严格时间轴与大纲对齐**：每章的 title、summary、outline 必须 100% 仅总结该最终 [startSec, endSec] 内确实包含的局部议题，严禁把相邻章节的主题、关键数字或人物误写到本章！',
+      '4. 为每个最终章节基于实际原素材跨度与干货密度评估 recommendedMinutes（30–45 整数）及 1 句中文 densityReason；',
       `5. 确保最终章节严格递增、互不重叠，完整覆盖从 0 秒到 ${effectiveDurationSec} 秒的整场内容，绝不遗漏后半程！`,
     ].join('\n'),
   ]
@@ -349,16 +337,9 @@ export async function planVideoChapters(
     parseRawChapters(rawReduceJson),
     0,
     effectiveDurationSec,
-    targetMinutes,
-    speechPacing
+    targetMinutes
   );
-  const localNormalized = normalizeChapters(
-    localSegments,
-    0,
-    effectiveDurationSec,
-    targetMinutes,
-    speechPacing
-  );
+  const localNormalized = normalizeChapters(localSegments, 0, effectiveDurationSec, targetMinutes);
   const lastLocalEnd = localNormalized[localNormalized.length - 1]?.endSec ?? 0;
   const lastReducedEnd = finalChapters[finalChapters.length - 1]?.endSec ?? 0;
   if (
@@ -374,7 +355,6 @@ export async function planVideoChapters(
     lines: input.lines,
     totalDurationSec: effectiveDurationSec,
     targetMinutes,
-    speechPacing,
   });
 
   if (finalChapters.length === 0) {

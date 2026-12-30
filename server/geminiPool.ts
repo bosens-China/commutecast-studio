@@ -1,7 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
-import { getEffectiveMimoKey, loadConfig, resolveGeminiKeys } from './config.ts';
+import { resolveGeminiKeys } from './config.ts';
 import type { GeminiKeyPolicy, KeyTestProvider, UsageOperation } from './types.ts';
-import { sanitizeMimoBaseUrl } from './urlSecurity.ts';
 import { wsHub } from './ws.ts';
 
 function isRateLimitOrQuotaError(err: unknown): boolean {
@@ -18,7 +17,7 @@ function isRateLimitOrQuotaError(err: unknown): boolean {
   );
 }
 
-export function isRetryableTransientError(err: unknown): boolean {
+function isRetryableTransientError(err: unknown): boolean {
   if (isRateLimitOrQuotaError(err)) return true;
   if (!err || typeof err !== 'object') return false;
   const e = err as { status?: number; code?: number | string; message?: string };
@@ -246,58 +245,6 @@ export async function testApiKey(
   const started = Date.now();
   const cleanDraft = draftApiKey?.trim() || '';
   const testedDraft = cleanDraft.length > 0;
-
-  if (provider === 'mimo') {
-    const apiKey = testedDraft ? cleanDraft : await getEffectiveMimoKey();
-    if (!apiKey) {
-      return {
-        ok: false,
-        provider,
-        latencyMs: 0,
-        message: '尚未配置小米 MiMo API Key。',
-        testedDraft,
-      };
-    }
-    const cfg = await loadConfig();
-    const base = sanitizeMimoBaseUrl(cfg.mimoBaseUrl || 'https://api.xiaomimimo.com/v1');
-    try {
-      const res = await fetch(`${base}/models`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(8000),
-      });
-      const latencyMs = Date.now() - started;
-      if (res.ok) {
-        return {
-          ok: true,
-          provider,
-          latencyMs,
-          status: res.status,
-          message: '小米 MiMo API 连通正常',
-          testedDraft,
-        };
-      }
-      return {
-        ok: false,
-        provider,
-        latencyMs,
-        status: res.status,
-        message:
-          res.status === 401 || res.status === 403
-            ? 'MiMo API Key 鉴权失败（请检查密钥是否有效）'
-            : `MiMo API 返回 HTTP ${res.status}`,
-        testedDraft,
-      };
-    } catch (err) {
-      return {
-        ok: false,
-        provider,
-        latencyMs: Date.now() - started,
-        message: `无法连接 MiMo API（${err instanceof Error ? err.message : '网络异常'}）`,
-        testedDraft,
-      };
-    }
-  }
 
   const keys = await resolveGeminiKeys();
   const targetKey = testedDraft

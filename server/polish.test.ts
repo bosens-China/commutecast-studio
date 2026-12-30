@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from './app.ts';
-import { saveConfig, writeJobArtifacts } from './config.ts';
+import { loadConfig, saveConfig, writeJobArtifacts } from './config.ts';
 import { closeDb } from './db/database.ts';
 import {
   buildLocalServiceTimeoutError,
@@ -71,7 +71,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       body: JSON.stringify({
         setupCompleted: true,
         workflowProfile: 'local-offline',
-        defaultChapterTargetMinutes: 60,
+        defaultChapterTargetMinutes: 30,
       }),
     });
     assert.equal(putRes.status, 200);
@@ -82,7 +82,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
     };
     assert.equal(updated.setupCompleted, true);
     assert.equal(updated.workflowProfile, 'local-offline');
-    assert.equal(updated.defaultChapterTargetMinutes, 60);
+    assert.equal(updated.defaultChapterTargetMinutes, 30);
 
     // Reject invalid target minutes
     const badRes = await app.request('/api/config', {
@@ -91,6 +91,32 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       body: JSON.stringify({ defaultChapterTargetMinutes: 15 }),
     });
     assert.equal(badRes.status, 400);
+
+    // Gracefully migrate legacy config.json with deprecated mimo / speechPacing / 60m target without losing keys
+    await fs.writeFile(
+      path.join(tempHome, 'config.json'),
+      JSON.stringify({
+        ttsEngine: 'mimo',
+        mimoApiKey: 'legacy-mimo-key',
+        speechPacing: 'relaxed',
+        defaultChapterTargetMinutes: 60,
+        geminiFreeApiKey: 'kept-gemini-key',
+        listenerProfile: '保留画像',
+      }),
+      'utf8'
+    );
+    const migratedRes = await app.request('/api/config');
+    assert.equal(migratedRes.status, 200);
+    const migrated = (await migratedRes.json()) as {
+      ttsEngine: string;
+      defaultChapterTargetMinutes: number;
+      hasGeminiFreeKey: boolean;
+      listenerProfile: string;
+    };
+    assert.equal(migrated.ttsEngine, 'gemini');
+    assert.equal(migrated.defaultChapterTargetMinutes, 45);
+    assert.equal(migrated.hasGeminiFreeKey, true);
+    assert.equal(migrated.listenerProfile, '保留画像');
   });
 
   it('injects targetChapterMinutes (10/20/30/45/60) real speech-rate budget and continuation guidance into Skill export', async () => {
@@ -106,20 +132,20 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       meta: baseMeta,
       timestampedText: '[00:00:00] Welcome.',
       durationSec: 1500,
-      ttsEngine: 'mimo',
+      ttsEngine: 'gemini',
       targetChapterMinutes: 10,
     });
-    assert.ok(md10.includes('2,550'));
+    assert.ok(md10.includes('3,100'));
     assert.ok(md10.includes('不要硬拆'));
 
     const md30 = await buildSkillExportMarkdown({
       meta: baseMeta,
       timestampedText: '[00:00:00] Welcome.',
       durationSec: 1500,
-      ttsEngine: 'mimo',
+      ttsEngine: 'gemini',
       targetChapterMinutes: 30,
     });
-    assert.ok(md30.includes('7,650'));
+    assert.ok(md30.includes('9,300'));
     assert.ok(md30.includes('上半 / 下半'));
 
     const md45 = await buildSkillExportMarkdown({
@@ -129,8 +155,8 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       ttsEngine: 'gemini',
       targetChapterMinutes: 45,
     });
-    assert.ok(md45.includes('30–60 分钟深度播客'));
-    assert.ok(md45.includes('11,475'));
+    assert.ok(md45.includes('30–45 分钟深度播客'));
+    assert.ok(md45.includes('13,950'));
 
     // Verify HTTP /api/jobs/:jobId/export?targetChapterMinutes=30
     await saveConfig({ defaultChapterTargetMinutes: 45 });
@@ -159,11 +185,31 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
 
     const { app } = createApp();
     const expRes = await app.request(
-      '/api/jobs/yt-polish01/export?targetChapterMinutes=30&ttsEngine=mimo'
+      '/api/jobs/yt-polish01/export?targetChapterMinutes=30&ttsEngine=gemini'
     );
     assert.equal(expRes.status, 200);
     const expText = await expRes.text();
-    assert.ok(expText.includes('7,650'));
+    assert.ok(expText.includes('9,300'));
     assert.ok(expText.includes('上半 / 下半'));
+  });
+
+  it('preserves valid API keys when one config field is invalid and auto-upgrades legacy 0.6B local models to 1.7B', async () => {
+    await fs.writeFile(
+      path.join(tempHome, 'config.json'),
+      JSON.stringify({
+        geminiFreeApiKey: 'AIzaSy-Free-Valid-Key',
+        geminiPaidApiKey: 'AIzaSy-Paid-Valid-Key',
+        defaultWindowMinutes: 999,
+        asrLocalModel: 'mlx-community/Qwen3-ASR-0.6B-8bit',
+        ttsLocalModel: 'Qwen/Qwen3-TTS-12Hz-0.6B-Base',
+      }),
+      'utf8'
+    );
+    const loaded = await loadConfig();
+    assert.equal(loaded.geminiFreeApiKey, 'AIzaSy-Free-Valid-Key');
+    assert.equal(loaded.geminiPaidApiKey, 'AIzaSy-Paid-Valid-Key');
+    assert.equal(loaded.defaultWindowMinutes, 45);
+    assert.match(loaded.asrLocalModel, /1\.7B/);
+    assert.match(loaded.ttsLocalModel, /1\.7B/);
   });
 });

@@ -1,5 +1,5 @@
-import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES } from './mimoTts.ts';
 import type { ScriptSegment, SpeakerBinding, TtsEngine, VoiceProfile } from './types.ts';
+import { GEMINI_PRESET_VOICES } from './voiceCapabilities.ts';
 
 export interface CastHint {
   role: string;
@@ -177,33 +177,89 @@ export function buildBindingsForSpeakers(
   speakers: string[],
   ttsEngine: TtsEngine,
   customVoices: VoiceProfile[],
-  cast: CastHint[] = []
+  cast: CastHint[] = [],
+  localPresetIds: string[] = [],
+  defaultHostVoiceId?: string
 ): SpeakerBinding[] {
   const castMap = new Map(cast.map((c) => [c.role, c]));
   const voiceIds = new Set(customVoices.map((v) => v.id));
-  const mimoIds = new Set(MIMO_PRESET_VOICES.map((v) => v.id));
   const geminiIds = new Set(GEMINI_PRESET_VOICES.map((v) => v.id));
+  const cleanLocalPresets = Array.from(
+    new Set(localPresetIds.map((id) => id.trim()).filter(Boolean))
+  );
+  const localPresetSet = new Set(cleanLocalPresets);
+  const localPool: Array<Pick<SpeakerBinding, 'source' | 'voiceId'>> = [
+    ...customVoices.map((v) => ({ source: 'voice-library' as const, voiceId: v.id })),
+    ...cleanLocalPresets.map((id) => ({ source: 'local-preset' as const, voiceId: id })),
+  ];
+  const usedLocalKeys = new Set<string>();
+  const usedGeminiIds = new Set<string>();
+  const pinnedHostRaw = defaultHostVoiceId?.trim() ?? '';
 
   return speakers.map((speaker, idx) => {
     const hint = castMap.get(speaker);
-    if (hint?.voiceId) {
-      if (hint.voiceId.startsWith('library:')) {
-        const vid = hint.voiceId.slice('library:'.length);
-        if (voiceIds.has(vid))
-          return { speaker, source: 'voice-library', voiceId: vid, style: hint.persona };
-      } else if (ttsEngine === 'mimo' && mimoIds.has(hint.voiceId)) {
-        return { speaker, source: 'mimo-preset', voiceId: hint.voiceId, style: hint.persona };
-      } else if (ttsEngine === 'gemini' && geminiIds.has(hint.voiceId)) {
-        return { speaker, source: 'gemini-preset', voiceId: hint.voiceId, style: hint.persona };
+    const stylePatch = hint?.persona ? { style: hint.persona } : {};
+
+    if (idx === 0 && pinnedHostRaw) {
+      const normalizedLibId = pinnedHostRaw.startsWith('library:')
+        ? pinnedHostRaw.slice('library:'.length)
+        : pinnedHostRaw;
+      if (ttsEngine === 'local' && voiceIds.has(normalizedLibId)) {
+        usedLocalKeys.add(`voice-library:${normalizedLibId}`);
+        return { speaker, source: 'voice-library', voiceId: normalizedLibId, ...stylePatch };
+      }
+      if (ttsEngine === 'local' && localPresetSet.has(pinnedHostRaw)) {
+        usedLocalKeys.add(`local-preset:${pinnedHostRaw}`);
+        return { speaker, source: 'local-preset', voiceId: pinnedHostRaw, ...stylePatch };
+      }
+      if (ttsEngine === 'gemini' && geminiIds.has(pinnedHostRaw)) {
+        usedGeminiIds.add(pinnedHostRaw);
+        return { speaker, source: 'gemini-preset', voiceId: pinnedHostRaw, ...stylePatch };
       }
     }
-    if ((ttsEngine === 'local' || ttsEngine === 'mimo') && customVoices[idx]) {
-      return { speaker, source: 'voice-library', voiceId: customVoices[idx].id };
+
+    if (hint?.voiceId) {
+      if (ttsEngine === 'local' && hint.voiceId.startsWith('library:')) {
+        const vid = hint.voiceId.slice('library:'.length);
+        const key = `voice-library:${vid}`;
+        if (voiceIds.has(vid) && !usedLocalKeys.has(key)) {
+          usedLocalKeys.add(key);
+          return { speaker, source: 'voice-library', voiceId: vid, ...stylePatch };
+        }
+      } else if (ttsEngine === 'local' && localPresetSet.has(hint.voiceId)) {
+        const key = `local-preset:${hint.voiceId}`;
+        if (!usedLocalKeys.has(key)) {
+          usedLocalKeys.add(key);
+          return { speaker, source: 'local-preset', voiceId: hint.voiceId, ...stylePatch };
+        }
+      } else if (
+        ttsEngine === 'gemini' &&
+        geminiIds.has(hint.voiceId) &&
+        !usedGeminiIds.has(hint.voiceId)
+      ) {
+        usedGeminiIds.add(hint.voiceId);
+        return { speaker, source: 'gemini-preset', voiceId: hint.voiceId, ...stylePatch };
+      }
     }
-    if (ttsEngine === 'mimo')
-      return { speaker, source: 'mimo-preset', voiceId: idx === 0 ? '白桦' : '冰糖' };
-    if (ttsEngine === 'gemini')
-      return { speaker, source: 'gemini-preset', voiceId: idx === 0 ? 'Kore' : 'Puck' };
-    return { speaker, source: 'local-default', voiceId: 'default' };
+    if (ttsEngine === 'local') {
+      const nextLocal =
+        localPool.find((item) => !usedLocalKeys.has(`${item.source}:${item.voiceId}`)) ??
+        (localPool.length > 0 ? localPool[idx % localPool.length] : undefined);
+      if (nextLocal) {
+        usedLocalKeys.add(`${nextLocal.source}:${nextLocal.voiceId}`);
+        return { speaker, source: nextLocal.source, voiceId: nextLocal.voiceId, ...stylePatch };
+      }
+      return { speaker, source: 'local-default', voiceId: 'default', ...stylePatch };
+    }
+    const nextGemini =
+      GEMINI_PRESET_VOICES.find((v) => !usedGeminiIds.has(v.id)) ??
+      GEMINI_PRESET_VOICES[idx % GEMINI_PRESET_VOICES.length];
+    usedGeminiIds.add(nextGemini.id);
+    return {
+      speaker,
+      source: 'gemini-preset',
+      voiceId: nextGemini.id,
+      ...stylePatch,
+    };
   });
 }

@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { batchQueue } from '../queue.ts';
 import type { ChapterTargetMinutes, PodcastMode, QueuePriority, TtsEngine } from '../types.ts';
 import { VoiceCastingBlockedError } from '../voiceCastingGuard.ts';
-import { chapterMinutesSchema, segmentItemSchema, speakerBindingSchema } from './phase2Schemas.ts';
+import {
+  chapterMinutesSchema,
+  pronunciationHintSchema,
+  segmentItemSchema,
+  speakerBindingSchema,
+} from './phase2Schemas.ts';
 
 const addQueueTasksSchema = z.object({
   urls: z.array(z.string()).optional(),
@@ -13,7 +18,9 @@ const addQueueTasksSchema = z.object({
   mode: z.enum(['auto', 'solo', 'dual', 'multi']).optional(),
   targetChapterMinutes: chapterMinutesSchema.optional(),
   customNote: z.string().optional(),
-  ttsEngine: z.enum(['mimo', 'local', 'gemini']).optional(),
+  ttsEngine: z.enum(['local', 'gemini']).optional(),
+  dualTtsCompare: z.boolean().optional(),
+  cloneSourceSpeaker: z.boolean().optional(),
   autoStart: z.boolean().optional(),
 });
 
@@ -26,7 +33,8 @@ const addTextTaskSchema = z.object({
   mode: z.enum(['auto', 'solo', 'dual', 'multi']).optional(),
   targetChapterMinutes: chapterMinutesSchema.optional(),
   customNote: z.string().optional(),
-  ttsEngine: z.enum(['mimo', 'local', 'gemini']).optional(),
+  ttsEngine: z.enum(['local', 'gemini']).optional(),
+  dualTtsCompare: z.boolean().optional(),
   autoStart: z.boolean().optional(),
 });
 
@@ -42,9 +50,10 @@ const addBranchTaskSchema = z.object({
   outline: z.array(z.string()).optional(),
   segments: z.array(segmentItemSchema).min(1),
   speakerBindings: z.array(speakerBindingSchema),
-  ttsEngine: z.enum(['mimo', 'local', 'gemini']).optional(),
+  ttsEngine: z.enum(['local', 'gemini']).optional(),
   branchLabel: z.string().optional(),
   allowDuplicateVoices: z.boolean().optional(),
+  pronunciationHints: z.array(pronunciationHintSchema).max(24).optional(),
   autoStart: z.boolean().optional(),
 });
 
@@ -80,6 +89,7 @@ export function mountQueueRoutes(app: Hono): void {
       const rawMode = getStr('mode');
       const rawEngine = getStr('ttsEngine');
       const rawMin = Number.parseInt(getStr('targetChapterMinutes') || '', 10);
+      const rawDualTts = getStr('dualTtsCompare');
       const rawAutoStart = getStr('autoStart');
       const res = await batchQueue.addAudioTask(file, {
         title: getStr('title'),
@@ -98,9 +108,8 @@ export function mountQueueRoutes(app: Hono): void {
             : undefined,
         customNote: getStr('customNote'),
         ttsEngine:
-          rawEngine === 'mimo' || rawEngine === 'local' || rawEngine === 'gemini'
-            ? (rawEngine as TtsEngine)
-            : undefined,
+          rawEngine === 'local' || rawEngine === 'gemini' ? (rawEngine as TtsEngine) : undefined,
+        dualTtsCompare: rawDualTts === 'true' || rawDualTts === '1',
         autoStart: rawAutoStart === 'true' || rawAutoStart === '1',
       });
       return c.json(res, 201);

@@ -12,14 +12,15 @@ import {
   getEpisodeById,
 } from './episodes.ts';
 import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
+import type { PronunciationHint } from './scriptValidator.ts';
 import {
   resolveBindingForSpeaker,
   synthesizeGeminiBatches,
   synthesizeLocalSegments,
-  synthesizeMimoSegments,
 } from './synthesizeEngines.ts';
 import type {
   ChapterTargetMinutes,
+  EphemeralVoiceClip,
   EpisodeRecord,
   ScriptSegment,
   SpeakerBinding,
@@ -49,9 +50,11 @@ export interface SynthesizeEpisodeInput {
   outline?: string[];
   segments: Array<{ id?: string; speaker: string; style?: string; text: string }>;
   speakerBindings?: SpeakerBinding[];
+  ephemeralVoiceClips?: Record<string, EphemeralVoiceClip>;
   ttsEngine?: TtsEngine;
   allowDuplicateVoices?: boolean;
   allowSingleDefaultFallback?: boolean;
+  pronunciationHints?: PronunciationHint[];
   jobId?: string;
   onProgress?: (progressPct: number, message: string) => void | Promise<void>;
 }
@@ -109,7 +112,7 @@ export async function synthesizeEpisode(
 ): Promise<SynthesizeEpisodeResult> {
   const started = Date.now();
   const config = await loadConfig();
-  const engine: TtsEngine = input.ttsEngine ?? config.ttsEngine ?? 'mimo';
+  const engine: TtsEngine = input.ttsEngine ?? config.ttsEngine ?? 'gemini';
 
   const cleanSegments: ScriptSegment[] = input.segments
     .map((seg, idx) => ({
@@ -146,7 +149,7 @@ export async function synthesizeEpisode(
     allowDuplicateVoices: Boolean(input.allowDuplicateVoices || input.allowSingleDefaultFallback),
   });
 
-  const pacingProfile = resolveSpeechPacingProfile(config.speechPacing);
+  const pacingProfile = resolveSpeechPacingProfile();
   const jobId =
     input.jobId && /^[a-zA-Z0-9_-]{4,64}$/.test(input.jobId)
       ? input.jobId
@@ -163,14 +166,12 @@ export async function synthesizeEpisode(
     cleanSegments,
     uniqueSpeakers,
     bindingsMap,
+    ephemeralVoiceClips: input.ephemeralVoiceClips,
+    pronunciationHints: input.pronunciationHints,
     onProgress: input.onProgress,
   };
   const { engineLabel, stitchInputs, clipTimings } =
-    engine === 'gemini'
-      ? await synthesizeGeminiBatches(ctx)
-      : engine === 'mimo'
-        ? await synthesizeMimoSegments(ctx)
-        : await synthesizeLocalSegments(ctx);
+    engine === 'gemini' ? await synthesizeGeminiBatches(ctx) : await synthesizeLocalSegments(ctx);
 
   const stitchMsg = '正在通过 ffmpeg 拼接音轨、插入换人停顿并执行响度均衡（loudnorm → MP3）...';
   wsHub.emitProgress(jobId, {
@@ -182,7 +183,7 @@ export async function synthesizeEpisode(
 
   await ensureAppDirs(config.outputDir);
   const episodeId = `ep-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
-  const episodeTitle = input.title.trim() || '晨途播客';
+  const episodeTitle = input.title.trim() || '耳畔播客';
   const episodeAuthor = input.sourceAuthor?.trim() || 'CommuteCast Studio';
   let resolvedCoverPath = resolveSafeCoverPath(input.coverPath);
   if (!resolvedCoverPath && input.coverUrl && /^https:\/\//i.test(input.coverUrl.trim())) {
@@ -210,21 +211,34 @@ export async function synthesizeEpisode(
   const fileName = `${sanitizeFileSlug(slugSource)}-${episodeId}.mp3`;
   const outputPath = path.join(targetOutputDir, fileName);
 
+  const effectiveTempoFactor =
+    engine === 'gemini' && Math.abs(pacingProfile.cloudTempoFactor - 1) >= 0.01
+      ? pacingProfile.cloudTempoFactor
+      : undefined;
+
   const stitched = await stitchEpisodeAudio({
     segments: stitchInputs,
     outputPath,
     pausesMs: pacingProfile.pausesMs,
+    tempoFactor: effectiveTempoFactor,
     tempDir: segDir,
     metadata: {
       title: episodeTitle,
       artist: episodeAuthor,
-      album: seriesPrefix || '晨途播客工坊',
+      album: seriesPrefix || '耳畔播客',
       comment: input.originalTitle?.trim() ? `Original: ${input.originalTitle.trim()}` : undefined,
       coverPath: resolvedCoverPath,
     },
   });
 
-  const timedSegments = applySegmentTimestamps(cleanSegments, clipTimings, stitched.durationSec);
+  const adjustedTimings = effectiveTempoFactor
+    ? clipTimings.map((c) => ({ ...c, durationSec: c.durationSec / effectiveTempoFactor }))
+    : clipTimings;
+  const timedSegments = applySegmentTimestamps(
+    cleanSegments,
+    adjustedTimings,
+    stitched.durationSec
+  );
   const branchLabel =
     input.branchLabel?.trim() ||
     buildDefaultBranchLabel(engine, resolvedSpeakerBindings, customVoices);

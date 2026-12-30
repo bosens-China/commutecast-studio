@@ -3,14 +3,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { probeAudioDuration } from './audioMedia.ts';
+import type { PronunciationHint } from './scriptValidator.ts';
+import { normalizeTextForTts, type SanityAnomalyKind } from './ttsNormalize.ts';
 import type { TtsEngine } from './types.ts';
 
-export type SanityAnomalyKind =
-  | 'empty_audio'
-  | 'dead_silence'
-  | 'truncated'
-  | 'runaway'
-  | 'abnormal_silence';
+export { normalizeTextForTts, type SanityAnomalyKind };
 
 export interface AcousticClipMetrics {
   durationSec: number;
@@ -52,57 +49,7 @@ export interface HarnessClipResult extends SynthOut {
   normalizedText: string;
 }
 
-const ENGLISH_WORDS = new Set('DIM MID LID MIX MILL MILD DILL CIVIL VIVID LIVID MIMIC'.split(' '));
-const ORDINAL_PREFIX =
-  /(?:part|chapter|phase|stage|type|class|grade|tier|act|book|vol(?:ume)?|war|century|king|queen|pope|henry|louis|charles|edward|george|richard|elizabeth|apollo|mark|mk|gen(?:eration)?|series|version|level|factor|trimester|第)\s*$/i;
-const ORDINAL_SUFFIX = /^\s*(?:世|代|期|型|级|章|部|卷|类|度)/;
-const ROMAN_TOKEN_RE = /(?<![A-Za-z])([IVXLCDM]{2,5})(?![A-Za-z0-9])/g;
 const round = (n: number, d = 3) => Number(n.toFixed(d));
-// Single formatting point so @tts-bench empirical findings apply uniformly
-const formatRomanAcronym = (token: string) => token.split('').join(' ');
-
-/** Domain-agnostic, engine-aware TTS input normalization (never mutates displayed script). */
-export function normalizeTextForTts(
-  rawText: string,
-  opts: {
-    engine: TtsEngine;
-    stabilizeRetry?: boolean;
-    retryAttempt?: number;
-    previousAnomalies?: SanityAnomalyKind[];
-  }
-): string {
-  let text = [...rawText]
-    .map((ch) => (ch === '\n' || ch === '\t' || ch.charCodeAt(0) >= 32 ? ch : ' '))
-    .join('')
-    .replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__|`([^`\n]+)`/g, '$1$2$3')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  if (!text) return '';
-  if (opts.engine === 'mimo') {
-    text = text.replace(ROMAN_TOKEN_RE, (m, tok: string, off: number) => {
-      if (ENGLISH_WORDS.has(tok) || /^I{2,3}$/.test(tok)) return m;
-      const before = text.slice(Math.max(0, off - 32), off);
-      const after = text.slice(off + m.length, off + m.length + 8);
-      if (ORDINAL_PREFIX.test(before) || ORDINAL_SUFFIX.test(after)) return m;
-      const lead = off > 0 && /\d/.test(text[off - 1]) ? ' ' : '';
-      return `${lead}${formatRomanAcronym(tok)}`;
-    });
-  }
-  if (opts.stabilizeRetry) {
-    text = text
-      .replace(/(?:[？！?!]){2,}/g, (s) => (s.includes('？') || s.includes('?') ? '？' : '！'))
-      .replace(/…{2,}|\.{3,}|[—-]{2,}\s*$/g, '。')
-      .trim();
-    // Autoregressive TTS occasionally answers short trailing questions instead of stopping
-    const hadRunaway = opts.previousAnomalies?.some(
-      (a) => a === 'runaway' || a === 'abnormal_silence'
-    );
-    if (hadRunaway && (opts.retryAttempt ?? 1) >= 2 && text.length <= 60)
-      text = text.replace(/[？?]$/, '。');
-  }
-  return text;
-}
 
 export function buildRetryPromptDirective(attempt: number, prev: SanityAnomalyKind[]) {
   if (attempt <= 0) return undefined;
@@ -165,15 +112,13 @@ export function inspectPcmWavBuffer(buf: Buffer): AcousticClipMetrics | null {
   const effRate = h.byteRate || h.rate * Math.max(1, h.ch) * (h.bits / 8);
   if ((h.fmt !== 1 && h.fmt !== 3) || h.dataStart < 0 || effRate <= 0 || h.rate <= 0) return null;
   const avail = Math.max(0, buf.byteLength - h.dataStart);
-  const effData =
-    h.dataSize === 0xffffffff || h.dataSize === 0 ? avail : Math.min(h.dataSize, avail);
+  const effData = !h.dataSize || h.dataSize === 0xffffffff ? avail : Math.min(h.dataSize, avail);
   const res: AcousticClipMetrics = {
     durationSec: round(effData / effRate),
     byteLength: buf.byteLength,
     format: 'pcm-wav',
   };
   if (h.fmt !== 1 || h.bits !== 16 || effData < 2 || h.ch < 1) return res;
-
   const total = Math.floor(effData / 2);
   const stride = effData > 8_000_000 ? 4 : effData > 2_000_000 ? 2 : 1;
   const frameSize = Math.max(1, Math.round(h.rate * h.ch * 0.05));
@@ -201,11 +146,12 @@ export function inspectPcmWavBuffer(buf: Buffer): AcousticClipMetrics | null {
       st.trail = 0;
     }
   }
-  res.rmsDb = round(20 * Math.log10(Math.max(st.n > 0 ? Math.sqrt(st.sumSq / st.n) : 0, 1e-6)), 2);
-  res.silenceRatio = round(st.silent / Math.max(1, st.frames));
-  res.maxInternalSilenceSec = round(st.maxInt * 0.05, 2);
-  res.trailingSilenceSec = round(st.trail * 0.05, 2);
-  return res;
+  return Object.assign(res, {
+    rmsDb: round(20 * Math.log10(Math.max(st.n > 0 ? Math.sqrt(st.sumSq / st.n) : 0, 1e-6)), 2),
+    silenceRatio: round(st.silent / Math.max(1, st.frames)),
+    maxInternalSilenceSec: round(st.maxInt * 0.05, 2),
+    trailingSilenceSec: round(st.trail * 0.05, 2),
+  });
 }
 
 export async function inspectAudioClip(
@@ -283,7 +229,7 @@ export function evaluateClipSanity(
 
 const CLIENT_ERR_CODES = new Set([400, 401, 403, 404, 409, 422]);
 const CLIENT_ERR_RE =
-  /\bHTTP\s+4(?:00|01|03|04|09|22)\b|Param Incorrect|未配置\s*MIMO_API_KEY|尚未配置\s*Gemini|需要\s*Gemini\s*付费|仅用免费\s*Key|无法连接本地.*服务|本地.*超时/i;
+  /\bHTTP\s+4(?:00|01|03|04|09|22)\b|Param Incorrect|尚未配置\s*Gemini|需要\s*Gemini\s*付费|仅用免费\s*Key|无法连接本地.*服务|本地.*超时/i;
 function isDeterministicClientError(err: unknown): boolean {
   const e = err as { status?: number; code?: number | string } | null;
   if (CLIENT_ERR_CODES.has(Number(e?.status ?? e?.code))) return true;
@@ -297,6 +243,7 @@ export async function synthesizeClipWithHarness(options: {
   charsPerMin: number;
   isBatch?: boolean;
   maxRetries?: number;
+  pronunciationHints?: PronunciationHint[];
   synthesize: SynthFn;
   fallback?: { engine: TtsEngine; synthesize: SynthFn };
   inspectClip?: (audioBytes: Buffer, mimeType: string) => Promise<AcousticClipMetrics>;
@@ -320,6 +267,7 @@ export async function synthesizeClipWithHarness(options: {
       stabilizeRetry: attempt > 0,
       retryAttempt: fbEng ? 1 : attempt,
       previousAnomalies: prev,
+      pronunciationHints: options.pronunciationHints,
     });
     const promptDirective = fbEng ? undefined : buildRetryPromptDirective(attempt, prev);
     const out = await fn({ text, attempt, previousAnomalies: prev, promptDirective });
@@ -350,8 +298,12 @@ export async function synthesizeClipWithHarness(options: {
       lastError = err;
       prev = ['empty_audio'];
       if (attempt < maxRetries) {
-        const empty: AcousticClipMetrics = { durationSec: 0, byteLength: 0, format: 'other' };
-        const sanity = evaluateClipSanity(rawText, empty, charsPerMin, isBatch);
+        const sanity = evaluateClipSanity(
+          rawText,
+          { durationSec: 0, byteLength: 0, format: 'other' },
+          charsPerMin,
+          isBatch
+        );
         sanity.reason = err instanceof Error ? err.message : 'TTS 合成异常';
         await onRetry?.({ attempt: attempt + 1, maxRetries, sanity });
       }
@@ -380,10 +332,9 @@ export async function synthesizeClipWithHarness(options: {
         return fb;
       }
     } catch {
-      // Keep best primary candidate if fallback fails
+      /* keep best primary candidate */
     }
   }
-
   if (best && !best.sanity.anomalies.includes('empty_audio')) {
     onDiagnostic?.(
       `已重试 ${maxRetries} 次，选用最佳候选（${best.sanity.reason ?? '轻微偏差'}）`,

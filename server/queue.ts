@@ -141,6 +141,7 @@ class BackendBatchQueue {
         targetChapterMinutes: options?.targetChapterMinutes,
         customNote: (options?.customNote || '').trim(),
         ttsEngine: options?.ttsEngine,
+        ...(options?.dualTtsCompare ? { dualTtsCompare: true } : {}),
         stageMessage: `已接收音频 ${saved.name}，等待后台转写`,
         attachedAudioPath: saved.dest,
         attachedAudioName: saved.name,
@@ -168,6 +169,7 @@ class BackendBatchQueue {
         targetChapterMinutes: options.targetChapterMinutes,
         customNote: (options.customNote || '').trim(),
         ttsEngine: options.ttsEngine,
+        ...(options.dualTtsCompare ? { dualTtsCompare: true } : {}),
         stageMessage: options.skipRewrite ? '等待直接语音合成' : '等待 AI 改写与语音合成',
       }),
       options.autoStart

@@ -2,9 +2,15 @@ import crypto from 'node:crypto';
 import { loadConfig } from './config.ts';
 import { getDb, runInTransaction } from './db/database.ts';
 import type { UsageOperation, UsageRange, UsageRecord } from './types.ts';
+import {
+  buildUsageChartSeries,
+  getModelRatesUsdPerMillion,
+  type OperationUsageBreakdown,
+  type UsageTimeBucket,
+} from './usageCharts.ts';
 import { wsHub } from './ws.ts';
 
-type UsageProvider = 'gemini' | 'mimo' | 'local';
+type UsageProvider = 'gemini' | 'local';
 type UsageKeyTier = 'free' | 'paid' | 'local';
 
 interface ModelUsageBreakdown {
@@ -40,6 +46,8 @@ interface UsageSummaryResponse {
   monthlyBudgetCny: number;
   budgetExceeded: boolean;
   byModel: ModelUsageBreakdown[];
+  byOperation: OperationUsageBreakdown[];
+  timeSeries: UsageTimeBucket[];
   recentRecords: UsageRecord[];
 }
 
@@ -66,7 +74,6 @@ interface UsageLogRow {
 
 const USD_TO_CNY = 7.25;
 const MAX_USAGE_RECORDS = 2000;
-const PRICE_HIKE_2027_MS = Date.UTC(2027, 0, 1, 0, 0, 0);
 const CACHE_READ_RATE_MULTIPLIER = 0.1;
 
 export function estimateTextTokens(text: string): number {
@@ -74,22 +81,6 @@ export function estimateTextTokens(text: string): number {
   if (!trimmed) return 0;
   const cjk = (trimmed.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length;
   return Math.max(1, Math.ceil(cjk * 1.4 + (trimmed.length - cjk) / 4));
-}
-
-function getModelRatesUsdPerMillion(provider: UsageProvider, model: string, nowMs: number) {
-  if (provider === 'local' || provider === 'mimo') return { inputUsd: 0, outputUsd: 0 };
-  const lower = model.toLowerCase();
-  const post2027 = nowMs >= PRICE_HIKE_2027_MS;
-  if (lower.includes('3.8-flash-lite-tts')) {
-    return post2027 ? { inputUsd: 1.0, outputUsd: 12.0 } : { inputUsd: 0.5, outputUsd: 6.0 };
-  }
-  if (lower.includes('3.8-flash-tts')) {
-    return post2027 ? { inputUsd: 1.0, outputUsd: 18.0 } : { inputUsd: 0.5, outputUsd: 9.0 };
-  }
-  if (lower.includes('3.5-transcribe')) return { inputUsd: 2.0, outputUsd: 12.0 };
-  if (lower.includes('helium')) return { inputUsd: 1.5, outputUsd: 7.5 };
-  if (lower.includes('3.5-flash-lite')) return { inputUsd: 0.3, outputUsd: 2.5 };
-  return { inputUsd: 0.5, outputUsd: 3.0 };
 }
 
 export function calculateUsageCost(params: {
@@ -135,7 +126,7 @@ export function calculateUsageCost(params: {
   if (params.searchUsed && params.provider === 'gemini') paidEquivalentUsd += 0.035;
 
   const paidEquivalentCny = paidEquivalentUsd * USD_TO_CNY;
-  if (params.keyTier === 'free' || params.provider === 'mimo' || params.provider === 'local') {
+  if (params.keyTier === 'free' || params.provider === 'local') {
     return {
       estimatedCostUsd: 0,
       estimatedCostCny: 0,
@@ -153,10 +144,11 @@ export function calculateUsageCost(params: {
 
 function mapUsageRow(row: UsageLogRow): { record: UsageRecord; cacheSavedCostCny: number } {
   const cachedTokens = Number(row.cached_tokens ?? 0);
+  const provider: UsageProvider = row.provider === 'local' ? 'local' : 'gemini';
   const record: UsageRecord = {
     id: row.id,
     timestamp: Number(row.timestamp),
-    provider: row.provider,
+    provider,
     keyTier: row.key_tier,
     operation: row.operation,
     model: row.model,
@@ -246,13 +238,9 @@ export async function recordUsage(input: RecordUsageInput): Promise<UsageRecord>
 
   const db = getDb();
   runInTransaction(db, () => {
-    db.prepare(`
-      INSERT INTO usage_logs (
-        id, timestamp, provider, key_tier, operation, model, input_tokens, output_tokens,
-        cached_tokens, audio_duration_sec, search_used, failover_from_free,
-        estimated_cost_usd, estimated_cost_cny, saved_cost_cny, cache_saved_cost_cny, status, job_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    db.prepare(
+      `INSERT INTO usage_logs (id, timestamp, provider, key_tier, operation, model, input_tokens, output_tokens, cached_tokens, audio_duration_sec, search_used, failover_from_free, estimated_cost_usd, estimated_cost_cny, saved_cost_cny, cache_saved_cost_cny, status, job_id) VALUES (${Array(18).fill('?').join(',')})`
+    ).run(
       record.id,
       record.timestamp,
       record.provider,
@@ -300,18 +288,18 @@ export async function getUsageSummary(range: UsageRange = 'month'): Promise<Usag
   const filtered = entries.filter((e) => e.record.timestamp >= startMs);
   const monthEntries = entries.filter((e) => e.record.timestamp >= monthStartMs);
 
-  let freeCalls = 0;
-  let paidCalls = 0;
-  let localCalls = 0;
-  let failoverCount = 0;
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-  let totalCachedTokens = 0;
-  let totalAudioSec = 0;
-  let estimatedCostUsd = 0;
-  let estimatedCostCny = 0;
-  let savedCostCny = 0;
-  let cacheSavedCostCny = 0;
+  let freeCalls = 0,
+    paidCalls = 0,
+    localCalls = 0,
+    failoverCount = 0,
+    totalInputTokens = 0,
+    totalOutputTokens = 0,
+    totalCachedTokens = 0,
+    totalAudioSec = 0,
+    estimatedCostUsd = 0,
+    estimatedCostCny = 0,
+    savedCostCny = 0,
+    cacheSavedCostCny = 0;
   const modelMap = new Map<string, ModelUsageBreakdown>();
 
   for (const { record: r, cacheSavedCostCny: rowCacheSaved } of filtered) {
@@ -360,6 +348,12 @@ export async function getUsageSummary(range: UsageRange = 'month'): Promise<Usag
   );
   const monthlyBudgetCny = config.monthlyBudgetCny || 0;
 
+  const { timeSeries, byOperation } = buildUsageChartSeries(
+    filtered.map((e) => e.record),
+    range,
+    now
+  );
+
   return {
     range,
     totalCalls: filtered.length,
@@ -379,6 +373,8 @@ export async function getUsageSummary(range: UsageRange = 'month'): Promise<Usag
     monthlyBudgetCny,
     budgetExceeded: monthlyBudgetCny > 0 && monthCostCny >= monthlyBudgetCny,
     byModel: Array.from(modelMap.values()).sort((a, b) => b.calls - a.calls),
+    byOperation,
+    timeSeries,
     recentRecords: [...filtered]
       .reverse()
       .slice(0, 50)

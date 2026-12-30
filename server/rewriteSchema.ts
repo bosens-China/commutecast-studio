@@ -1,5 +1,6 @@
 import type {
   CastMember,
+  PronunciationHint,
   ResolvedPodcastMode,
   RewriteChapterDraft,
   RewriteDraft,
@@ -69,6 +70,22 @@ export const REWRITE_RESPONSE_SCHEMA: Record<string, unknown> = {
         required: ['index', 'title', 'outline', 'segments'],
       },
     },
+    pronunciation_hints: {
+      type: 'array',
+      description:
+        '可选：仅对生僻/非常规拼读英文专名给出纯英文字母拼写或连字符读法提示（如 EBITDA→E-bit-da、SQLite→S-Q-Lite、CRISPR→Crisper），严禁填写国际音标 IPA（/.../）',
+      items: {
+        type: 'object',
+        properties: {
+          term: { type: 'string', description: '脚本中出现的原始英文专名' },
+          spoken: {
+            type: 'string',
+            description: '仅用于本地 TTS 朗读的简易英文拼读提示（禁 IPA）',
+          },
+        },
+        required: ['term', 'spoken'],
+      },
+    },
   },
   required: ['title', 'mode', 'modeReason', 'cast', 'chapters'],
 };
@@ -78,6 +95,8 @@ interface RawRewritePayload {
   mode?: string;
   modeReason?: string;
   cast?: Array<{ role?: string; voiceId?: string; persona?: string; voiceDesignPrompt?: string }>;
+  pronunciation_hints?: Array<{ term?: string; spoken?: string }>;
+  pronunciationHints?: Array<{ term?: string; spoken?: string }>;
   chapters?: Array<{
     index?: number;
     title?: string;
@@ -94,6 +113,36 @@ function stripMarkdownJsonFence(raw: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
+const IPA_OR_BRACKET_RE = /[/[\]ɪʊɛɔæʌəʃʒθðŋˈˌː]/;
+const LOWERCASE_STOPWORD_TERMS = new Set(
+  'the and for with from into that this what when where why how who whom whose you your our out all are was were not but can may has had one two new now use get set run add end top key via per act rest it us in on at to of as by or an be do go so no up if we he my me'.split(
+    ' '
+  )
+);
+
+function sanitizePronunciationHints(
+  raw?: Array<{ term?: string; spoken?: string }>
+): PronunciationHint[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const seen = new Set<string>();
+  const out: PronunciationHint[] = [];
+  for (const item of raw) {
+    const term = (item?.term || '').trim();
+    const spoken = (item?.spoken || '').trim();
+    if (term.length < 2 || term.length > 40 || !spoken || spoken.length > 60) continue;
+    if (term.toLowerCase() === spoken.toLowerCase()) continue;
+    if (IPA_OR_BRACKET_RE.test(spoken)) continue;
+    if (term === term.toLowerCase() && (term.length <= 2 || LOWERCASE_STOPWORD_TERMS.has(term)))
+      continue;
+    const key = /[A-Z]/.test(term) ? term : term.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ term, spoken });
+    if (out.length >= 24) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function normalizeRewritePayload(
   rawJson: string,
   fallbackTitle: string,
@@ -104,7 +153,7 @@ export function normalizeRewritePayload(
   const resolvedMode: ResolvedPodcastMode =
     parsed.mode === 'solo' || parsed.mode === 'dual' || parsed.mode === 'multi'
       ? parsed.mode
-      : 'dual';
+      : 'solo';
 
   const chapters: RewriteChapterDraft[] = (parsed.chapters ?? [])
     .map((ch, chIdx) => {
@@ -152,12 +201,17 @@ export function normalizeRewritePayload(
     ch.roleHints = { ...roleHintMap };
   }
 
+  const pronunciationHints = sanitizePronunciationHints(
+    parsed.pronunciation_hints ?? parsed.pronunciationHints
+  );
+
   return {
-    title: parsed.title?.trim() || fallbackTitle || '晨途精选播客',
+    title: parsed.title?.trim() || fallbackTitle || '耳畔精选播客',
     mode: resolvedMode,
     modeReason:
       parsed.modeReason?.trim() || `结合内容密度与听觉节奏选择${FORMAT_LABELS[resolvedMode]}`,
     cast,
     chapters,
+    ...(pronunciationHints ? { pronunciationHints } : {}),
   };
 }

@@ -1,7 +1,8 @@
-import { loadConfig } from '../config.ts';
+import { loadConfig, resolveDefaultRewriteModel } from '../config.ts';
 import {
   type CastMember,
   formatSegmentsAsTaggedText,
+  type PronunciationHint,
   type QualityReport,
   type ResolvedPodcastMode,
   type RewriteChapterDraft,
@@ -16,7 +17,6 @@ import type {
   GeminiRewriteModel,
   PodcastMode,
   ScriptSegment,
-  SpeechPacingPreset,
   TranscriptLine,
   TtsEngine,
 } from '../types.ts';
@@ -66,7 +66,6 @@ export interface WriteChapterScriptInput {
   customNote?: string;
   listenerProfile?: string;
   ttsEngine?: TtsEngine;
-  speechPacing?: SpeechPacingPreset;
   paddingSec?: number;
   jobId?: string;
   recordUsageEnabled?: boolean;
@@ -90,13 +89,14 @@ export interface WriteChapterScriptResult {
   usage: GeminiTokenUsage;
   budget: AdaptiveChapterBudget;
   sectionCount: number;
+  pronunciationHints?: PronunciationHint[];
 }
 
 /**
  * Multi-Section Chapter Writer Agent optimized for Gemini Implicit KV Cache:
- * - Resolves real-world TTS speech-rate budget (30-60 min adaptive audio -> 8.5k-17k+ chars).
+ * - Resolves real-world TTS speech-rate budget (30-45 min adaptive audio -> 8.2k-12.4k chars).
  * - Splits chapters with `budget.sectionCount > 1` into N sequential sub-sections (~2.8k-3.6k
- *   chars each) with continuity bridges so long chapters achieve true 30-60 min audio duration.
+ *   chars each) with continuity bridges so long chapters achieve true 30-45 min audio duration.
  * - Keeps `systemInstruction` and `staticProjectPrefix` byte-for-byte identical across all
  *   chapters, sub-sections, and repair turns to maximize Gemini Implicit KV Cache hits.
  */
@@ -105,16 +105,12 @@ export async function writeChapterScript(
   caller: ChapterWriterCaller = defaultChapterWriterCaller
 ): Promise<WriteChapterScriptResult> {
   const config = await loadConfig();
-  const effectivePolicy = input.keyPolicy ?? config.geminiKeyPolicy;
   const listenerProfile = (input.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
   const allowModelFallback = !input.model;
-  let activeModel: GeminiRewriteModel = input.model
-    ? input.model === 'gemini-3.5-flash-lite'
-      ? 'gemini-3.5-flash-lite'
-      : 'gemini-helium'
-    : effectivePolicy === 'free-only'
-      ? 'gemini-3.5-flash-lite'
-      : 'gemini-helium';
+  let activeModel: GeminiRewriteModel = await resolveDefaultRewriteModel(
+    input.model,
+    input.keyPolicy
+  );
   const requestedMode: PodcastMode = input.mode ?? 'auto';
   const enableSearch = Boolean(input.enableSearch);
   const paddingSec = input.paddingSec ?? 30;
@@ -136,7 +132,7 @@ export async function writeChapterScript(
   ]);
   const defaultVoiceId =
     catalog.presets[0]?.id ||
-    (catalog.customVoices[0] ? `library:${catalog.customVoices[0].id}` : 'mimo_default');
+    (catalog.customVoices[0] ? `library:${catalog.customVoices[0].id}` : 'Kore');
   const sourceDetectedSpeakers = estimateSpeakerCount(slice.timestampedText);
   const targetTimeRange =
     input.targetChapter.timeRange ||
@@ -147,7 +143,6 @@ export async function writeChapterScript(
     sourceDurationSec,
     sourceCharCount: slice.charCount,
     ttsEngine: catalog.engine,
-    speechPacing: input.speechPacing,
     aiRecommendedMinutes:
       input.targetChapter.recommendedMinutes ?? input.targetChapter.estimatedMinutes,
     fallbackTargetMinutes: input.targetChapterMinutes,
@@ -212,6 +207,7 @@ export async function writeChapterScript(
   const totalUsage: GeminiTokenUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
   const writtenSections: RewriteChapterDraft[] = [];
   const priorSegments: ScriptSegment[] = [];
+  const hintsMap = new Map<string, PronunciationHint>();
   let totalAttempts = 0;
   let primaryDraftMeta: {
     title: string;
@@ -268,7 +264,6 @@ export async function writeChapterScript(
       sectionCharCount: section.charCount,
       targetMinutes: effectiveBudget.targetMinutes,
       ttsEngine: catalog.engine,
-      speechPacing: effectiveBudget.speechPacing,
       minCharsPerSection: effectiveBudget.minCharsPerSection,
       targetCharsPerSection: effectiveBudget.targetCharsPerSection,
       expectedOutlineTerms: n === 1 ? expectedOutlineTerms : undefined,
@@ -284,6 +279,10 @@ export async function writeChapterScript(
     totalUsage.outputTokens += secResult.usage.outputTokens;
     totalUsage.cachedTokens += secResult.usage.cachedTokens;
     writtenSections.push(secResult.chapter);
+    for (const h of secResult.draft.pronunciationHints ?? []) {
+      const kLower = h.term.toLowerCase();
+      if (!hintsMap.has(kLower)) hintsMap.set(kLower, h);
+    }
     accumulatedChars += countSpokenChars(secResult.chapter.segments);
 
     if (!primaryDraftMeta) {
@@ -335,7 +334,6 @@ export async function writeChapterScript(
     sourceCharCount: slice.charCount,
     targetChapterMinutes: effectiveBudget.targetMinutes,
     ttsEngine: catalog.engine,
-    speechPacing: effectiveBudget.speechPacing,
     minCharsOverride: effectiveBudget.minAcceptableChars,
     expectedOutlineTerms,
     globalDuplicateScan: true,
@@ -373,5 +371,6 @@ export async function writeChapterScript(
     usage: totalUsage,
     budget: effectiveBudget,
     sectionCount: sections.length,
+    ...(hintsMap.size > 0 ? { pronunciationHints: Array.from(hintsMap.values()) } : {}),
   };
 }

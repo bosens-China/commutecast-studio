@@ -77,8 +77,8 @@ function parseModeFlag(raw: string | undefined, jsonMode: boolean): PodcastMode 
 
 function parseEngineFlag(raw: string | undefined, jsonMode: boolean): TtsEngine | undefined {
   if (!raw) return undefined;
-  if (raw === 'mimo' || raw === 'local' || raw === 'gemini') return raw;
-  failCli(`Invalid --engine "${raw}" (expected mimo, local, or gemini).`, jsonMode);
+  if (raw === 'local' || raw === 'gemini') return raw;
+  failCli(`Invalid --engine "${raw}" (expected gemini or local).`, jsonMode);
 }
 
 function parseCookiesFlag(raw: string | undefined, jsonMode: boolean): CookiesBrowser | undefined {

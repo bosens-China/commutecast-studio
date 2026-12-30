@@ -5,7 +5,7 @@ export interface GlossarySourceInput {
 }
 
 const STOP_WORDS = new Set(
-  'THE AND FOR WITH FROM INTO THIS THAT WHAT WHEN WHERE WHY HOW ALL ARE NOT BUT NOW NEW LIVE DAY PART FULL OFFICIAL STREAM TALK KEYNOTE SESSION VIDEO DEMO INTRO UPDATE BUILDING INTRODUCING WELCOME USING ABOUT YOUR OUR YOU WILL CAN GET MAKE MORE MOST VERY JUST ONLY ALSO THAN THEN HTTP HTTPS WWW COM ORG NET YOUTUBE WATCH'.split(
+  'THE AND FOR WITH FROM INTO THIS THAT WHAT WHEN WHERE WHY HOW ALL ARE NOT BUT NOW NEW LIVE DAY PART FULL OFFICIAL STREAM TALK KEYNOTE SESSION VIDEO DEMO INTRO UPDATE BUILDING INTRODUCING WELCOME USING ABOUT YOUR OUR YOU WILL CAN GET MAKE MORE MOST VERY JUST ONLY ALSO THAN THEN HTTP HTTPS WWW COM ORG NET YOUTUBE WATCH DURING BECAUSE HOWEVER PEOPLE HISTORY MARKET HEALTH CRISIS GLOBAL WORLD MODERN FUTURE SYSTEM MODEL STUDY RESEARCH REPORT ANALYSIS CHANGE GROWTH VALUE POWER STATE PUBLIC SOCIAL ECONOMIC FINANCIAL MEDICAL CLINICAL HUMAN BRAIN ENERGY CLIMATE POLICY THEORY SCIENCE NATURE CULTURE SOCIETY STORY SERIES EPISODE QUESTION ANSWER PROBLEM SOLUTION LESSON SECRET TRUTH GUIDE REVIEW SUMMARY'.split(
     ' '
   )
 );
@@ -17,7 +17,7 @@ const TWO_WORD_NAME_REGEX = /\b([A-Z][a-z]{1,16}\s+[A-Z][a-z]{1,16})\b/g;
 
 /** Common acronyms frequently translated naturally into Chinese; exclude from strict English-literal coverage checks. */
 const TRANSLATABLE_ACRONYMS = new Set(
-  'AI US UK EU UN USA USD RMB CNY GDP CPI FED IMF CEO CFO CTO COO IPO API LLM GPU CPU RAM SSD OS'.split(
+  'AI US UK EU UN USA USD RMB CNY GDP CPI FED IMF CEO CFO CTO COO IPO API LLM GPU CPU RAM SSD OS WHO FDA CDC NATO ECB SEC ETF ESG ROI DNA RNA MRI WTO OPEC'.split(
     ' '
   )
 );
@@ -200,12 +200,19 @@ export function extractGlossaryTerms(input: GlossarySourceInput, maxTerms = 28):
   return [...authoritative, ...plannerCandidates].slice(0, maxTerms);
 }
 
+const HARD_OUTLINE_ENTITY_RE = /(?:[A-Z]{2,}|[a-z][A-Z]|\d|\+|\.(?:js|ts|rs|py|go|io)\b)/;
+
 export function extractOutlineEntities(title: string, outline: string[]): string[] {
   const scores = new Map<string, ScoredTerm>();
   collectFromText(title, 5, true, scores);
   for (const item of outline) collectFromText(item, 3, false, scores);
   return Array.from(scores.values())
-    .filter((x) => x.canonical.length >= 3 && !TRANSLATABLE_ACRONYMS.has(x.canonical.toUpperCase()))
+    .filter(
+      (x) =>
+        x.canonical.length >= 3 &&
+        !TRANSLATABLE_ACRONYMS.has(x.canonical.toUpperCase()) &&
+        HARD_OUTLINE_ENTITY_RE.test(x.canonical)
+    )
     .sort((a, b) => b.score - a.score || b.canonical.length - a.canonical.length)
     .slice(0, 12)
     .map((x) => x.canonical);

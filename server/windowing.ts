@@ -208,15 +208,33 @@ export function formatTranscriptLines(lines: TranscriptLine[]): {
   };
 }
 
+const NON_SPEAKER_PREFIXES = new Set(
+  'http https note notes example examples summary title url source chapter section time date step tip warning info fig figure table ref link audio video topic part episode scene q a'.split(
+    ' '
+  )
+);
+
 export function estimateSpeakerCount(text: string): number {
-  const matches = new Set<string>();
-  const regex =
+  const explicit = new Set<string>();
+  const explicitRegex =
     /^(?:说话人\s*\d+|Speaker\s*\d+|主播|主持人|搭档|嘉宾[A-Za-z0-9\u4e00-\u9fa5]?)\s*[:：]/gm;
   let m: RegExpExecArray | null;
-  while ((m = regex.exec(text)) !== null) {
-    matches.add(m[0].replace(/[:：\s]+$/g, ''));
+  while ((m = explicitRegex.exec(text)) !== null) {
+    explicit.add(m[0].replace(/[:：\s]+$/g, ''));
   }
-  return Math.max(1, matches.size);
+
+  // Also detect repeated named speaker turns (e.g. "Alex:", "Dr. Chen:", "张教授:")
+  const namedCounts = new Map<string, number>();
+  const namedRegex =
+    /^([A-Z][A-Za-z.\-']{1,18}(?:\s+[A-Z][A-Za-z.\-']{1,16})?|[\u4e00-\u9fa5]{2,6})\s*[:：]\s+\S/gm;
+  while ((m = namedRegex.exec(text)) !== null) {
+    const label = m[1].trim();
+    const lower = label.toLowerCase();
+    if (NON_SPEAKER_PREFIXES.has(lower) || /^\d+$/.test(label)) continue;
+    namedCounts.set(lower, (namedCounts.get(lower) ?? 0) + 1);
+  }
+  const repeatedNamed = Array.from(namedCounts.entries()).filter(([, count]) => count >= 2).length;
+  return Math.max(1, explicit.size, repeatedNamed);
 }
 
 function isSentenceBoundary(text: string): boolean {

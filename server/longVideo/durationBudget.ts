@@ -1,4 +1,4 @@
-import type { ChapterTargetMinutes, SpeechPacingPreset, TtsEngine } from '../types.ts';
+import type { ChapterTargetMinutes, TtsEngine } from '../types.ts';
 
 interface SpeechPacingPausesMs {
   sameSpeaker: number;
@@ -7,52 +7,31 @@ interface SpeechPacingPausesMs {
 }
 
 export interface SpeechPacingProfile {
-  preset: SpeechPacingPreset;
   label: string;
   charsPerMin: number;
+  cloudTempoFactor: number;
   localTempoFactor: number;
   geminiSpeedHint: string;
-  mimoSpeedHint: string;
   pausesMs: SpeechPacingPausesMs;
 }
 
 /**
- * Single Source of Truth for scientific Chinese audio-only podcast pacing:
- * links Planner chapter sizing, Writer character budgets, TTS cadence hints/atempo,
- * and lossless structural pauses in audioStitcher.
+ * Single built-in off-screen golden Chinese podcast pacing (~310 chars/min):
+ * converges Cloud Gemini (0.90x atempo) and Local Qwen3-TTS (1.06x) into the same
+ * crisp, energetic, fatigue-free commute listening sweet spot without speed toggles.
  */
-export const SPEECH_PACING_PRESETS: Record<SpeechPacingPreset, SpeechPacingProfile> = {
-  relaxed: {
-    preset: 'relaxed',
-    label: '深度慢听',
-    charsPerMin: 220,
-    localTempoFactor: 0.78,
-    geminiSpeedHint: '语速偏慢从容（约每分钟 210–230 字），吐字清晰、留出充分消化气口',
-    mimoSpeedHint: '语速偏慢从容（约每分钟 200–220 字），吐字清晰、句间留出充分气口',
-    pausesMs: { sameSpeaker: 450, turnChange: 700, transition: 1250 },
-  },
-  balanced: {
-    preset: 'balanced',
-    label: '舒适通勤',
-    charsPerMin: 255,
-    localTempoFactor: 0.86,
-    geminiSpeedHint: '语速从容清晰（约每分钟 245–265 字），适合开车与做家务轻松收听，句间自然停顿',
-    mimoSpeedHint: '语速从容清晰（约每分钟 235–255 字），吐字清楚、句间自然停顿',
-    pausesMs: { sameSpeaker: 350, turnChange: 550, transition: 1050 },
-  },
-  brisk: {
-    preset: 'brisk',
-    label: '高效明快',
-    charsPerMin: 300,
-    localTempoFactor: 0.95,
-    geminiSpeedHint: '语速明快流畅（约每分钟 285–310 字），吐字利落紧凑、句间干脆停顿',
-    mimoSpeedHint: '语速明快流畅（约每分钟 275–295 字），吐字利落、节奏紧凑',
-    pausesMs: { sameSpeaker: 260, turnChange: 420, transition: 800 },
-  },
+export const DEFAULT_SPEECH_PACING: SpeechPacingProfile = {
+  label: '脱屏黄金语速',
+  charsPerMin: 310,
+  cloudTempoFactor: 0.9,
+  localTempoFactor: 1.06,
+  geminiSpeedHint:
+    '沉稳从容的电台播客语速（约每分钟 290–315 字，切勿加快赶稿），中英文切换与专业名词放慢清晰吐字、句间自然停顿',
+  pausesMs: { sameSpeaker: 220, turnChange: 340, transition: 680 },
 };
 
 export const MIN_LONG_MINUTES = 30;
-export const MAX_LONG_MINUTES = 60;
+export const MAX_LONG_MINUTES = 45;
 const DEFAULT_ADAPTIVE_MINUTES: ChapterTargetMinutes = 45;
 
 const SHORT_SOURCE_MAX_DURATION_SEC = 1500; // 25 min
@@ -65,7 +44,6 @@ export interface AdaptiveChapterBudgetInput {
   sourceDurationSec: number;
   sourceCharCount: number;
   ttsEngine?: TtsEngine;
-  speechPacing?: SpeechPacingPreset;
   aiRecommendedMinutes?: number;
   fallbackTargetMinutes?: ChapterTargetMinutes;
 }
@@ -73,7 +51,6 @@ export interface AdaptiveChapterBudgetInput {
 export interface AdaptiveChapterBudget {
   targetMinutes: number;
   charsPerMin: number;
-  speechPacing: SpeechPacingPreset;
   targetChars: number;
   minAcceptableChars: number;
   sectionCount: number;
@@ -83,18 +60,12 @@ export interface AdaptiveChapterBudget {
   strategyReason: string;
 }
 
-export function resolveSpeechPacingProfile(preset?: SpeechPacingPreset): SpeechPacingProfile {
-  if (preset && preset in SPEECH_PACING_PRESETS) {
-    return SPEECH_PACING_PRESETS[preset];
-  }
-  return SPEECH_PACING_PRESETS.balanced;
+export function resolveSpeechPacingProfile(): SpeechPacingProfile {
+  return DEFAULT_SPEECH_PACING;
 }
 
-export function getSpeechRateCharsPerMin(
-  _ttsEngine?: TtsEngine,
-  pacing?: SpeechPacingPreset
-): number {
-  return resolveSpeechPacingProfile(pacing).charsPerMin;
+export function getSpeechRateCharsPerMin(_ttsEngine?: TtsEngine): number {
+  return DEFAULT_SPEECH_PACING.charsPerMin;
 }
 
 function estimateLongMinutesFromSource(sourceDurationSec: number, sourceCharCount: number): number {
@@ -105,15 +76,15 @@ function estimateLongMinutesFromSource(sourceDurationSec: number, sourceCharCoun
 
   let baseMinutes: number;
   if (safeDurationMin <= 50) {
-    baseMinutes = 32 + ((safeDurationMin - 30) / 20) * 8;
+    baseMinutes = 31 + ((safeDurationMin - 30) / 20) * 5;
   } else {
-    baseMinutes = 40 + ((safeDurationMin - 50) / 55) * 20;
+    baseMinutes = 36 + ((safeDurationMin - 50) / 55) * 9;
   }
 
   let densityDelta = 0;
   if (sourceDurationSec > 0 && sourceCharCount > 0) {
     const charsPerSourceMin = sourceCharCount / Math.max(1, safeDurationMin);
-    densityDelta = Math.max(-4, Math.min(5, Math.round((charsPerSourceMin - 750) / 180)));
+    densityDelta = Math.max(-3, Math.min(4, Math.round((charsPerSourceMin - 750) / 180)));
   }
 
   return Math.max(
@@ -131,12 +102,20 @@ export function resolveAdaptiveChapterBudget(
 ): AdaptiveChapterBudget {
   const sourceDurationSec = Math.max(0, Number(input.sourceDurationSec) || 0);
   const sourceCharCount = Math.max(0, Math.round(Number(input.sourceCharCount) || 0));
-  const profile = resolveSpeechPacingProfile(input.speechPacing);
-  const charsPerMin = getSpeechRateCharsPerMin(input.ttsEngine, profile.preset);
+  const profile = resolveSpeechPacingProfile();
+  const charsPerMin = getSpeechRateCharsPerMin(input.ttsEngine);
 
+  // When real sourceDurationSec is known, <= 25 min always stays proportional regardless of
+  // English character count (a 22m English talk has ~19k chars and must NOT be padded to 30m).
+  const isSparseMidSource =
+    sourceDurationSec > SHORT_SOURCE_MAX_DURATION_SEC &&
+    sourceDurationSec <= 1800 &&
+    sourceCharCount > 0 &&
+    sourceCharCount < 10_000;
   const isShortSource =
-    sourceCharCount < SHORT_SOURCE_MAX_CHARS &&
-    (sourceDurationSec > 0 ? sourceDurationSec < SHORT_SOURCE_MAX_DURATION_SEC : true);
+    sourceDurationSec > 0
+      ? sourceDurationSec <= SHORT_SOURCE_MAX_DURATION_SEC || isSparseMidSource
+      : sourceCharCount < SHORT_SOURCE_MAX_CHARS;
 
   let targetMinutes: number;
   let strategyReason: string;
@@ -146,7 +125,8 @@ export function resolveAdaptiveChapterBudget(
       sourceDurationSec > 0
         ? Math.max(5, Math.round(sourceDurationSec / 60))
         : Math.max(5, Math.round(sourceCharCount / 550));
-    const proportionalCap = Math.max(5, Math.min(25, estimatedSourceMin));
+    const maxCap = isSparseMidSource ? 28 : 25;
+    const proportionalCap = Math.max(5, Math.min(maxCap, estimatedSourceMin));
     const rawCandidate =
       typeof input.aiRecommendedMinutes === 'number' &&
       Number.isFinite(input.aiRecommendedMinutes) &&
@@ -154,7 +134,7 @@ export function resolveAdaptiveChapterBudget(
         ? Math.round(input.aiRecommendedMinutes)
         : (input.fallbackTargetMinutes ?? proportionalCap);
     targetMinutes = Math.max(5, Math.min(proportionalCap, rawCandidate));
-    strategyReason = `短素材防注水封顶（原长约 ${estimatedSourceMin} 分钟，成片控制在约 ${targetMinutes} 分钟）`;
+    strategyReason = `${isSparseMidSource ? '稀疏中篇素材防注水封顶' : '短素材防注水封顶'}（原长约 ${estimatedSourceMin} 分钟，成片控制在约 ${targetMinutes} 分钟）`;
   } else {
     const hasAiRec =
       typeof input.aiRecommendedMinutes === 'number' &&
@@ -200,7 +180,6 @@ export function resolveAdaptiveChapterBudget(
   return {
     targetMinutes,
     charsPerMin,
-    speechPacing: profile.preset,
     targetChars,
     minAcceptableChars,
     sectionCount,

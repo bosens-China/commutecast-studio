@@ -2,7 +2,6 @@ import { getDb, runInTransaction } from './db/database.ts';
 import { buildDefaultRadarSources } from './radarPresets.ts';
 import { resolveYouTubeRadarInput } from './radarRss.ts';
 import type {
-  RadarAiPick,
   RadarCacheData,
   RadarFeedError,
   RadarGroupId,
@@ -165,8 +164,6 @@ export async function loadRadarCache(): Promise<RadarCacheData> {
   let meta: {
     lastRefreshedAt?: number | null;
     errors?: RadarFeedError[];
-    aiPicks?: RadarAiPick[];
-    aiPicksAt?: number | null;
   } = {};
   if (metaRow?.value_json) {
     try {
@@ -180,8 +177,6 @@ export async function loadRadarCache(): Promise<RadarCacheData> {
     lastRefreshedAt: typeof meta.lastRefreshedAt === 'number' ? meta.lastRefreshedAt : null,
     items: itemRows.map(mapRadarItemRow),
     errors: Array.isArray(meta.errors) ? meta.errors : [],
-    aiPicks: Array.isArray(meta.aiPicks) ? meta.aiPicks : [],
-    aiPicksAt: typeof meta.aiPicksAt === 'number' ? meta.aiPicksAt : null,
   };
 }
 
@@ -218,8 +213,6 @@ export async function saveRadarCache(cache: RadarCacheData): Promise<void> {
     const metaPayload = {
       lastRefreshedAt: cache.lastRefreshedAt,
       errors: cache.errors,
-      aiPicks: cache.aiPicks ?? [],
-      aiPicksAt: cache.aiPicksAt ?? null,
     };
     db.prepare(
       'INSERT OR REPLACE INTO radar_meta (key, value_json, updated_at) VALUES (?, ?, ?)'

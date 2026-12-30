@@ -5,8 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { closeDb } from './db/database.ts';
 import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
-import { synthesizeWithMimo } from './mimoTts.ts';
-import { synthesizeGeminiBatches, synthesizeMimoSegments } from './synthesizeEngines.ts';
+import { synthesizeGeminiBatches } from './synthesizeEngines.ts';
 import { synthesizeCloudTts } from './tts.ts';
 import {
   buildRetryPromptDirective,
@@ -26,7 +25,6 @@ const savedEnvs = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
   GEMINI_FREE_API_KEY: process.env.GEMINI_FREE_API_KEY,
   GEMINI_PAID_API_KEY: process.env.GEMINI_PAID_API_KEY,
-  MIMO_API_KEY: process.env.MIMO_API_KEY,
 };
 
 before(async () => {
@@ -35,7 +33,6 @@ before(async () => {
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_FREE_API_KEY;
   delete process.env.GEMINI_PAID_API_KEY;
-  delete process.env.MIMO_API_KEY;
 });
 
 after(async () => {
@@ -92,16 +89,22 @@ function buildSyntheticWav(
 }
 
 describe('TTS Input Normalization (Domain-Agnostic & Engine-Aware)', () => {
-  it('separates Roman-colliding acronyms with spaces for MiMo across tech, finance, and medical/daily domains', () => {
-    const tech = normalizeTextForTts('用 CLI 工具跑 CI/CD 流水线，结合 ML 模型校验 ID 权限。', {
-      engine: 'mimo',
-    });
-    assert.equal(tech, '用 C L I 工具跑 C I/C D 流水线，结合 M L 模型校验 I D 权限。');
+  it('separates Roman-colliding acronyms with spaces for local engine across domains and normalizes plus-suffixes', () => {
+    const tech = normalizeTextForTts(
+      '用 CLI 工具跑 CI/CD 流水线，结合 Vite+ 和 C++ 校验 ID 权限。',
+      {
+        engine: 'local',
+      }
+    );
+    assert.equal(
+      tech,
+      '用 C L I 工具跑 C I/C D 流水线，结合 Vite plus 和 C plus plus 校验 I D 权限。'
+    );
 
     const finance = normalizeTextForTts(
       '投资组合里有 CD 存单，DC 养老计划，MD 总监常看 ETF 和 GDP。',
       {
-        engine: 'mimo',
+        engine: 'local',
       }
     );
     assert.equal(finance, '投资组合里有 C D 存单，D C 养老计划，M D 总监常看 ETF 和 GDP。');
@@ -109,7 +112,7 @@ describe('TTS Input Normalization (Domain-Agnostic & Engine-Aware)', () => {
     const medicalDaily = normalizeTextForTts(
       '急诊 IV 输液，测 VI 指标，尺码选 XL 或 2XL，长度 60 CM 和 60CM，容量 500ML。',
       {
-        engine: 'mimo',
+        engine: 'local',
       }
     );
     assert.equal(
@@ -121,25 +124,21 @@ describe('TTS Input Normalization (Domain-Agnostic & Engine-Aware)', () => {
   it('preserves genuine Roman ordinals, English uppercase words, and hex literals', () => {
     const text =
       'World War II 之后，Stage IV 病例、Phase II 试验、Chapter IV、第 IV 章、II 型糖尿病、IV 期临床、路易 XIV 世，以及 MIX、CIVIL、0xCD 保持原样。';
-    const out = normalizeTextForTts(text, { engine: 'mimo' });
+    const out = normalizeTextForTts(text, { engine: 'local' });
     assert.equal(out, text);
   });
 
-  it('does NOT split Roman-colliding acronyms for Gemini or Local engines', () => {
-    const raw = '**CLI** 和 `ID` 在 CI/CD 与 XL 尺码里保持原样。';
+  it('does NOT split Roman-colliding acronyms for Gemini while normalizing plus-suffixes', () => {
+    const raw = '**CLI** 和 `ID` 在 CI/CD 与 Vite+ 工具链里保持原样。';
     assert.equal(
       normalizeTextForTts(raw, { engine: 'gemini' }),
-      'CLI 和 ID 在 CI/CD 与 XL 尺码里保持原样。'
-    );
-    assert.equal(
-      normalizeTextForTts(raw, { engine: 'local' }),
-      'CLI 和 ID 在 CI/CD 与 XL 尺码里保持原样。'
+      'CLI 和 ID 在 CI/CD 与 Vite plus 工具链里保持原样。'
     );
   });
 
   it('stabilizes punctuation and softens short runaway questions on retry attempt >= 2', () => {
     const firstRetry = normalizeTextForTts('是什么原因？！……', {
-      engine: 'mimo',
+      engine: 'gemini',
       stabilizeRetry: true,
       retryAttempt: 1,
       previousAnomalies: ['runaway'],
@@ -147,7 +146,7 @@ describe('TTS Input Normalization (Domain-Agnostic & Engine-Aware)', () => {
     assert.equal(firstRetry, '是什么原因？。');
 
     const secondRetry = normalizeTextForTts('是什么原因？', {
-      engine: 'mimo',
+      engine: 'gemini',
       stabilizeRetry: true,
       retryAttempt: 2,
       previousAnomalies: ['runaway'],
@@ -283,8 +282,8 @@ describe('Harness Auto-Retry, Best Candidate & Cross-Engine Fallback', () => {
 
     const result = await synthesizeClipWithHarness({
       rawText: '是什么原因？',
-      engine: 'mimo',
-      charsPerMin: 255,
+      engine: 'gemini',
+      charsPerMin: 275,
       maxRetries: 2,
       synthesize: async (input) => {
         seenInputs.push({ text: input.text, promptDirective: input.promptDirective });
@@ -314,8 +313,8 @@ describe('Harness Auto-Retry, Best Candidate & Cross-Engine Fallback', () => {
 
     const result = await synthesizeClipWithHarness({
       rawText: '是什么原因？',
-      engine: 'mimo',
-      charsPerMin: 255,
+      engine: 'gemini',
+      charsPerMin: 275,
       maxRetries: 2,
       synthesize: async () => ({ audioBytes: seq[idx++], mimeType: 'audio/wav' }),
       onDiagnostic: (msg) => {
@@ -328,15 +327,15 @@ describe('Harness Auto-Retry, Best Candidate & Cross-Engine Fallback', () => {
     assert.ok(diagnosticMsg.includes('选用最佳候选'));
   });
 
-  it('falls back to Gemini when MiMo persistently produces dead silence or severe runaway', async () => {
+  it('falls back to Gemini when local TTS persistently produces dead silence or severe runaway', async () => {
     const deadWav = buildSyntheticWav([{ durationSec: 2.0, amplitude: 0.0 }]);
     const goodGeminiWav = buildSyntheticWav([{ durationSec: 1.8, amplitude: 0.4 }]);
     let fallbackText = '';
 
     const result = await synthesizeClipWithHarness({
       rawText: '用 CLI 检查 ID。',
-      engine: 'mimo',
-      charsPerMin: 255,
+      engine: 'local',
+      charsPerMin: 275,
       maxRetries: 1,
       synthesize: async () => ({ audioBytes: deadWav, mimeType: 'audio/wav' }),
       fallback: {
@@ -364,12 +363,12 @@ describe('Harness Auto-Retry, Best Candidate & Cross-Engine Fallback', () => {
       () =>
         synthesizeClipWithHarness({
           rawText: '测试参数错误快速失败。',
-          engine: 'mimo',
-          charsPerMin: 255,
+          engine: 'gemini',
+          charsPerMin: 275,
           maxRetries: 2,
           synthesize: async () => {
             primaryCalls++;
-            const err = new Error('小米 MiMo TTS 返回 HTTP 400: Param Incorrect') as Error & {
+            const err = new Error('Gemini TTS 返回 HTTP 400: Param Incorrect') as Error & {
               status?: number;
             };
             err.status = 400;
@@ -401,8 +400,8 @@ describe('Harness Auto-Retry, Best Candidate & Cross-Engine Fallback', () => {
     let transientFallbackCalls = 0;
     const recovered = await synthesizeClipWithHarness({
       rawText: '测试瞬时故障重试并回退。',
-      engine: 'mimo',
-      charsPerMin: 255,
+      engine: 'local',
+      charsPerMin: 275,
       maxRetries: 1,
       synthesize: async () => {
         transientCalls++;
@@ -432,8 +431,8 @@ describe('Harness Auto-Retry, Best Candidate & Cross-Engine Fallback', () => {
       () =>
         synthesizeClipWithHarness({
           rawText: '主引擎报错且兜底返回空音频。',
-          engine: 'mimo',
-          charsPerMin: 255,
+          engine: 'local',
+          charsPerMin: 275,
           maxRetries: 1,
           synthesize: async () => {
             const err = new Error('HTTP 503 Service Unavailable') as Error & { status?: number };
@@ -509,139 +508,7 @@ describe('Harness Auto-Retry, Best Candidate & Cross-Engine Fallback', () => {
   });
 });
 
-describe('MiMo VoiceClone Protocol', () => {
-  it('sends reference audio as data URL in audio.voice and plain user prompt (no input_audio block)', async () => {
-    const prevFetch = globalThis.fetch;
-    process.env.MIMO_API_KEY = 'sk-mimo-voiceclone-test';
-    const goodWav = buildSyntheticWav([{ durationSec: 2.2, amplitude: 0.35 }]);
-    let capturedBody: {
-      model?: string;
-      audio?: { format?: string; voice?: string };
-      messages?: Array<{ role?: string; content?: unknown }>;
-    } = {};
-
-    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
-      capturedBody = JSON.parse(String(init?.body || '{}')) as typeof capturedBody;
-      return new Response(
-        JSON.stringify({
-          choices: [{ message: { audio: { data: goodWav.toString('base64'), format: 'wav' } } }],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
-    }) as typeof fetch;
-
-    try {
-      const refB64 = Buffer.from('fake-wav-sample').toString('base64');
-      await synthesizeWithMimo({
-        text: '测试声音克隆协议。',
-        mode: 'voiceclone',
-        referenceAudioBase64: refB64,
-        referenceMimeType: 'audio/wav',
-        promptDirective: '请严格逐字朗读下方台词。',
-      });
-      assert.equal(capturedBody.model, 'mimo-v2.5-tts-voiceclone');
-      assert.equal(capturedBody.audio?.voice, `data:audio/wav;base64,${refB64}`);
-      assert.equal(capturedBody.messages?.[0]?.role, 'user');
-      assert.equal(typeof capturedBody.messages?.[0]?.content, 'string');
-      assert.ok(String(capturedBody.messages?.[0]?.content).includes('请严格逐字朗读下方台词'));
-      assert.equal(capturedBody.messages?.[1]?.role, 'assistant');
-
-      // MP3 reference audio uses audio/mpeg data URL
-      await synthesizeWithMimo({
-        text: '测试 MP3 干声克隆。',
-        mode: 'voiceclone',
-        referenceAudioBase64: refB64,
-        referenceMimeType: 'audio/mpeg',
-      });
-      assert.equal(capturedBody.audio?.voice, `data:audio/mpeg;base64,${refB64}`);
-
-      // Missing referenceAudioBase64 fails fast with status 400
-      await assert.rejects(
-        () => synthesizeWithMimo({ text: '缺少干声', mode: 'voiceclone' }),
-        (err: Error & { status?: number }) => err.status === 400
-      );
-    } finally {
-      globalThis.fetch = prevFetch;
-      delete process.env.MIMO_API_KEY;
-    }
-  });
-});
-
-describe('Engine Integration: MiMo Harness & Gemini Multi-Speaker Fix', () => {
-  it('synthesizeMimoSegments normalizes spoken text only, preserves displayed segments, and retries runaway clips', async () => {
-    const prevFetch = globalThis.fetch;
-    process.env.MIMO_API_KEY = 'sk-mimo-harness-test';
-    const prevFree = process.env.GEMINI_FREE_API_KEY;
-    const prevPaid = process.env.GEMINI_PAID_API_KEY;
-    const prevGem = process.env.GEMINI_API_KEY;
-    delete process.env.GEMINI_FREE_API_KEY;
-    delete process.env.GEMINI_PAID_API_KEY;
-    delete process.env.GEMINI_API_KEY;
-
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cc-mimo-harness-'));
-    const capturedRequests: Array<{ user: string; assistant: string }> = [];
-    const runawayWav = buildSyntheticWav([{ durationSec: 15.0, amplitude: 0.35 }]);
-    const goodWav = buildSyntheticWav([{ durationSec: 4.5, amplitude: 0.35 }]);
-    let callIdx = 0;
-
-    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
-      const parsed = JSON.parse(String(init?.body || '{}')) as {
-        messages?: Array<{ role: string; content: string }>;
-      };
-      capturedRequests.push({
-        user: parsed.messages?.[0]?.content ?? '',
-        assistant: parsed.messages?.[1]?.content ?? '',
-      });
-      callIdx++;
-      const wav = callIdx === 1 ? runawayWav : goodWav;
-      return new Response(
-        JSON.stringify({
-          choices: [{ message: { audio: { data: wav.toString('base64'), format: 'wav' } } }],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
-    }) as typeof fetch;
-
-    try {
-      const cleanSegments: ScriptSegment[] = [
-        {
-          id: 'seg-1',
-          speaker: '主讲人',
-          style: '自然清晰',
-          text: '用 CLI 工具检查 CI/CD 和用户 ID。',
-        },
-      ];
-      const res = await synthesizeMimoSegments({
-        jobId: 'job-harness-1',
-        segDir: tmpDir,
-        config: {
-          mimoModel: 'mimo-v2.5-tts',
-          mimoBaseUrl: 'https://api.xiaomimimo.com/v1',
-        } as AppConfig,
-        pacingProfile: resolveSpeechPacingProfile('balanced'),
-        cleanSegments,
-        uniqueSpeakers: ['主讲人'],
-        bindingsMap: new Map(),
-      });
-
-      assert.equal(capturedRequests.length, 2);
-      assert.ok(capturedRequests[0].assistant.includes('C L I'));
-      assert.ok(capturedRequests[0].assistant.includes('C I/C D'));
-      assert.ok(capturedRequests[0].assistant.includes('I D'));
-      assert.ok(capturedRequests[1].user.includes('切勿自行回答问题'));
-      // Displayed segment text MUST remain untouched
-      assert.equal(cleanSegments[0].text, '用 CLI 工具检查 CI/CD 和用户 ID。');
-      assert.ok(Math.abs(res.clipTimings[0].durationSec - 4.5) < 0.05);
-    } finally {
-      globalThis.fetch = prevFetch;
-      delete process.env.MIMO_API_KEY;
-      if (prevFree !== undefined) process.env.GEMINI_FREE_API_KEY = prevFree;
-      if (prevPaid !== undefined) process.env.GEMINI_PAID_API_KEY = prevPaid;
-      if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
-      await fs.rm(tmpDir, { recursive: true, force: true });
-    }
-  });
-
+describe('Engine Integration: Gemini Multi-Speaker & Harness Retry', () => {
   it('synthesizeCloudTts multi-speaker omits spoken speaker prefix and records real usage / 25 tok/s fallback', async () => {
     const prevFetch = globalThis.fetch;
     process.env.GEMINI_FREE_API_KEY = 'test-gemini-free-key';
@@ -741,7 +608,7 @@ describe('Engine Integration: MiMo Harness & Gemini Multi-Speaker Fix', () => {
         jobId: 'job-gem-batch-1',
         segDir: tmpDir,
         config: {} as AppConfig,
-        pacingProfile: resolveSpeechPacingProfile('balanced'),
+        pacingProfile: resolveSpeechPacingProfile(),
         cleanSegments,
         uniqueSpeakers: ['主播'],
         bindingsMap: new Map(),

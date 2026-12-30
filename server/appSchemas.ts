@@ -4,7 +4,6 @@ import { localServiceUrlSchema } from './urlSecurity.ts';
 
 const COOKIES_ENUM = z.enum(['none', 'chrome', 'safari', 'edge', 'firefox', 'arc']);
 export const MODE_ENUM = z.enum(['auto', 'solo', 'dual', 'multi']);
-export const SPEECH_PACING_ENUM = z.enum(['relaxed', 'balanced', 'brisk']);
 
 export const youtubeExtractSchema = z.object({
   url: z.string().min(1),
@@ -41,8 +40,7 @@ export const scriptOptimizeSchema = z.object({
   videoDescription: z.string().optional(),
   voiceCount: z.number().int().min(1).max(16).optional(),
   voices: z.array(z.string()).optional(),
-  ttsEngine: z.enum(['mimo', 'local', 'gemini']).optional(),
-  speechPacing: SPEECH_PACING_ENUM.optional(),
+  ttsEngine: z.enum(['local', 'gemini']).optional(),
   sourceDetectedSpeakers: z.number().int().min(1).max(16).optional(),
   durationSec: z.number().min(0).optional(),
   jobId: z.string().optional(),

@@ -1,16 +1,15 @@
 export type EngineMode = 'cloud' | 'local';
-export type TtsEngine = 'mimo' | 'local' | 'gemini';
+export type TtsEngine = 'local' | 'gemini';
 export type GeminiKeyPolicy = 'free-first-fallback-paid' | 'free-only' | 'paid-first';
 export type UsageRange = 'today' | 'month' | 'all';
 export type UsageOperation = 'asr' | 'rewrite' | 'tts' | 'voicedesign' | 'voiceclone';
-export type KeyTestProvider = 'gemini-free' | 'gemini-paid' | 'mimo';
+export type KeyTestProvider = 'gemini-free' | 'gemini-paid';
 type WorkflowProfile = 'hybrid-free' | 'cloud-full' | 'local-offline';
 export type ChapterTargetMinutes = 10 | 20 | 30 | 45 | 60;
 type HardwareProfile = 'm1-pro' | 'rx-7700xt';
 export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'arc';
 export type PodcastMode = 'auto' | 'solo' | 'dual' | 'multi';
 export type GeminiRewriteModel = 'gemini-3.5-flash-lite' | 'gemini-helium';
-export type SpeechPacingPreset = 'relaxed' | 'balanced' | 'brisk';
 
 type VoiceCastingIssueCode =
   | 'DUPLICATE_VOICE_BINDING'
@@ -42,12 +41,10 @@ export interface AppConfig {
   ttsEngine: TtsEngine;
   ttsLocalBaseUrl: string;
   ttsLocalModel: string;
-  mimoModel: string;
-  mimoBaseUrl: string;
   preferredHardware: HardwareProfile;
   defaultWindowMinutes: number;
   defaultChapterTargetMinutes: ChapterTargetMinutes;
-  speechPacing: SpeechPacingPreset;
+  defaultHostVoiceId?: string;
   listenerProfile?: string;
   setupCompleted: boolean;
   workflowProfile: WorkflowProfile;
@@ -59,31 +56,27 @@ export interface AppConfig {
   geminiApiKey?: string;
   geminiFreeApiKey?: string;
   geminiPaidApiKey?: string;
-  mimoApiKey?: string;
 }
 
 export interface PublicConfig extends Omit<
   AppConfig,
-  'geminiApiKey' | 'geminiFreeApiKey' | 'geminiPaidApiKey' | 'mimoApiKey'
+  'geminiApiKey' | 'geminiFreeApiKey' | 'geminiPaidApiKey'
 > {
   hasGeminiApiKey: boolean;
   hasGeminiFreeKey: boolean;
   hasGeminiPaidKey: boolean;
-  hasMimoApiKey: boolean;
   geminiKeySource: 'env' | 'config' | 'none';
   geminiFreeKeySource: 'env' | 'config' | 'none';
   geminiPaidKeySource: 'env' | 'config' | 'none';
-  mimoKeySource: 'env' | 'config' | 'none';
   geminiApiKeyMasked: string;
   geminiFreeKeyMasked: string;
   geminiPaidKeyMasked: string;
-  mimoApiKeyMasked: string;
 }
 
 export interface UsageRecord {
   id: string;
   timestamp: number;
-  provider: 'gemini' | 'mimo' | 'local';
+  provider: 'gemini' | 'local';
   keyTier: 'free' | 'paid' | 'local';
   operation: UsageOperation;
   model: string;
@@ -259,6 +252,7 @@ export type {
   AudioChunkPlan,
   AudioChunkResult,
   CaptionTrackInfo,
+  EphemeralVoiceClip,
   EpisodeRecord,
   JobManifest,
   LocalFallbackLevel,

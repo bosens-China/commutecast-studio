@@ -1,5 +1,4 @@
 import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
-import type { SpeechPacingPreset } from './types.ts';
 
 export interface SegmentPacing {
   speed: number;
@@ -14,21 +13,20 @@ const TRANSITION_STYLE_REGEX =
 
 /**
  * Resolves off-screen friendly TTS speech speed and trailing ffmpeg silence pause
- * directly from the active scientific pacing profile (`relaxed` | `balanced` | `brisk`).
+ * directly from the built-in golden pacing profile (310 chars/min).
  */
 export function resolveSegmentPacing(
   style: string | undefined,
-  isSpeakerChange: boolean,
-  speechPacing?: SpeechPacingPreset
+  isSpeakerChange: boolean
 ): SegmentPacing {
-  const profile = resolveSpeechPacingProfile(speechPacing);
+  const profile = resolveSpeechPacingProfile();
   const tag = (style || '').trim();
 
   let speed = profile.localTempoFactor;
   if (tag && CALM_STYLE_REGEX.test(tag)) {
-    speed = Math.max(0.75, Number((profile.localTempoFactor - 0.04).toFixed(2)));
+    speed = Math.max(0.82, Number((profile.localTempoFactor - 0.04).toFixed(2)));
   } else if (tag && BRISK_STYLE_REGEX.test(tag)) {
-    speed = Math.min(1.12, Number((profile.localTempoFactor + 0.04).toFixed(2)));
+    speed = Math.min(1.14, Number((profile.localTempoFactor + 0.04).toFixed(2)));
   }
 
   const isTransition = Boolean(tag && TRANSITION_STYLE_REGEX.test(tag));

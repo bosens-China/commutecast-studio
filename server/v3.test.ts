@@ -217,13 +217,13 @@ describe('v3: Per-Segment Timestamps & Default Branch Label', () => {
     assert.deepEqual([batched[2].startSec, batched[2].endSec], [6.3, 7.8]);
   });
 
-  it('builds readable default branch labels for MiMo, Gemini, Local and Voice Library', () => {
+  it('builds readable default branch labels for Gemini, Local and Voice Library', () => {
     assert.equal(
-      buildDefaultBranchLabel('mimo', [
-        { speaker: '主播', source: 'mimo-preset', voiceId: '白桦' },
-        { speaker: '搭档', source: 'mimo-preset', voiceId: '冰糖' },
+      buildDefaultBranchLabel('gemini', [
+        { speaker: '主播', source: 'gemini-preset', voiceId: 'Charon' },
+        { speaker: '搭档', source: 'gemini-preset', voiceId: 'Puck' },
       ]),
-      'MiMo · 白桦/冰糖'
+      'Gemini · Charon/Puck'
     );
     assert.equal(
       buildDefaultBranchLabel('gemini', [
@@ -239,7 +239,7 @@ describe('v3: Per-Segment Timestamps & Default Branch Label', () => {
     );
     assert.equal(
       buildDefaultBranchLabel(
-        'mimo',
+        'local',
         [{ speaker: '主播', source: 'voice-library', voiceId: 'voice-abc' }],
         [
           {
@@ -255,7 +255,7 @@ describe('v3: Per-Segment Timestamps & Default Branch Label', () => {
           },
         ]
       ),
-      'MiMo · 陈默'
+      '本地 · 陈默'
     );
   });
 });
@@ -319,7 +319,7 @@ describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () 
   it('serves GET /api/skill/template and enqueues text, audio, and branch tasks', async () => {
     const { app } = createApp();
     const tplRes = await app.request(
-      '/api/skill/template?ttsEngine=mimo&mode=dual&targetChapterMinutes=20'
+      '/api/skill/template?ttsEngine=gemini&mode=dual&targetChapterMinutes=20'
     );
     assert.equal(tplRes.status, 200);
     const tpl = (await tplRes.json()) as {
@@ -328,8 +328,8 @@ describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () 
       allowCustomVoiceProposal: boolean;
       voices: Array<{ id: string }>;
     };
-    assert.equal(tpl.engine, 'mimo');
-    assert.equal(tpl.allowCustomVoiceProposal, true);
+    assert.equal(tpl.engine, 'gemini');
+    assert.equal(tpl.allowCustomVoiceProposal, false);
     assert.ok(tpl.markdown.includes('commutecast-v2') && tpl.voices.length > 0);
 
     const textRes = await app.request('/api/queue/text-task', {
@@ -369,10 +369,10 @@ describe('v3: Routes, Queue Enqueue (text/audio/branch) & Runner Contracts', () 
         groupId: 'grp-demo-1',
         parentEpisodeId: 'ep-parent-1',
         title: '分支音色测试',
-        branchLabel: '换音色 · 茉莉',
+        branchLabel: '换音色 · Zephyr',
         segments: [{ speaker: '主播', style: '温柔', text: '这是分支版本的第一句台词。' }],
-        speakerBindings: [{ speaker: '主播', source: 'mimo-preset', voiceId: '茉莉' }],
-        ttsEngine: 'mimo',
+        speakerBindings: [{ speaker: '主播', source: 'gemini-preset', voiceId: 'Zephyr' }],
+        ttsEngine: 'gemini',
         autoStart: false,
       }),
     });

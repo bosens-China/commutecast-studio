@@ -70,8 +70,8 @@ Usage:
   commutecast usage [--range today|month|all] [--format json]
   commutecast radar [list|refresh|translate|add|remove] [--format json]
   commutecast projects list [--format json]
-  commutecast projects plan <url-or-projectId> [--target 10|20|30] [--model flash-lite|helium] [--force] [--format json]
-  commutecast projects generate <projectId> --chapters 1,3 [--mode auto|solo|dual|multi] [--target 10|20|30] [--format json]
+  commutecast projects plan <url-or-projectId> [--target 10|20|30|45] [--model flash-lite|helium] [--force] [--format json]
+  commutecast projects generate <projectId> --chapters 1,3 [--mode auto|solo|dual|multi] [--target 10|20|30|45] [--format json]
 
 Examples:
   commutecast serve --port 3000
@@ -160,7 +160,7 @@ async function runUsageCommand(
   console.log(
     `Estimated Paid Cost: ¥${summary.estimatedCostCny.toFixed(4)} ($${summary.estimatedCostUsd.toFixed(4)})`
   );
-  console.log(`Saved via Free/MiMo: ¥${summary.savedCostCny.toFixed(4)}`);
+  console.log(`Saved via Free/Local: ¥${summary.savedCostCny.toFixed(4)}`);
   if (summary.monthlyBudgetCny > 0) {
     console.log(
       `Monthly Budget: ¥${summary.monthCostCny.toFixed(2)} / ¥${summary.monthlyBudgetCny.toFixed(2)}${summary.budgetExceeded ? ' [EXCEEDED]' : ''}`

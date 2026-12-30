@@ -70,7 +70,7 @@ function importEpisodes(db: DatabaseSync, episodes: EpisodeRecord[]): void {
       typeof ep.createdAt === 'number' ? ep.createdAt : Date.now(),
       typeof ep.durationSec === 'number' ? ep.durationSec : 0,
       ep.engineLabel ?? '',
-      ep.ttsEngine ?? 'mimo',
+      ep.ttsEngine === 'local' ? 'local' : 'gemini',
       JSON.stringify(Array.isArray(ep.speakers) ? ep.speakers : []),
       JSON.stringify(Array.isArray(ep.outline) ? ep.outline : []),
       JSON.stringify(Array.isArray(ep.segments) ? ep.segments : []),
@@ -233,8 +233,6 @@ function importRadarCache(db: DatabaseSync, cache: Partial<RadarCacheData>): voi
   const metaPayload = {
     lastRefreshedAt: typeof cache.lastRefreshedAt === 'number' ? cache.lastRefreshedAt : null,
     errors: Array.isArray(cache.errors) ? cache.errors : [],
-    aiPicks: Array.isArray(cache.aiPicks) ? cache.aiPicks : [],
-    aiPicksAt: typeof cache.aiPicksAt === 'number' ? cache.aiPicksAt : null,
   };
   db.prepare('INSERT OR IGNORE INTO radar_meta (key, value_json, updated_at) VALUES (?, ?, ?)').run(
     'cache_meta',

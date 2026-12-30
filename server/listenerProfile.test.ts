@@ -25,14 +25,14 @@ test('listenerProfile persists in config.json and injects into Skill template, e
     const pub = await getPublicConfig();
     assert.equal(pub.listenerProfile, profileText);
 
-    const template = await buildSkillTemplateMarkdown({ ttsEngine: 'mimo', mode: 'dual' });
+    const template = await buildSkillTemplateMarkdown({ ttsEngine: 'gemini', mode: 'dual' });
     assert.ok(template.markdown.includes('听众背景与讲解偏好'));
     assert.ok(template.markdown.includes(profileText));
 
     const exported = await buildSkillExportMarkdown({
       meta: { url: 'https://example.com', videoId: 'test', title: 'Test Talk', author: 'Host' },
       timestampedText: '[00:00:00] Sample transcript content for testing.',
-      ttsEngine: 'mimo',
+      ttsEngine: 'gemini',
     });
     assert.ok(exported.includes('听众背景与讲解偏好'));
     assert.ok(exported.includes(profileText));
@@ -67,7 +67,7 @@ test('listenerProfile persists in config.json and injects into Skill template, e
     await saveConfig({ listenerProfile: '   ' });
     const cleared = await loadConfig();
     assert.equal(cleared.listenerProfile, '');
-    const clearedTemplate = await buildSkillTemplateMarkdown({ ttsEngine: 'mimo' });
+    const clearedTemplate = await buildSkillTemplateMarkdown({ ttsEngine: 'gemini' });
     assert.ok(!clearedTemplate.markdown.includes('听众背景与讲解偏好'));
   } finally {
     closeDb();

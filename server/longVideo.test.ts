@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from './app.ts';
+import { resolveDefaultRewriteModel } from './config.ts';
 import { closeDb } from './db/database.ts';
 import {
   getChapterById,
@@ -11,23 +12,25 @@ import {
   updateChapterState,
   upsertSourceProject,
 } from './db/projectsRepo.ts';
+import { hasPrematureClosing } from './longVideo/chapterContinuity.ts';
 import {
   type PlanChaptersResult,
   type PlannerModelCaller,
   planVideoChapters,
 } from './longVideo/chapterPlanner.ts';
-import { syncChapterOnTaskCancel } from './longVideo/chapterQueue.ts';
+import { formatChapterDisplayTitle, syncChapterOnTaskCancel } from './longVideo/chapterQueue.ts';
 import { mergeChapterSections, splitOverlongSegments } from './longVideo/chapterPrompts.ts';
 import {
   type ChapterOutlineEntry,
   type ChapterWriterCaller,
   writeChapterScript,
 } from './longVideo/chapterWriter.ts';
+import { estimateSpeakerCount } from './windowing.ts';
 import {
+  DEFAULT_SPEECH_PACING,
   getSpeechRateCharsPerMin,
   resolveAdaptiveChapterBudget,
   resolveSpeechPacingProfile,
-  SPEECH_PACING_PRESETS,
 } from './longVideo/durationBudget.ts';
 import {
   buildGlossaryLockMarkdown,
@@ -420,7 +423,7 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
         allChapters,
         targetChapter: allChapters[0],
         targetChapterMinutes: 10,
-        ttsEngine: 'mimo',
+        ttsEngine: 'gemini',
         recordUsageEnabled: true,
       },
       ch1Caller
@@ -434,7 +437,7 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
         allChapters,
         targetChapter: allChapters[1],
         targetChapterMinutes: 10,
-        ttsEngine: 'mimo',
+        ttsEngine: 'gemini',
         recordUsageEnabled: true,
       },
       ch2Caller
@@ -485,7 +488,7 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
     assert.ok(summary.cacheSavedCostCny > 0, 'Expected non-zero KV Cache savings in CNY');
   });
 
-  it('writes 30-60 min chapters via N>=3 sequential sections (>=9,000 chars), preserves KV cache prefix, and auto-repairs short/repeated-intro sections', async () => {
+  it('writes 30-45 min chapters via N>=3 sequential sections (>=9,000 chars), preserves KV cache prefix, and auto-repairs short/repeated-intro sections', async () => {
     const lines = makeLongConferenceLines(120, 15);
     const allChapters: ChapterOutlineEntry[] = [
       {
@@ -953,8 +956,7 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
       `Expected >= 3 sections for 42m chapter, got ${res.sectionCount}`
     );
     assert.equal(res.budget.targetMinutes, 42);
-    assert.equal(res.budget.charsPerMin, 255);
-    assert.equal(res.budget.speechPacing, 'balanced');
+    assert.equal(res.budget.charsPerMin, 310);
     assert.equal(res.qualityReport.passed, true, JSON.stringify(res.qualityReport.remainingIssues));
 
     const totalChars = res.segments.reduce((sum, s) => sum + s.text.length, 0);
@@ -1102,57 +1104,50 @@ describe('Chapter Writer Agent (Gemini Implicit KV Cache & Self-Healing)', () =>
 });
 
 describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => {
-  it('calibrates scientific 3-tier pacing presets (relaxed/balanced/brisk), clamps 30-60 min, and caps short sources without fluff', () => {
-    assert.equal(SPEECH_PACING_PRESETS.relaxed.charsPerMin, 220);
-    assert.equal(SPEECH_PACING_PRESETS.balanced.charsPerMin, 255);
-    assert.equal(SPEECH_PACING_PRESETS.brisk.charsPerMin, 300);
-    assert.equal(resolveSpeechPacingProfile(undefined).preset, 'balanced');
-    assert.equal(getSpeechRateCharsPerMin('gemini', 'relaxed'), 220);
-    assert.equal(getSpeechRateCharsPerMin('gemini', 'balanced'), 255);
-    assert.equal(getSpeechRateCharsPerMin('local', 'brisk'), 300);
+  it('calibrates built-in golden pacing (310 CPM), clamps 30-45 min, and caps short sources without fluff', () => {
+    assert.equal(DEFAULT_SPEECH_PACING.charsPerMin, 310);
+    assert.equal(DEFAULT_SPEECH_PACING.cloudTempoFactor, 0.9);
+    assert.equal(DEFAULT_SPEECH_PACING.localTempoFactor, 1.06);
+    assert.equal(resolveSpeechPacingProfile().charsPerMin, 310);
+    assert.equal(getSpeechRateCharsPerMin('gemini'), 310);
+    assert.equal(getSpeechRateCharsPerMin('local'), 310);
 
-    // Relaxed 30m (220 * 30 = 6600) must NOT break due to an old hardcoded 7500 floor!
-    const bRelaxed30 = resolveAdaptiveChapterBudget({
+    const b30 = resolveAdaptiveChapterBudget({
       sourceDurationSec: 3000,
       sourceCharCount: 38_000,
       ttsEngine: 'local',
-      speechPacing: 'relaxed',
       aiRecommendedMinutes: 30,
     });
-    assert.equal(bRelaxed30.targetMinutes, 30);
-    assert.equal(bRelaxed30.charsPerMin, 220);
-    assert.equal(bRelaxed30.targetChars, 6600);
-    assert.equal(bRelaxed30.minAcceptableChars, Math.round(6600 * 0.78));
-    assert.ok(bRelaxed30.minAcceptableChars < bRelaxed30.targetChars);
-    assert.equal(bRelaxed30.sectionCount, 3);
+    assert.equal(b30.targetMinutes, 30);
+    assert.equal(b30.charsPerMin, 310);
+    assert.equal(b30.targetChars, 30 * 310);
+    assert.equal(b30.minAcceptableChars, Math.round(30 * 310 * 0.78));
+    assert.ok(b30.minAcceptableChars < b30.targetChars);
+    assert.equal(b30.sectionCount, 3);
 
-    // Balanced (default 255 cpm): 35m = 8,925; 50m = 12,750
     const b35 = resolveAdaptiveChapterBudget({
       sourceDurationSec: 3000,
       sourceCharCount: 38_000,
       ttsEngine: 'gemini',
-      speechPacing: 'balanced',
       aiRecommendedMinutes: 35,
     });
     assert.equal(b35.targetMinutes, 35);
-    assert.equal(b35.targetChars, 35 * 255);
-    assert.equal(b35.minAcceptableChars, Math.round(35 * 255 * 0.78));
-    assert.equal(b35.sectionCount, 3);
+    assert.equal(b35.targetChars, 35 * 310);
+    assert.equal(b35.minAcceptableChars, Math.round(35 * 310 * 0.78));
+    assert.equal(b35.sectionCount, 4);
     assert.equal(b35.isShortSourceCapped, false);
 
-    // Brisk (300 cpm): 50m = 15,000
-    const b50Brisk = resolveAdaptiveChapterBudget({
+    const b45 = resolveAdaptiveChapterBudget({
       sourceDurationSec: 5400,
       sourceCharCount: 68_000,
       ttsEngine: 'gemini',
-      speechPacing: 'brisk',
-      aiRecommendedMinutes: 50,
+      aiRecommendedMinutes: 45,
     });
-    assert.equal(b50Brisk.targetMinutes, 50);
-    assert.equal(b50Brisk.targetChars, 15_000);
-    assert.equal(b50Brisk.sectionCount, 5);
+    assert.equal(b45.targetMinutes, 45);
+    assert.equal(b45.targetChars, 45 * 310);
+    assert.equal(b45.sectionCount, 5);
 
-    // Clamping out-of-range AI recommendations on long chapters into [30, 60]
+    // Clamping out-of-range AI recommendations on long chapters into [30, 45]
     const clampedLow = resolveAdaptiveChapterBudget({
       sourceDurationSec: 4200,
       sourceCharCount: 45_000,
@@ -1160,17 +1155,16 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
       aiRecommendedMinutes: 12,
     });
     assert.equal(clampedLow.targetMinutes, 30);
-    assert.equal(clampedLow.minAcceptableChars, Math.round(30 * 255 * 0.78));
+    assert.equal(clampedLow.minAcceptableChars, Math.round(30 * 310 * 0.78));
 
     const clampedHigh = resolveAdaptiveChapterBudget({
       sourceDurationSec: 6000,
       sourceCharCount: 80_000,
       ttsEngine: 'gemini',
-      speechPacing: 'brisk',
       aiRecommendedMinutes: 95,
     });
-    assert.equal(clampedHigh.targetMinutes, 60);
-    assert.equal(clampedHigh.sectionCount, 6);
+    assert.equal(clampedHigh.targetMinutes, 45);
+    assert.equal(clampedHigh.sectionCount, 5);
 
     // Source duration & density estimation when AI recommendation is omitted
     const estMid = resolveAdaptiveChapterBudget({
@@ -1178,14 +1172,14 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
       sourceCharCount: 30_000,
       ttsEngine: 'gemini',
     });
-    assert.ok(estMid.targetMinutes >= 32 && estMid.targetMinutes <= 40);
+    assert.ok(estMid.targetMinutes >= 31 && estMid.targetMinutes <= 38);
 
     const estLong = resolveAdaptiveChapterBudget({
       sourceDurationSec: 5400, // 90m
       sourceCharCount: 72_000,
       ttsEngine: 'gemini',
     });
-    assert.ok(estLong.targetMinutes >= 45 && estLong.targetMinutes <= 60);
+    assert.ok(estLong.targetMinutes >= 40 && estLong.targetMinutes <= 45);
 
     // Short source (< 25 min AND < 15k chars): proportional cap, zero fluff padding!
     const shortClip = resolveAdaptiveChapterBudget({
@@ -1198,12 +1192,10 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
     assert.ok(shortClip.targetMinutes <= 10);
     assert.equal(shortClip.sectionCount, 1);
 
-    // Dynamic planner instruction reflects active pacing + timeline alignment iron rule
-    const relaxedPrompt = buildPlannerSystemInstruction('relaxed');
-    assert.ok(relaxedPrompt.includes('220 字/分'));
-    assert.ok(relaxedPrompt.includes('时间轴与大纲严格对齐'));
-    const briskPrompt = buildPlannerSystemInstruction('brisk');
-    assert.ok(briskPrompt.includes('300 字/分'));
+    // Dynamic planner instruction reflects built-in 310 CPM + timeline alignment iron rule
+    const plannerPrompt = buildPlannerSystemInstruction();
+    assert.ok(plannerPrompt.includes('310 字/分'));
+    assert.ok(plannerPrompt.includes('时间轴与大纲严格对齐'));
   });
 
   it('extracts Glossary Lock terms, catches Helium P0/P1 validator issues, deduplicates boundaries, and splits >260 char segments', () => {
@@ -1240,11 +1232,16 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
     const entities = extractOutlineEntities('Vite 8.3 与 Vitest 5.0 架构深潜', [
       'Rolldown 构建引擎',
       'VoidZero 统一工具链',
+      'Warren Buffett 价值投资哲学',
       'AI 与 GDP 趋势',
     ]);
     assert.ok(entities.includes('Vite 8.3'));
     assert.ok(entities.includes('Vitest 5.0'));
+    assert.ok(entities.includes('VoidZero'));
     assert.equal(entities.includes('GDP'), false);
+    assert.equal(entities.includes('Warren Buffett'), false);
+    assert.equal(entities.includes('Warren'), false);
+    assert.equal(entities.includes('Buffett'), false);
 
     // Validator: duplicate_content, dual_turn_alternation (>=3 consecutive), outline_entity_coverage (>=2 entities), visual pointer
     const badDraft = makeValidChapterDraft(1, 'Vite 8.3 与 Vitest 5.0', '00:00:00 - 00:30:00');
@@ -1294,18 +1291,6 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
         sourceCharCount: 2000,
         targetChapterMinutes: 10,
       }).some((i) => i.rule === 'audio_hygiene' && i.message.includes('提示词'))
-    );
-
-    const typoOnly = makeValidChapterDraft(1, 'Vite', '00:00:00 - 00:10:00');
-    typoOnly.chapters[0].segments[0].text =
-      '只需要执行一次全球安装 npm 包就能把新工具跑起来，而且省下九芬之的耗时。';
-    assert.ok(
-      validateRewriteDraft(typoOnly, {
-        requestedMode: 'dual',
-        sourceDetectedSpeakers: 1,
-        sourceCharCount: 2000,
-        targetChapterMinutes: 10,
-      }).some((i) => i.rule === 'audio_hygiene' && i.message.includes('错别字'))
     );
 
     // Post-merge boundary dedup (>= 0.72 bigram) + >260 char sentence split safety net
@@ -1369,7 +1354,7 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
           summary: '覆盖开场与核心构建主题',
           outline: ['Vite+ 架构', 'Rolldown 性能'],
           suggestedMode: 'dual',
-          recommendedMinutes: 48,
+          recommendedMinutes: 42,
           densityReason: '原素材 80 分钟且包含 3 场高密度架构分享',
         },
         {
@@ -1387,8 +1372,8 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
       45
     );
 
-    assert.equal(normalized[0].recommendedMinutes, 48);
-    assert.equal(normalized[0].estimatedMinutes, 48);
+    assert.equal(normalized[0].recommendedMinutes, 42);
+    assert.equal(normalized[0].estimatedMinutes, 42);
     assert.ok(normalized[0].densityReason.includes('80 分钟'));
     assert.equal(normalized[1].recommendedMinutes, 30);
 
@@ -1421,8 +1406,8 @@ describe('Real-World Speech-Rate Adaptive Duration Budget & Persistence', () => 
     );
 
     const fetched = getChapterById(saved[0].id);
-    assert.equal(fetched?.recommendedMinutes, 48);
-    assert.equal(fetched?.estimatedMinutes, 48);
+    assert.equal(fetched?.recommendedMinutes, 42);
+    assert.equal(fetched?.estimatedMinutes, 42);
     assert.ok(fetched?.densityReason?.includes('80 分钟'));
     assert.equal(getChapterById(saved[1].id)?.recommendedMinutes, 30);
   });
@@ -1652,5 +1637,68 @@ describe('Projects HTTP API & Chapter Queue Integration', () => {
     assert.ok(ch1Failed?.errorMessage?.includes('原始字幕文件不存在'));
 
     await batchQueue.deleteTask(task3.id);
+  });
+
+  it('caps <=25m English talks proportionally without fluff, detects named speakers, guards sub-topic transitions, and selects flash-lite when paid key is absent', async () => {
+    // 1. 22-minute dense English talk (19,500 chars) stays <= 22 min (no 30-45m fluff)
+    const budget22m = resolveAdaptiveChapterBudget({
+      sourceDurationSec: 22 * 60,
+      sourceCharCount: 19_500,
+      fallbackTargetMinutes: 45,
+    });
+    assert.equal(budget22m.isShortSourceCapped, true);
+    assert.ok(
+      budget22m.targetMinutes <= 22,
+      `expected <=22m for 22m English talk, got ${budget22m.targetMinutes}`
+    );
+
+    // 2. Named speaker detection ignores Note:/http: and counts repeated real speaker names
+    const transcript = [
+      'Note: Recorded live.',
+      'http://example.com',
+      'Alex: Welcome back everyone.',
+      'Sarah: Great to be here today.',
+      'Ben: Let us dive into the policy data.',
+      'Alex: First point on inflation.',
+      'Sarah: Second point on trade.',
+      'Ben: And third point on energy.',
+    ].join('\n');
+    assert.equal(estimateSpeakerCount(transcript), 3);
+
+    // 3. Premature closing allows sub-topic transitions but catches true wrap-ups
+    assert.equal(hasPrematureClosing('今天利率部分就先聊到这里，接下来咱们看汇率变化。'), false);
+    assert.equal(hasPrematureClosing('今天就先聊到这里，感谢大家收听，我们下期再见！'), true);
+
+    // 4. Free-key-only defaults directly to gemini-3.5-flash-lite
+    const prevPaid = process.env.GEMINI_PAID_API_KEY;
+    const prevFree = process.env.GEMINI_FREE_API_KEY;
+    delete process.env.GEMINI_PAID_API_KEY;
+    process.env.GEMINI_FREE_API_KEY = 'free-only-model-check';
+    try {
+      assert.equal(await resolveDefaultRewriteModel(), 'gemini-3.5-flash-lite');
+    } finally {
+      if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
+      else process.env.GEMINI_PAID_API_KEY = prevPaid;
+      if (prevFree === undefined) delete process.env.GEMINI_FREE_API_KEY;
+      else process.env.GEMINI_FREE_API_KEY = prevFree;
+    }
+
+    // 5. Chapter display title avoids duplicate "第01章 第一章" prefix
+    assert.equal(
+      formatChapterDisplayTitle('本地双人拦截测试项目', 1, '第一章：架构拆解'),
+      '本地双人拦截测试项目 · 第一章：架构拆解'
+    );
+    assert.equal(
+      formatChapterDisplayTitle('ViteConf 2026', 2, '第02章 Rolldown 深度解析'),
+      'ViteConf 2026 · 第02章 Rolldown 深度解析'
+    );
+    assert.equal(
+      formatChapterDisplayTitle('ViteConf 2026', 3, 'Oxc 工具链全景'),
+      'ViteConf 2026 · 第03章 Oxc 工具链全景'
+    );
+    assert.equal(
+      formatChapterDisplayTitle('技术播客', 1, '第 1 章 导论', 0),
+      '技术播客 · 第 1 章 导论'
+    );
   });
 });

@@ -25,6 +25,8 @@ export interface SharedEnqueueOptions {
   targetChapterMinutes?: ChapterTargetMinutes;
   customNote?: string;
   ttsEngine?: TtsEngine;
+  dualTtsCompare?: boolean;
+  cloneSourceSpeaker?: boolean;
   autoStart?: boolean;
 }
 
@@ -43,6 +45,7 @@ export interface BranchEnqueueOptions {
   ttsEngine?: TtsEngine;
   branchLabel?: string;
   allowDuplicateVoices?: boolean;
+  pronunciationHints?: Array<{ term: string; spoken: string }>;
   autoStart?: boolean;
 }
 
@@ -71,7 +74,9 @@ interface QueueTaskRow {
   preset_id: string;
   mode: PodcastMode | null;
   custom_note: string;
-  tts_engine: TtsEngine | null;
+  tts_engine: string | null;
+  dual_tts_compare?: number;
+  clone_source_speaker?: number;
   status: QueueTask['status'];
   stage: QueueTask['stage'];
   stage_message: string;
@@ -127,7 +132,9 @@ function mapQueueTaskRow(row: QueueTaskRow): QueueTask {
     presetId: row.preset_id,
     ...(row.mode ? { mode: row.mode } : {}),
     customNote: row.custom_note,
-    ...(row.tts_engine ? { ttsEngine: row.tts_engine } : {}),
+    ...(row.tts_engine ? { ttsEngine: row.tts_engine === 'local' ? 'local' : 'gemini' } : {}),
+    ...(row.dual_tts_compare ? { dualTtsCompare: true } : {}),
+    ...(row.clone_source_speaker ? { cloneSourceSpeaker: true } : {}),
     status: row.status,
     stage: row.stage,
     stageMessage: row.stage_message,
@@ -147,16 +154,14 @@ function mapQueueTaskRow(row: QueueTaskRow): QueueTask {
 
 const PRIORITY_RANK: Record<QueuePriority, number> = { high: 0, normal: 1, low: 2 };
 export const getQueueFilePath = () => path.join(getCommuteCastHome(), 'commutecast.db');
-
-export function sortQueueTasks(tasks: QueueTask[]): QueueTask[] {
-  return [...tasks].sort(
+export const sortQueueTasks = (tasks: QueueTask[]) =>
+  [...tasks].sort(
     (a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || a.order - b.order
   );
-}
-
-export function pickNextQueuedTask(tasks: QueueTask[]): QueueTask | null {
-  return sortQueueTasks(tasks.filter((t) => t.status === 'queued'))[0] ?? null;
-}
+export const pickNextQueuedTask = (tasks: QueueTask[]) =>
+  sortQueueTasks(tasks.filter((t) => t.status === 'queued'))[0] ?? null;
+export const makeQueueTaskId = () =>
+  `q-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
 
 export async function saveQueueAudioFile(
   taskId: string,
@@ -171,10 +176,6 @@ export async function saveQueueAudioFile(
     createWriteStream(dest)
   );
   return { dest, name: file.name || `${baseName}${ext}` };
-}
-
-export function makeQueueTaskId(): string {
-  return `q-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
 export function createBranchQueueTask(
@@ -204,6 +205,9 @@ export function createBranchQueueTask(
       sourceAuthor: options.sourceAuthor?.trim() || undefined,
       sourceUrl: options.sourceUrl?.trim() || undefined,
       ...(options.allowDuplicateVoices ? { allowDuplicateVoices: true } : {}),
+      ...(options.pronunciationHints?.length
+        ? { pronunciationHints: options.pronunciationHints }
+        : {}),
     },
   });
 }
@@ -235,16 +239,11 @@ export async function persistQueueTasks(tasks: QueueTask[]): Promise<void> {
   const db = getDb();
   runInTransaction(db, () => {
     db.prepare('DELETE FROM queue_tasks').run();
-    const insert = db.prepare(`INSERT INTO queue_tasks (
-      id, kind, url, video_id, title, original_title, cover_path, cover_url, group_id, branch_label,
-      parent_episode_id, project_id, raw_input_text, skip_rewrite, target_chapter_minutes,
-      branch_payload_json, chapter_payload_json, author, video_description, priority, sort_order,
-      preset_id, mode, custom_note, tts_engine, status, stage, stage_message, progress_pct, attempts,
-      created_at, started_at, completed_at, error_message, episode_id, duration_sec, char_count,
-      attached_audio_path, attached_audio_name
-    ) VALUES (${Array(39).fill('?').join(',')})`);
+    const insert = db.prepare(
+      `INSERT INTO queue_tasks (id, kind, url, video_id, title, original_title, cover_path, cover_url, group_id, branch_label, parent_episode_id, project_id, raw_input_text, skip_rewrite, target_chapter_minutes, branch_payload_json, chapter_payload_json, author, video_description, priority, sort_order, preset_id, mode, custom_note, tts_engine, dual_tts_compare, clone_source_speaker, status, stage, stage_message, progress_pct, attempts, created_at, started_at, completed_at, error_message, episode_id, duration_sec, char_count, attached_audio_path, attached_audio_name) VALUES (${Array(41).fill('?').join(',')})`
+    );
     for (const t of tasks) {
-      insert.run(
+      const vals = [
         t.id,
         t.kind ?? null,
         t.url,
@@ -270,6 +269,8 @@ export async function persistQueueTasks(tasks: QueueTask[]): Promise<void> {
         t.mode ?? null,
         t.customNote,
         t.ttsEngine ?? null,
+        t.dualTtsCompare ? 1 : 0,
+        t.cloneSourceSpeaker ? 1 : 0,
         t.status,
         t.stage,
         t.stageMessage,
@@ -283,8 +284,9 @@ export async function persistQueueTasks(tasks: QueueTask[]): Promise<void> {
         t.durationSec ?? null,
         t.charCount ?? null,
         t.attachedAudioPath ?? null,
-        t.attachedAudioName ?? null
-      );
+        t.attachedAudioName ?? null,
+      ];
+      insert.run(...vals);
     }
   });
 }
@@ -386,6 +388,8 @@ export function buildYouTubeBatchTasks(
         targetChapterMinutes: params.targetChapterMinutes,
         customNote: (params.customNote || '').trim(),
         ttsEngine: params.ttsEngine,
+        ...(params.dualTtsCompare ? { dualTtsCompare: true } : {}),
+        ...(params.cloneSourceSpeaker ? { cloneSourceSpeaker: true } : {}),
       })
     );
   }

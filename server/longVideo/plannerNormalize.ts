@@ -1,5 +1,5 @@
 import type { ResolvedPodcastMode } from '../scriptValidator.ts';
-import type { ChapterTargetMinutes, SpeechPacingPreset, TranscriptLine } from '../types.ts';
+import type { ChapterTargetMinutes, TranscriptLine } from '../types.ts';
 import {
   MAX_LONG_MINUTES,
   MIN_LONG_MINUTES,
@@ -50,7 +50,7 @@ export const PLANNER_CHAPTER_SCHEMA: Record<string, unknown> = {
           suggestedMode: { type: 'string', enum: ['solo', 'dual', 'multi'] },
           recommendedMinutes: {
             type: 'integer',
-            description: '建议播客成片时长（分钟，长章 30–60）',
+            description: '建议播客成片时长（分钟，长章 30–45）',
           },
           densityReason: { type: 'string', description: '1 句中文说明推荐该时长的密度依据' },
           estimatedMinutes: {
@@ -68,21 +68,21 @@ export const PLANNER_CHAPTER_SCHEMA: Record<string, unknown> = {
   required: ['chapters'],
 };
 
-export function buildPlannerSystemInstruction(pacing?: SpeechPacingPreset): string {
-  const profile = resolveSpeechPacingProfile(pacing);
+export function buildPlannerSystemInstruction(): string {
+  const profile = resolveSpeechPacingProfile();
   const cpm = profile.charsPerMin;
   return [
     '你是 CommuteCast Studio 的长视频播客目录规划专家（Planner Agent）。',
     '阅读带真实 [HH:MM:SS] 时间戳锚点的完整字幕，规划完整覆盖起止时间、不漏后半程的中文播客章节目录，并为每章给出科学成片时长建议（recommendedMinutes）。',
-    `当前科学语速档位：「${profile.label}」（${cpm} 字/分，含停顿）：30 分钟约 ${Math.round(30 * cpm).toLocaleString('en-US')} 字、45 分钟约 ${Math.round(45 * cpm).toLocaleString('en-US')} 字、60 分钟约 ${Math.round(60 * cpm).toLocaleString('en-US')} 字。`,
+    `内置脱屏黄金语速（「${profile.label}」，${cpm} 字/分，含停顿）：30 分钟约 ${Math.round(30 * cpm).toLocaleString('en-US')} 字、38 分钟约 ${Math.round(38 * cpm).toLocaleString('en-US')} 字、45 分钟约 ${Math.round(45 * cpm).toLocaleString('en-US')} 字。`,
     '硬性规则：',
     '1. 所有 startSec/endSec（整数秒）必须严格取自输入字幕真实 [HH:MM:SS] 锚点，严禁编造、估算或照抄示例时间戳！',
-    '2. **时间轴与大纲严格对齐铁律**：每章的 title、summary、outline 必须 100% 仅来自该章节 [startSec, endSec] 区间内真实出现的字幕与演讲！严禁把视频简介其他时间段的议程/版本号或相邻章节的主题张冠李戴写进本章！',
-    '3. 自主识别并忽略中场音乐/噪音（如 [music]、Heat.），将章节起止点对齐真实演讲边界。',
+    '2. **时间轴与大纲严格对齐铁律**：每章的 title、summary、outline 必须 100% 仅来自该章节 [startSec, endSec] 区间内真实出现的字幕与内容！严禁把简介其他时间段的议程/数据或相邻章节的主题张冠李戴写进本章！',
+    '3. 自主识别并忽略中场音乐/噪音（如 [music]、[applause]），将章节起止点对齐真实议题边界。',
     '4. 章节按时间严格递增、互不重叠，完整覆盖全片时间跨度，绝不遗漏后半程！',
-    '5. 超长视频（> 60 分钟）必须将相邻相关演讲归组为「厚实主题大章」（每章覆盖约 60–100 分钟原素材，如 10 小时大会合并为 7–9 章），严禁切碎成 15–20 分钟小章。',
-    '6. 依真实素材跨度与信息密度给 recommendedMinutes（整数）与简洁 densityReason：长章节 30–60 分钟（35–55m 综述约 30–38m；60–85m 架构/案例约 40–50m；85–110m 高密硬核约 52–60m）；不足 25 分钟素材按原长比例不注水。',
-    '7. 标题/概要/看点用自然中文并准确保留框架名、版本号与演讲者专有名词；suggestedMode 依内容驱动（硬核底层/编译器/内存/架构优先 dual 便于搭档替听众追问，轻松单人综述选 solo，多演讲合集用固定 1–2 主播串讲，仅真实圆桌/访谈选 multi）。',
+    '5. 超长视频（> 60 分钟）必须将相邻相关段落归组为「厚实主题大章」（每章覆盖约 60–100 分钟原素材，如 10 小时超长合集合并为 7–9 章），严禁切碎成 15–20 分钟小章。',
+    '6. 依真实素材跨度与信息密度给 recommendedMinutes（整数）与简洁 densityReason：超长素材拆分出的每章建议 30–45 分钟（35–55m 综述约 30–35m；60–85m 案例/深析约 36–41m；85–110m 高密硬核约 42–45m）；不足 25 分钟短素材按原长比例不注水。',
+    '7. 标题/概要/看点用自然中文并准确保留专有名词、关键数字与人物名；suggestedMode 依素材原生结构驱动：单人演讲、大会合集、教程、科普、财经商业评论与纪录片一律默认 solo（单人深度精讲）；仅原素材本身为 2 人真实访谈或双主理人播客选 dual；仅真实 3+ 人圆桌辩论选 multi。',
   ].join('\n');
 }
 
@@ -96,7 +96,7 @@ export function parseRawChapters(rawJson: string): RawPlannedChapter[] {
 }
 
 function toResolvedMode(raw?: string): ResolvedPodcastMode {
-  return raw === 'solo' || raw === 'dual' || raw === 'multi' ? raw : 'dual';
+  return raw === 'solo' || raw === 'dual' || raw === 'multi' ? raw : 'solo';
 }
 
 function resolveChapterRecommendedMinutes(
@@ -104,8 +104,7 @@ function resolveChapterRecommendedMinutes(
   rawEstimated: number | undefined,
   chapterSpanSec: number,
   totalSpanSec: number,
-  targetMinutes: ChapterTargetMinutes,
-  speechPacing?: SpeechPacingPreset
+  targetMinutes: ChapterTargetMinutes
 ): { minutes: number; defaultReason: string } {
   const validNum = (v?: number) =>
     typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined;
@@ -114,7 +113,6 @@ function resolveChapterRecommendedMinutes(
   const budget = resolveAdaptiveChapterBudget({
     sourceDurationSec: isWholeVideoShort ? chapterSpanSec : Math.max(chapterSpanSec, 1800),
     sourceCharCount: isWholeVideoShort ? approxChars : Math.max(16_000, approxChars),
-    speechPacing,
     aiRecommendedMinutes: validNum(rawRecommended) ?? validNum(rawEstimated),
     fallbackTargetMinutes: targetMinutes,
   });
@@ -131,8 +129,7 @@ export function normalizeChapters(
   rawList: RawPlannedChapter[],
   minSec: number,
   maxSec: number,
-  targetMinutes: ChapterTargetMinutes,
-  speechPacing?: SpeechPacingPreset
+  targetMinutes: ChapterTargetMinutes
 ): PlannedChapter[] {
   const lowerBound = minSec > 0 ? Math.max(0, Math.floor(minSec) - 60) : 0;
   const upperBound = Math.max(lowerBound + 1, Math.ceil(maxSec) + 60);
@@ -155,8 +152,7 @@ export function normalizeChapters(
         item.estimatedMinutes,
         clampedEnd - clampedStart,
         totalSpanSec,
-        targetMinutes,
-        speechPacing
+        targetMinutes
       );
       return {
         title,
@@ -207,7 +203,7 @@ export function normalizeChapters(
   }));
 }
 
-const NOISE_ONLY_REGEX = /\[(?:music|applause|laughter|silence)\]|heat\.|♪/gi;
+const NOISE_ONLY_REGEX = /\[(?:music|applause|laughter|silence)\]|>>|♪/gi;
 const MIN_SPOKEN_CHARS_FOR_GAP = 400;
 const MAX_MERGED_GAP_CHAPTER_SEC = 5400; // 90 min raw footage cap per recovered chapter
 
@@ -334,7 +330,7 @@ function buildSyntheticGapChapters(
       endSec: e,
       summary: `自动补齐汇总阶段遗漏的 ${Math.round((e - s) / 60)} 分钟真实演讲内容。`,
       outline: [`完整覆盖 ${rangeLabel} 区间核心演讲与讨论`],
-      suggestedMode: 'dual',
+      suggestedMode: 'solo',
     });
   }
   return created;
@@ -346,17 +342,15 @@ export function fillChapterTimelineGaps(params: {
   lines: TranscriptLine[];
   totalDurationSec: number;
   targetMinutes: ChapterTargetMinutes;
-  speechPacing?: SpeechPacingPreset;
   maxGapSec?: number;
 }): PlannedChapter[] {
-  const { chapters, fallbackSegments, lines, totalDurationSec, targetMinutes, speechPacing } =
-    params;
+  const { chapters, fallbackSegments, lines, totalDurationSec, targetMinutes } = params;
   const maxGapSec = params.maxGapSec ?? 600;
   if (chapters.length === 0 || totalDurationSec <= maxGapSec) return chapters;
 
   let current = chapters;
   const norm = (list: RawPlannedChapter[]) =>
-    normalizeChapters(list, 0, totalDurationSec, targetMinutes, speechPacing);
+    normalizeChapters(list, 0, totalDurationSec, targetMinutes);
   const initialGaps = findTimelineGaps(current, totalDurationSec, maxGapSec);
   if (initialGaps.length === 0) return current;
 

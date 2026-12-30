@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import { loadConfig } from './config.ts';
 import {
   buildLocalServiceTimeoutError,
   buildLocalServiceUnavailableError,
@@ -8,12 +7,11 @@ import {
 } from './doctor.ts';
 import { executeWithGeminiPool } from './geminiPool.ts';
 import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
-import { GEMINI_PRESET_VOICES } from './mimoTts.ts';
 import { inspectPcmWavBuffer, normalizeTextForTts } from './ttsHarness.ts';
-import type { ScriptSegment, SpeakerVoiceInput, SpeechPacingPreset } from './types.ts';
+import type { ScriptSegment, SpeakerVoiceInput } from './types.ts';
 import { sanitizeLocalServiceUrl } from './urlSecurity.ts';
 import { estimateTextTokens, recordUsage } from './usage.ts';
-import { buildLocalTtsSpeechPayload } from './voiceCapabilities.ts';
+import { buildLocalTtsSpeechPayload, GEMINI_PRESET_VOICES } from './voiceCapabilities.ts';
 import { assertSpeakerVoiceBindings } from './voiceCastingGuard.ts';
 
 function isAllowedCloudVoice(voice: string): boolean {
@@ -159,7 +157,6 @@ export async function transcribeAudioFileWithGemini(params: {
 export async function synthesizeCloudTts(params: {
   segments: Array<{ speaker: string; style?: string; text: string }>;
   speakerVoices?: SpeakerVoiceInput[];
-  speechPacing?: SpeechPacingPreset;
   allowDuplicateVoices?: boolean;
   promptDirective?: string;
   jobId?: string;
@@ -176,9 +173,7 @@ export async function synthesizeCloudTts(params: {
     throw new Error('当前分段文本为空，无法合成语音。');
   }
 
-  const pacingProfile = resolveSpeechPacingProfile(
-    params.speechPacing ?? (await loadConfig()).speechPacing
-  );
+  const pacingProfile = resolveSpeechPacingProfile();
 
   const voiceMap = new Map<string, { voice: string; style: string }>();
   for (const cfg of params.speakerVoices ?? []) {

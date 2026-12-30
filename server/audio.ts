@@ -58,6 +58,7 @@ export interface AudioExtractResult {
   chunks: AudioChunkResult[];
   rawText: string;
   timestampedText: string;
+  lines?: TranscriptLine[];
   windows: TranscriptWindow[];
   charCount: number;
   detectedSpeakers: number;
@@ -367,6 +368,7 @@ export async function processAudioExtract(
     chunks: chunkResults,
     rawText,
     timestampedText,
+    lines: allLines,
     windows,
     charCount: rawText.length,
     detectedSpeakers,

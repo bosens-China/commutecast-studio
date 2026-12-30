@@ -2,18 +2,28 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { probeAudioDuration } from './audioMedia.ts';
 import type { StitchSegmentInput } from './audioStitcher.ts';
-import { resolveGeminiKeys } from './config.ts';
 import type { ClipTimingEntry } from './episodes.ts';
 import type { SpeechPacingProfile } from './longVideo/durationBudget.ts';
-import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES, synthesizeWithMimo } from './mimoTts.ts';
 import { resolveSegmentPacing } from './pacing.ts';
+import type { PronunciationHint } from './scriptValidator.ts';
 import {
   batchSegmentsForGemini,
   synthesizeCloudTts,
   synthesizeSegmentViaLocalProxy,
 } from './tts.ts';
 import { normalizeTextForTts, synthesizeClipWithHarness } from './ttsHarness.ts';
-import type { AppConfig, ScriptSegment, SpeakerBinding, TtsEngine } from './types.ts';
+import type {
+  AppConfig,
+  EphemeralVoiceClip,
+  ScriptSegment,
+  SpeakerBinding,
+  TtsEngine,
+} from './types.ts';
+import {
+  GEMINI_PRESET_VOICES,
+  resolveLocalCloneModel,
+  resolveLocalPresetModel,
+} from './voiceCapabilities.ts';
 import { readVoiceClipBase64 } from './voices.ts';
 import { wsHub } from './ws.ts';
 
@@ -25,6 +35,8 @@ export interface EngineSynthContext {
   cleanSegments: ScriptSegment[];
   uniqueSpeakers: string[];
   bindingsMap: Map<string, SpeakerBinding>;
+  ephemeralVoiceClips?: Record<string, EphemeralVoiceClip>;
+  pronunciationHints?: PronunciationHint[];
   onProgress?: (progressPct: number, message: string) => void | Promise<void>;
 }
 
@@ -42,10 +54,6 @@ export function resolveBindingForSpeaker(
 ): SpeakerBinding {
   const explicit = bindingsMap.get(speaker);
   if (explicit) return explicit;
-  if (engine === 'mimo') {
-    const voiceId = MIMO_PRESET_VOICES[(index + 1) % MIMO_PRESET_VOICES.length].id;
-    return { speaker, source: 'mimo-preset', voiceId };
-  }
   if (engine === 'gemini') {
     const voiceId = GEMINI_PRESET_VOICES[index % GEMINI_PRESET_VOICES.length].id;
     return { speaker, source: 'gemini-preset', voiceId };
@@ -69,14 +77,6 @@ function createVoiceClipLoader() {
     }
     return entry;
   };
-}
-
-async function hasUsableGeminiFallbackKey(): Promise<boolean> {
-  const keys = await resolveGeminiKeys().catch(() => null);
-  if (!keys) return false;
-  return keys.policy === 'free-only'
-    ? Boolean(keys.free.value)
-    : Boolean(keys.free.value || keys.paid.value);
 }
 
 const extFromMime = (mime: string) =>
@@ -115,8 +115,7 @@ function createClipCollector(ctx: EngineSynthContext) {
     await fs.writeFile(segPath, res.audioBytes);
     const pacing = resolveSegmentPacing(
       lastSeg.style,
-      Boolean(nextSpeaker && nextSpeaker !== lastSeg.speaker),
-      ctx.pacingProfile.preset
+      Boolean(nextSpeaker && nextSpeaker !== lastSeg.speaker)
     );
     const dur =
       Number.isFinite(res.durationSec) && res.durationSec > 0
@@ -135,28 +134,6 @@ function createClipCollector(ctx: EngineSynthContext) {
     });
   };
   return { stitchInputs, clipTimings, push };
-}
-
-function makeGeminiFallback(
-  seg: ScriptSegment,
-  style: string | undefined,
-  cloudVoice: string,
-  preset: SpeechPacingProfile['preset'],
-  jobId: string
-) {
-  return {
-    engine: 'gemini' as const,
-    synthesize: async ({ text }: { text: string }) => {
-      const fb = await synthesizeCloudTts({
-        segments: [{ speaker: seg.speaker, style, text }],
-        speakerVoices: [{ speaker: seg.speaker, cloudVoice, style }],
-        speechPacing: preset,
-        allowDuplicateVoices: true,
-        jobId,
-      });
-      return { audioBytes: Buffer.from(fb.audioBase64, 'base64'), mimeType: fb.mimeType };
-    },
-  };
 }
 
 export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<EngineSynthResult> {
@@ -199,7 +176,6 @@ export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<
         const res = await synthesizeCloudTts({
           segments: spokenBatch,
           speakerVoices,
-          speechPacing: pacingProfile.preset,
           allowDuplicateVoices: true,
           promptDirective,
           jobId,
@@ -230,100 +206,6 @@ export async function synthesizeGeminiBatches(ctx: EngineSynthContext): Promise<
   return { engineLabel: 'Gemini 3.8 TTS（后端批量合成）', stitchInputs, clipTimings };
 }
 
-export async function synthesizeMimoSegments(ctx: EngineSynthContext): Promise<EngineSynthResult> {
-  const { jobId, config, pacingProfile, cleanSegments, uniqueSpeakers, bindingsMap } = ctx;
-  const { stitchInputs, clipTimings, push } = createClipCollector(ctx);
-  const loadLibraryClip = createVoiceClipLoader();
-  const canFallbackGemini = await hasUsableGeminiFallbackKey();
-  let fallbackCount = 0;
-
-  for (let i = 0; i < cleanSegments.length; i++) {
-    const seg = cleanSegments[i];
-    const spkIdx = uniqueSpeakers.indexOf(seg.speaker);
-    const binding = resolveBindingForSpeaker(seg.speaker, spkIdx, 'mimo', bindingsMap);
-    const pct = Math.round(10 + (i / cleanSegments.length) * 75);
-    await emitStep(
-      ctx,
-      'synthesizing',
-      pct,
-      `正在用小米 MiMo 合成第 ${i + 1}/${cleanSegments.length} 段（${seg.speaker}）...`,
-      [i + 1, cleanSegments.length]
-    );
-
-    const clip = binding.source === 'voice-library' ? await loadLibraryClip(binding.voiceId) : null;
-    const fallbackVoice =
-      GEMINI_PRESET_VOICES[Math.max(0, spkIdx) % GEMINI_PRESET_VOICES.length].id;
-
-    const res = await synthesizeClipWithHarness({
-      rawText: seg.text,
-      engine: 'mimo',
-      charsPerMin: pacingProfile.charsPerMin,
-      synthesize: ({ text, promptDirective }) =>
-        clip
-          ? synthesizeWithMimo({
-              text,
-              style: seg.style || binding.style,
-              mode: 'voiceclone',
-              speechPacing: pacingProfile.preset,
-              referenceAudioBase64: clip.base64,
-              referenceMimeType: clip.mimeType,
-              referenceText: clip.referenceText,
-              promptDirective,
-              jobId,
-            })
-          : synthesizeWithMimo({
-              text,
-              style: seg.style || binding.style,
-              voiceId: binding.voiceId || 'mimo_default',
-              mode: 'preset',
-              speechPacing: pacingProfile.preset,
-              promptDirective,
-              jobId,
-            }),
-      fallback: canFallbackGemini
-        ? makeGeminiFallback(
-            seg,
-            seg.style || binding.style,
-            fallbackVoice,
-            pacingProfile.preset,
-            jobId
-          )
-        : undefined,
-      onRetry: ({ attempt, maxRetries, sanity }) =>
-        emitStep(
-          ctx,
-          'retrying',
-          pct,
-          `第 ${i + 1}/${cleanSegments.length} 段声学校验异常（${sanity.reason ?? '时长异常'}），第 ${attempt}/${maxRetries} 次稳定化重试...`
-        ),
-      onDiagnostic: (message) =>
-        void emitStep(
-          ctx,
-          'synthesizing',
-          pct,
-          `第 ${i + 1}/${cleanSegments.length} 段：${message}`,
-          [i + 1, cleanSegments.length]
-        ),
-    });
-    if (res.usedFallback) fallbackCount++;
-    await push(
-      `seg-${String(i).padStart(3, '0')}`,
-      seg,
-      cleanSegments[i + 1]?.speaker,
-      [i],
-      seg.text.length,
-      i === cleanSegments.length - 1,
-      res
-    );
-  }
-
-  const label =
-    fallbackCount > 0
-      ? `小米 MiMo-V2.5 (${config.mimoModel}，含 ${fallbackCount} 段 Gemini 兜底)`
-      : `小米 MiMo-V2.5 (${config.mimoModel})`;
-  return { engineLabel: label, stitchInputs, clipTimings };
-}
-
 export async function synthesizeLocalSegments(ctx: EngineSynthContext): Promise<EngineSynthResult> {
   const { config, pacingProfile, cleanSegments, uniqueSpeakers, bindingsMap } = ctx;
   const { stitchInputs, clipTimings, push } = createClipCollector(ctx);
@@ -334,8 +216,7 @@ export async function synthesizeLocalSegments(ctx: EngineSynthContext): Promise<
     const nextSeg = cleanSegments[i + 1];
     const pacing = resolveSegmentPacing(
       seg.style,
-      Boolean(nextSeg && nextSeg.speaker !== seg.speaker),
-      pacingProfile.preset
+      Boolean(nextSeg && nextSeg.speaker !== seg.speaker)
     );
     const spkIdx = uniqueSpeakers.indexOf(seg.speaker);
     const binding = resolveBindingForSpeaker(seg.speaker, spkIdx, 'local', bindingsMap);
@@ -348,16 +229,22 @@ export async function synthesizeLocalSegments(ctx: EngineSynthContext): Promise<
       [i + 1, cleanSegments.length]
     );
 
+    const ephemeralClip = ctx.ephemeralVoiceClips?.[seg.speaker];
     const clip =
-      binding.source === 'voice-library' ? await loadLibraryClip(binding.voiceId) : undefined;
+      ephemeralClip ??
+      (binding.source === 'voice-library' ? await loadLibraryClip(binding.voiceId) : undefined);
+    const effectiveModel = clip
+      ? resolveLocalCloneModel(config.ttsLocalModel)
+      : resolveLocalPresetModel(config.ttsLocalModel);
     const res = await synthesizeClipWithHarness({
       rawText: seg.text,
       engine: 'local',
       charsPerMin: pacingProfile.charsPerMin,
+      pronunciationHints: ctx.pronunciationHints,
       synthesize: async ({ text }) => {
         const out = await synthesizeSegmentViaLocalProxy({
           baseUrl: config.ttsLocalBaseUrl,
-          model: config.ttsLocalModel,
+          model: effectiveModel,
           text,
           voice: clip ? '' : binding.voiceId || 'default',
           style: seg.style || binding.style,

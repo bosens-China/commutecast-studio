@@ -5,7 +5,6 @@ import path from 'node:path';
 import { getCommuteCastHome } from './appPaths.ts';
 
 export const DEFAULT_LOCAL_TTS_MODEL_ID = 'Qwen/Qwen3-TTS-12Hz-1.7B-Base';
-const FALLBACK_LOCAL_TTS_MODEL_ID = 'Qwen/Qwen3-TTS-12Hz-0.6B-Base';
 
 export const LOCAL_TTS_PYTHON_PACKAGES = [
   'torch',
@@ -55,19 +54,11 @@ async function fileExists(targetPath: string): Promise<boolean> {
 
 export async function detectLocalTtsInstallation(
   platform: NodeJS.Platform = process.platform
-): Promise<{
-  installed: boolean;
-  pythonPath: string;
-  serverPath: string;
-}> {
+): Promise<{ installed: boolean; pythonPath: string; serverPath: string }> {
   const pythonPath = getLocalTtsVenvPython(platform);
   const serverPath = getLocalTtsServerScriptPath();
   const [hasPy, hasServer] = await Promise.all([fileExists(pythonPath), fileExists(serverPath)]);
-  return {
-    installed: hasPy && hasServer,
-    pythonPath,
-    serverPath,
-  };
+  return { installed: hasPy && hasServer, pythonPath, serverPath };
 }
 
 async function findCachedModelDir(modelId: string): Promise<string | null> {
@@ -99,12 +90,8 @@ export async function resolveLocalTtsModelSource(configuredModel?: string): Prom
     return (await findCachedModelDir(trimmed)) ?? trimmed;
   }
 
-  // Prefer cached 1.7B-Base for high-fidelity cloning, falling back to cached 0.6B-Base
   const preferred17b = await findCachedModelDir(DEFAULT_LOCAL_TTS_MODEL_ID);
   if (preferred17b) return preferred17b;
-
-  const fallback06b = await findCachedModelDir(FALLBACK_LOCAL_TTS_MODEL_ID);
-  if (fallback06b) return fallback06b;
 
   return DEFAULT_LOCAL_TTS_MODEL_ID;
 }
@@ -115,6 +102,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import gc
 import hashlib
 import io
 import os
@@ -122,6 +110,7 @@ import re
 import subprocess
 import tempfile
 import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -137,7 +126,6 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 DEFAULT_MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
-FALLBACK_MODEL_ID = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
 MODEL_ID = os.environ.get("LOCAL_TTS_MODEL", "").strip() or DEFAULT_MODEL_ID
 HOST = os.environ.get("LOCAL_TTS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("LOCAL_TTS_PORT", "8001"))
@@ -159,61 +147,82 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+ALLOWED_MODELS = {
+    "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+    "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+}
+MAX_REF_CACHE = 12
 _model_lock = threading.Lock()
 _model: Any = None
-_prompt_cache: dict[str, Any] = {}
+_loaded_model_source: str = ""
+_prompt_cache: OrderedDict[str, Any] = OrderedDict()
 _cache_dir = Path(tempfile.gettempdir()) / "commutecast-local-tts-refs"
 _cache_dir.mkdir(parents=True, exist_ok=True)
 
 
 def _find_local_model_dir(model_id: str) -> str | None:
-    candidate = Path(model_id)
-    if candidate.exists() and (candidate / "config.json").exists():
-        return str(candidate)
+    models_root = (Path(__file__).resolve().parent / "models").resolve()
+    if model_id == MODEL_ID:
+        candidate = Path(model_id)
+        if candidate.exists() and (candidate / "config.json").exists():
+            return str(candidate.resolve())
     repo_name = model_id.split("/")[-1]
-    local_dir = Path(__file__).resolve().parent / "models" / repo_name
-    if (local_dir / "config.json").exists():
-        return str(local_dir)
+    if repo_name and repo_name not in (".", "..") and "/" not in repo_name and "\\\\" not in repo_name:
+        local_dir = (models_root / repo_name).resolve()
+        if str(local_dir).startswith(str(models_root)) and (local_dir / "config.json").exists():
+            return str(local_dir)
     if "/" in model_id:
         org, repo = model_id.split("/", 1)
         ms_root = Path.home() / ".cache" / "modelscope" / "hub"
         for p in (ms_root / "models" / org / repo, ms_root / org / repo):
             if (p / "config.json").exists():
-                return str(p)
+                return str(p.resolve())
     return None
 
 
 def resolve_model_source(model_id: str) -> str:
-    found = _find_local_model_dir(model_id)
+    requested = (model_id or "").strip() or MODEL_ID
+    if requested != MODEL_ID and requested not in ALLOWED_MODELS:
+        raise HTTPException(status_code=400, detail=f"Unsupported local TTS model: {requested}")
+    found = _find_local_model_dir(requested)
     if found:
         return found
-    if not os.environ.get("LOCAL_TTS_MODEL", "").strip():
-        fallback = _find_local_model_dir(FALLBACK_MODEL_ID)
-        if fallback:
-            return fallback
-    return model_id
-
-
-def get_model() -> Any:
-    global _model
-    if _model is not None:
-        return _model
-    with _model_lock:
-        if _model is not None:
-            return _model
-        from qwen_tts import Qwen3TTSModel
-
-        device = "cuda:0" if torch.cuda.is_available() else "cpu"
-        dtype = torch.bfloat16 if device != "cpu" else torch.float32
-        source = resolve_model_source(MODEL_ID)
-        print(f"[local-tts] Loading {source} on {device} ({dtype})...", flush=True)
-        _model = Qwen3TTSModel.from_pretrained(
-            source,
-            device_map=device,
-            dtype=dtype,
+    if requested != MODEL_ID:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Local model {requested} is not downloaded yet. Please download it in Settings -> Engines.",
         )
-        print(f"[local-tts] Model {MODEL_ID} loaded and ready!", flush=True)
+    return requested
+
+
+def _get_model_locked(target_model_id: str | None = None) -> Any:
+    global _model, _loaded_model_source
+    source = resolve_model_source(target_model_id or MODEL_ID)
+    if _model is not None and _loaded_model_source == source:
         return _model
+    if _model is not None:
+        print(f"[local-tts] Unloading {_loaded_model_source} to switch to {source}...", flush=True)
+        _model = None
+        _loaded_model_source = ""
+        _prompt_cache.clear()
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    from qwen_tts import Qwen3TTSModel
+
+    device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    dtype = torch.bfloat16 if device != "cpu" else torch.float32
+    print(f"[local-tts] Loading {source} on {device} ({dtype})...", flush=True)
+    _model = Qwen3TTSModel.from_pretrained(source, device_map=device, dtype=dtype)
+    _loaded_model_source = source
+    print(f"[local-tts] Model {source} loaded and ready!", flush=True)
+    return _model
+
+
+def get_model(target_model_id: str | None = None) -> Any:
+    with _model_lock:
+        return _get_model_locked(target_model_id)
 
 
 def _run_ffmpeg_decode(src_path: Path, wav_path: Path, af_filter: str | None) -> tuple[bool, str]:
@@ -238,37 +247,28 @@ def decode_ref_audio_to_wav(ref_audio: str) -> str:
             if not m:
                 raise HTTPException(status_code=400, detail="Invalid data URI for ref_audio")
             mime = m.group(1).lower()
-            b64_data = m.group(2)
-            ext = (
-                ".webm"
-                if "webm" in mime
-                else ".mp3"
-                if "mpeg" in mime or "mp3" in mime
-                else ".m4a"
-                if "mp4" in mime or "m4a" in mime
-                else ".wav"
-            )
-            audio_bytes = base64.b64decode(b64_data, validate=True)
+            ext = ".webm" if "webm" in mime else ".mp3" if ("mpeg" in mime or "mp3" in mime) else ".m4a" if ("mp4" in mime or "m4a" in mime) else ".wav"
+            audio_bytes = base64.b64decode(m.group(2), validate=True)
         else:
-            ext = ".wav"
-            audio_bytes = base64.b64decode(raw, validate=True)
+            ext, audio_bytes = ".wav", base64.b64decode(raw, validate=True)
     except (ValueError, binascii.Error) as exc:
         raise HTTPException(status_code=400, detail="Invalid base64 payload for ref_audio") from exc
 
     src_path = _cache_dir / f"src-{digest}{ext}"
-    src_path.write_bytes(audio_bytes)
-
-    # 1) Silence-trim + loudness normalize; fallback cleanly if trimming empties the clip
-    ok, err = _run_ffmpeg_decode(src_path, wav_path, REF_PREPROCESS_FILTER)
-    if not ok or wav_path.stat().st_size < MIN_TRIMMED_WAV_BYTES:
-        ok, err = _run_ffmpeg_decode(src_path, wav_path, REF_LOUDNORM_FILTER)
-    if not ok or wav_path.stat().st_size <= 1000:
-        ok, err = _run_ffmpeg_decode(src_path, wav_path, None)
-    if not ok or wav_path.stat().st_size <= 1000:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Failed to decode ref_audio via ffmpeg: {err}",
-        )
+    try:
+        src_path.write_bytes(audio_bytes)
+        ok, err = _run_ffmpeg_decode(src_path, wav_path, REF_PREPROCESS_FILTER)
+        if not ok or wav_path.stat().st_size < MIN_TRIMMED_WAV_BYTES:
+            ok, err = _run_ffmpeg_decode(src_path, wav_path, REF_LOUDNORM_FILTER)
+        if not ok or wav_path.stat().st_size <= 1000:
+            ok, err = _run_ffmpeg_decode(src_path, wav_path, None)
+        if not ok or wav_path.stat().st_size <= 1000:
+            raise HTTPException(status_code=400, detail=f"Failed to decode ref_audio via ffmpeg: {err}")
+    finally:
+        src_path.unlink(missing_ok=True)
+    cached_wavs = sorted(_cache_dir.glob("ref-v2-*.wav"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for stale in cached_wavs[MAX_REF_CACHE:]:
+        stale.unlink(missing_ok=True)
     return str(wav_path)
 
 
@@ -299,10 +299,7 @@ class SpeechRequest(BaseModel):
 
 @app.get("/v1/models")
 def list_models() -> dict[str, Any]:
-    return {
-        "object": "list",
-        "data": [{"id": MODEL_ID, "object": "model"}],
-    }
+    return {"object": "list", "data": [{"id": MODEL_ID, "object": "model"}]}
 
 
 @app.get("/health")
@@ -311,20 +308,11 @@ def health() -> dict[str, Any]:
 
 
 def _apply_tempo_wav(wav_bytes: bytes, speed: float | None) -> bytes:
-    raw = float(speed) if speed and speed > 0 else 0.86
-    factor = max(0.75, min(1.12, round(raw, 3)))
+    factor = max(0.75, min(1.16, round(float(speed) if speed and speed > 0 else 1.0, 3)))
     if abs(factor - 1.0) < 0.02:
         return wav_bytes
-    res = subprocess.run(
-        [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "wav", "-i", "pipe:0",
-            "-af", f"atempo={factor:.3f}",
-            "-f", "wav", "-c:a", "pcm_s16le", "pipe:1",
-        ],
-        input=wav_bytes,
-        capture_output=True,
-    )
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0", "-af", f"atempo={factor:.3f}", "-f", "wav", "-c:a", "pcm_s16le", "pipe:1"]
+    res = subprocess.run(cmd, input=wav_bytes, capture_output=True)
     return res.stdout if res.returncode == 0 and len(res.stdout) > 44 else wav_bytes
 
 
@@ -333,52 +321,52 @@ def create_speech(req: SpeechRequest) -> Response:
     text = (req.input or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="input text is empty")
-    if not req.ref_audio:
-        raise HTTPException(
-            status_code=400,
-            detail="Qwen3-TTS-Base requires ref_audio for zero-shot voice cloning. Please bind a voice from the Voice Library.",
-        )
-
-    wav_ref_path = decode_ref_audio_to_wav(req.ref_audio)
-    ref_text = (req.ref_text or "").strip() or None
-    x_vector_only = ref_text is None
     language = resolve_language(text, req.lang_code)
-    model = get_model()
-
-    cache_key = hashlib.sha256(
-        f"{wav_ref_path}|{ref_text or ''}|{x_vector_only}".encode("utf-8")
-    ).hexdigest()
+    target_model = (req.model or "").strip() or MODEL_ID
+    wav_ref_path = decode_ref_audio_to_wav(req.ref_audio) if req.ref_audio else None
 
     with _model_lock:
-        prompt_items = _prompt_cache.get(cache_key)
-        if prompt_items is None and hasattr(model, "create_voice_clone_prompt"):
-            prompt_items = model.create_voice_clone_prompt(
-                ref_audio=wav_ref_path,
-                ref_text=ref_text,
-                x_vector_only_mode=x_vector_only,
-            )
-            _prompt_cache[cache_key] = prompt_items
-
-        if prompt_items is not None:
-            wavs, sr = model.generate_voice_clone(
-                text=text,
-                language=language,
-                voice_clone_prompt=prompt_items,
-            )
+        model = _get_model_locked(target_model)
+        if wav_ref_path:
+            ref_text = (req.ref_text or "").strip() or None
+            x_vector_only = ref_text is None
+            cache_key = hashlib.sha256(
+                f"{_loaded_model_source}|{wav_ref_path}|{ref_text or ''}|{x_vector_only}".encode("utf-8")
+            ).hexdigest()
+            prompt_items = _prompt_cache.get(cache_key)
+            if prompt_items is not None:
+                _prompt_cache.move_to_end(cache_key)
+            elif hasattr(model, "create_voice_clone_prompt"):
+                prompt_items = model.create_voice_clone_prompt(
+                    ref_audio=wav_ref_path, ref_text=ref_text, x_vector_only_mode=x_vector_only
+                )
+                _prompt_cache[cache_key] = prompt_items
+                while len(_prompt_cache) > MAX_REF_CACHE:
+                    _prompt_cache.popitem(last=False)
+            if prompt_items is not None:
+                wavs, sr = model.generate_voice_clone(
+                    text=text, language=language, voice_clone_prompt=prompt_items
+                )
+            else:
+                wavs, sr = model.generate_voice_clone(
+                    text=text, language=language, ref_audio=wav_ref_path, ref_text=ref_text, x_vector_only_mode=x_vector_only
+                )
         else:
-            wavs, sr = model.generate_voice_clone(
-                text=text,
-                language=language,
-                ref_audio=wav_ref_path,
-                ref_text=ref_text,
-                x_vector_only_mode=x_vector_only,
+            speaker = (req.voice or "").strip() or "Vivian"
+            if speaker == "default":
+                speaker = "Vivian"
+            if not hasattr(model, "generate_custom_voice"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Current local model does not support built-in voices; switch to CustomVoice or supply ref_audio.",
+                )
+            wavs, sr = model.generate_custom_voice(
+                text=text, language=language, speaker=speaker, instruct=(req.instruct or "").strip() or None
             )
 
-    audio_arr = wavs[0]
     buf = io.BytesIO()
-    sf.write(buf, audio_arr, sr, format="WAV", subtype="PCM_16")
-    paced = _apply_tempo_wav(buf.getvalue(), req.speed)
-    return Response(content=paced, media_type="audio/wav")
+    sf.write(buf, wavs[0], sr, format="WAV", subtype="PCM_16")
+    return Response(content=_apply_tempo_wav(buf.getvalue(), req.speed), media_type="audio/wav")
 
 
 if __name__ == "__main__":

@@ -70,33 +70,6 @@ export function sanitizeLocalServiceUrl(raw: string): string {
   return parsed.toString().replace(/\/+$/, '');
 }
 
-/**
- * Validates Xiaomi MiMo base URL: requires https: and strict xiaomimimo.com hostname allowlist
- * so MIMO_API_KEY can never be exfiltrated to an arbitrary host.
- */
-export function sanitizeMimoBaseUrl(raw: string): string {
-  const trimmed = raw.trim().replace(/\/+$/, '');
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error('小米 MiMo API 地址格式无效。');
-  }
-  if (parsed.protocol !== 'https:') {
-    throw new Error('小米 MiMo API 地址必须使用 https:// 协议。');
-  }
-  if (parsed.username || parsed.password) {
-    throw new Error('小米 MiMo API 地址不允许包含内嵌凭据。');
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (host !== 'api.xiaomimimo.com' && !host.endsWith('.xiaomimimo.com')) {
-    throw new Error(
-      `小米 MiMo API 仅允许官方域名 api.xiaomimimo.com（或 *.xiaomimimo.com），已拒绝：${parsed.hostname}`
-    );
-  }
-  return parsed.toString().replace(/\/+$/, '');
-}
-
 export function sanitizeUploadExt(fileName: string | undefined, fallback = '.mp3'): string {
   const ext = path.extname(fileName || '').toLowerCase();
   return ALLOWED_AUDIO_EXT_REGEX.test(ext) ? ext : fallback;
@@ -115,19 +88,4 @@ export const localServiceUrlSchema = z
       }
     },
     { message: '本地服务地址仅允许本机回环（127.0.0.1 / localhost）或局域网私有 IP' }
-  );
-
-export const mimoBaseUrlSchema = z
-  .string()
-  .url()
-  .refine(
-    (val) => {
-      try {
-        sanitizeMimoBaseUrl(val);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    { message: '小米 MiMo API 地址必须为 https://api.xiaomimimo.com 或 *.xiaomimimo.com' }
   );

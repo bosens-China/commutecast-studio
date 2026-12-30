@@ -6,7 +6,13 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { probeAudioDuration } from './audioMedia.ts';
-import { ensureAppDirs, getVoicesRootDir, loadConfig, resolveGeminiKeys } from './config.ts';
+import {
+  ensureAppDirs,
+  getVoicesRootDir,
+  loadConfig,
+  resolveGeminiKeys,
+  saveConfig,
+} from './config.ts';
 import { getDb } from './db/database.ts';
 import {
   buildLocalServiceTimeoutError,
@@ -52,25 +58,23 @@ function mapVoiceRow(row: VoiceRow): VoiceProfile {
   };
 }
 
-function insertVoiceProfile(profile: VoiceProfile): void {
-  const db = getDb();
-  db.prepare(`
-    INSERT OR REPLACE INTO voices (
-      id, name, reference_text, persona, source, file_name, mime_type,
-      byte_size, duration_sec, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    profile.id,
-    profile.name,
-    profile.referenceText,
-    profile.persona,
-    profile.source,
-    profile.fileName,
-    profile.mimeType,
-    profile.byteSize,
-    profile.durationSec ?? null,
-    profile.createdAt
-  );
+function insertVoiceProfile(p: VoiceProfile): void {
+  getDb()
+    .prepare(
+      'INSERT OR REPLACE INTO voices (id, name, reference_text, persona, source, file_name, mime_type, byte_size, duration_sec, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(
+      p.id,
+      p.name,
+      p.referenceText,
+      p.persona,
+      p.source,
+      p.fileName,
+      p.mimeType,
+      p.byteSize,
+      p.durationSec ?? null,
+      p.createdAt
+    );
 }
 
 function extFromMime(mimeType: string, originalName?: string): string {
@@ -95,17 +99,14 @@ function mimeFromExt(fileName: string): string {
 }
 
 export async function listCustomVoices(): Promise<VoiceProfile[]> {
-  const db = getDb();
-  const rows = db
-    .prepare('SELECT * FROM voices ORDER BY created_at DESC')
-    .all() as unknown as VoiceRow[];
-  return rows.map(mapVoiceRow);
+  return (
+    getDb().prepare('SELECT * FROM voices ORDER BY created_at DESC').all() as unknown as VoiceRow[]
+  ).map(mapVoiceRow);
 }
 
 export async function getVoiceById(id: string): Promise<VoiceProfile | null> {
   if (!VALID_VOICE_ID.test(id)) return null;
-  const db = getDb();
-  const row = db.prepare('SELECT * FROM voices WHERE id = ?').get(id) as unknown as
+  const row = getDb().prepare('SELECT * FROM voices WHERE id = ?').get(id) as unknown as
     | VoiceRow
     | undefined;
   return row ? mapVoiceRow(row) : null;
@@ -193,6 +194,7 @@ export async function saveGeneratedVoiceClip(params: {
   name: string;
   referenceText: string;
   persona: string;
+  source?: VoiceSource;
 }): Promise<VoiceProfile> {
   await ensureAppDirs();
   const id = `voice-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
@@ -207,7 +209,7 @@ export async function saveGeneratedVoiceClip(params: {
     name: params.name,
     referenceText: params.referenceText,
     persona: params.persona,
-    source: 'voicedesign',
+    source: params.source ?? 'voicedesign',
     fileName,
     mimeType: params.mimeType,
     byteSize: params.audioBytes.byteLength,
@@ -228,9 +230,7 @@ export async function updateCustomVoice(
   if (!existing) return null;
 
   const nextName = patch.name !== undefined ? patch.name.trim().slice(0, 40) : existing.name;
-  if (!nextName) {
-    throw new Error('音色名称不能为空。');
-  }
+  if (!nextName) throw new Error('音色名称不能为空。');
   const nextPersona =
     patch.persona !== undefined ? patch.persona.trim().slice(0, 200) : existing.persona;
   const nextReferenceText =
@@ -238,20 +238,10 @@ export async function updateCustomVoice(
       ? patch.referenceText.trim().slice(0, 400)
       : existing.referenceText;
 
-  const db = getDb();
-  db.prepare('UPDATE voices SET name = ?, persona = ?, reference_text = ? WHERE id = ?').run(
-    nextName,
-    nextPersona,
-    nextReferenceText,
-    id
-  );
-
-  return {
-    ...existing,
-    name: nextName,
-    persona: nextPersona,
-    referenceText: nextReferenceText,
-  };
+  getDb()
+    .prepare('UPDATE voices SET name = ?, persona = ?, reference_text = ? WHERE id = ?')
+    .run(nextName, nextPersona, nextReferenceText, id);
+  return { ...existing, name: nextName, persona: nextPersona, referenceText: nextReferenceText };
 }
 
 export class VoiceRefTranscribeError extends Error {
@@ -387,9 +377,13 @@ export async function deleteVoiceProfile(id: string): Promise<boolean> {
   if (!VALID_VOICE_ID.test(id)) return false;
   const target = await getVoiceById(id);
   if (!target) return false;
-
   await fs.rm(getVoiceClipPath(target), { force: true }).catch(() => undefined);
-  const db = getDb();
-  const res = db.prepare('DELETE FROM voices WHERE id = ?').run(id);
-  return Number(res.changes) > 0;
+  const deleted = Number(getDb().prepare('DELETE FROM voices WHERE id = ?').run(id).changes) > 0;
+  if (deleted) {
+    const cfg = await loadConfig().catch(() => null);
+    if (cfg?.defaultHostVoiceId === id || cfg?.defaultHostVoiceId === `library:${id}`) {
+      await saveConfig({ defaultHostVoiceId: '' }).catch(() => undefined);
+    }
+  }
+  return deleted;
 }

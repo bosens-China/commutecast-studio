@@ -13,7 +13,12 @@ import {
 import { synthesizeEpisode } from '../synthesize.ts';
 import { VoiceCastingBlockedError } from '../voiceCastingGuard.ts';
 import { wsHub } from '../ws.ts';
-import { chapterMinutesSchema, segmentItemSchema, speakerBindingSchema } from './phase2Schemas.ts';
+import {
+  chapterMinutesSchema,
+  pronunciationHintSchema,
+  segmentItemSchema,
+  speakerBindingSchema,
+} from './phase2Schemas.ts';
 
 const synthesizeEpisodeSchema = z.object({
   title: z.string().trim().min(1),
@@ -30,9 +35,10 @@ const synthesizeEpisodeSchema = z.object({
   outline: z.array(z.string()).optional(),
   segments: z.array(segmentItemSchema).min(1),
   speakerBindings: z.array(speakerBindingSchema).optional(),
-  ttsEngine: z.enum(['mimo', 'local', 'gemini']).optional(),
+  ttsEngine: z.enum(['local', 'gemini']).optional(),
   allowDuplicateVoices: z.boolean().optional(),
   allowSingleDefaultFallback: z.boolean().optional(),
+  pronunciationHints: z.array(pronunciationHintSchema).max(24).optional(),
   jobId: z.string().optional(),
 });
 

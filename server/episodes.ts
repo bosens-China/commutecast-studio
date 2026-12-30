@@ -85,7 +85,7 @@ function mapEpisodeRow(row: EpisodeRow): EpisodeRecord {
     createdAt: Number(row.created_at),
     durationSec: Number(row.duration_sec),
     engineLabel: row.engine_label,
-    ttsEngine: row.tts_engine,
+    ttsEngine: row.tts_engine === 'local' ? 'local' : 'gemini',
     speakers: safeParseJson<string[]>(row.speakers_json, []),
     outline: safeParseJson<string[]>(row.outline_json, []),
     segments: safeParseJson<ScriptSegment[]>(row.segments_json, []),
@@ -279,14 +279,14 @@ export function applySegmentTimestamps(
 }
 
 /**
- * Generates a concise default branch label such as "MiMo · 白桦/冰糖" or "Gemini · Kore".
+ * Generates a concise default branch label such as "Gemini · Kore/Puck" or "本地 · Vivian".
  */
 export function buildDefaultBranchLabel(
   engine: TtsEngine,
   bindings: SpeakerBinding[],
   customVoices: VoiceProfile[] = []
 ): string {
-  const engineName = engine === 'mimo' ? 'MiMo' : engine === 'gemini' ? 'Gemini' : '本地';
+  const engineName = engine === 'gemini' ? 'Gemini' : '本地';
   const voiceMap = new Map(customVoices.map((v) => [v.id, v.name]));
   const names: string[] = [];
 
@@ -294,7 +294,7 @@ export function buildDefaultBranchLabel(
     let label = '';
     if (b.source === 'voice-library') {
       label = voiceMap.get(b.voiceId) || b.voiceId;
-    } else if (b.voiceId === 'mimo_default' || b.voiceId === 'default' || !b.voiceId) {
+    } else if (b.voiceId === 'default' || !b.voiceId) {
       label = '默认';
     } else {
       label = b.voiceId;

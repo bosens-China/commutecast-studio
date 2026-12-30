@@ -73,8 +73,7 @@ describe('Writer Harness: Scoped Section Prompting (Domain-Agnostic)', () => {
   const budget = resolveAdaptiveChapterBudget({
     sourceDurationSec: 4800,
     sourceCharCount: 55_000,
-    ttsEngine: 'mimo',
-    speechPacing: 'balanced',
+    ttsEngine: 'gemini',
     aiRecommendedMinutes: 40,
   });
 
@@ -676,20 +675,28 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
       };
     };
 
-    // 1. Default omitted -> gemini-helium
-    const defaultRes = await writeChapterScript(
-      {
-        lines,
-        videoTitle: 'Grid Storage Economics',
-        allChapters: [chapter],
-        targetChapter: chapter,
-        mode: 'solo',
-        targetChapterMinutes: 10,
-        ttsEngine: 'mimo',
-        recordUsageEnabled: false,
-      },
-      mockCaller
-    );
+    // 1. Default omitted -> gemini-helium when paid key is configured
+    const prevPaid = process.env.GEMINI_PAID_API_KEY;
+    process.env.GEMINI_PAID_API_KEY = 'test-paid-key-writer-default';
+    let defaultRes: Awaited<ReturnType<typeof writeChapterScript>>;
+    try {
+      defaultRes = await writeChapterScript(
+        {
+          lines,
+          videoTitle: 'Grid Storage Economics',
+          allChapters: [chapter],
+          targetChapter: chapter,
+          mode: 'solo',
+          targetChapterMinutes: 10,
+          ttsEngine: 'gemini',
+          recordUsageEnabled: false,
+        },
+        mockCaller
+      );
+    } finally {
+      if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
+      else process.env.GEMINI_PAID_API_KEY = prevPaid;
+    }
     assert.equal(
       defaultRes.qualityReport.passed,
       true,
@@ -709,7 +716,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
         mode: 'solo',
         targetChapterMinutes: 10,
         model: 'gemini-3.5-flash-lite',
-        ttsEngine: 'mimo',
+        ttsEngine: 'gemini',
         recordUsageEnabled: false,
       },
       mockCaller
@@ -789,7 +796,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
         targetChapter: chapter,
         mode: 'dual',
         targetChapterMinutes: 10,
-        ttsEngine: 'mimo',
+        ttsEngine: 'gemini',
         recordUsageEnabled: false,
       },
       alwaysShortAfterDedup
@@ -1000,7 +1007,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
             id: `sec-${secIdx}-${i + 1}`,
             speaker: '主播',
             style: i === 0 && secIdx === 1 ? '沉稳开场' : '深入分析',
-            text: `先聚焦「${topic}」：第 ${secIdx}-${i + 1} 组一手统计指出，${bank.body[i]}，而且配合${bank.lead[(i + 4) % 15]}的同步变化来看，${bank.tail[i]}与此同时行业访谈还提到，${bank.body[(i + 7) % 15]}，${bank.tail[(i + 5) % 15]}`,
+            text: `先聚焦「${topic}」：第 ${secIdx}-${i + 1} 组一手统计指出，${bank.body[i]}，而且配合${bank.lead[(i + 4) % 15]}的同步变化来看，${bank.tail[i]}与此同时行业访谈还补充了关键背景，${bank.body[(i + 7) % 15]}，${bank.tail[(i + 5) % 15]}这也直接解释了跨季度产能与库存错配为何反复出现。`,
           }));
       return {
         title: '大宗商品周期与航运复盘',
@@ -1058,8 +1065,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
         allChapters: [chapter],
         targetChapter: chapter,
         mode: 'solo',
-        ttsEngine: 'mimo',
-        speechPacing: 'relaxed', // 30m * 220 = 6,600 chars -> 3 sections
+        ttsEngine: 'gemini',
         recordUsageEnabled: false,
       },
       caller
@@ -1158,7 +1164,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
         targetChapter: chapter,
         mode: 'solo',
         keyPolicy: 'free-only',
-        ttsEngine: 'mimo',
+        ttsEngine: 'gemini',
         recordUsageEnabled: false,
       },
       async ({ model }) => {
@@ -1175,31 +1181,39 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
 
     // 3. Unpinned gemini-helium gracefully falls back to gemini-3.5-flash-lite on HTTP 429 / quota exhaustion
     const fallbackCalls: string[] = [];
-    const fallbackRes = await writeChapterScript(
-      {
-        lines,
-        videoTitle: 'Coral Reef Restoration',
-        allChapters: [chapter],
-        targetChapter: chapter,
-        mode: 'solo',
-        keyPolicy: 'free-first-fallback-paid',
-        ttsEngine: 'mimo',
-        recordUsageEnabled: false,
-      },
-      async ({ model }) => {
-        fallbackCalls.push(model);
-        if (model === 'gemini-helium') {
-          throw Object.assign(new Error('429 RESOURCE_EXHAUSTED: daily quota reached'), {
-            status: 429,
-          });
+    const prevPaid = process.env.GEMINI_PAID_API_KEY;
+    process.env.GEMINI_PAID_API_KEY = 'test-paid-key-writer-429';
+    let fallbackRes: Awaited<ReturnType<typeof writeChapterScript>>;
+    try {
+      fallbackRes = await writeChapterScript(
+        {
+          lines,
+          videoTitle: 'Coral Reef Restoration',
+          allChapters: [chapter],
+          targetChapter: chapter,
+          mode: 'solo',
+          keyPolicy: 'free-first-fallback-paid',
+          ttsEngine: 'gemini',
+          recordUsageEnabled: false,
+        },
+        async ({ model }) => {
+          fallbackCalls.push(model);
+          if (model === 'gemini-helium') {
+            throw Object.assign(new Error('429 RESOURCE_EXHAUSTED: daily quota reached'), {
+              status: 429,
+            });
+          }
+          return {
+            rawJson: JSON.stringify(validCoralDraft()),
+            keyTier: 'free',
+            failoverFromFree: false,
+          };
         }
-        return {
-          rawJson: JSON.stringify(validCoralDraft()),
-          keyTier: 'free',
-          failoverFromFree: false,
-        };
-      }
-    );
+      );
+    } finally {
+      if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
+      else process.env.GEMINI_PAID_API_KEY = prevPaid;
+    }
     assert.deepEqual(fallbackCalls, ['gemini-helium', 'gemini-3.5-flash-lite']);
     assert.equal(fallbackRes.modelUsed, 'gemini-3.5-flash-lite');
     assert.equal(fallbackRes.qualityReport.passed, true);
@@ -1215,7 +1229,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
             targetChapter: chapter,
             mode: 'solo',
             model: 'gemini-helium',
-            ttsEngine: 'mimo',
+            ttsEngine: 'gemini',
             recordUsageEnabled: false,
           },
           async () => {

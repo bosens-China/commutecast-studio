@@ -125,8 +125,8 @@ describe('P0+P1: 30s Stall Watchdog & yt-dlp Progress Parser', () => {
 describe('P0+P1: Model ID Strict Allowlist & Recommended Models / Runtime Routes', () => {
   it('validates HuggingFace model IDs strictly and rejects malicious inputs with 400', async () => {
     assert.equal(
-      validateModelId('mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit'),
-      'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit'
+      validateModelId('mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit'),
+      'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit'
     );
 
     for (const bad of ['', 'no-slash', '../etc/passwd', 'org/repo; rm -rf /', 'org/repo && id']) {
@@ -144,25 +144,28 @@ describe('P0+P1: Model ID Strict Allowlist & Recommended Models / Runtime Routes
     const recRes = await app.request('/api/models/recommended');
     assert.equal(recRes.status, 200);
     const recJson = (await recRes.json()) as { models: Array<{ id: string }> };
-    assert.ok(recJson.models.length >= 8);
+    assert.ok(recJson.models.length >= 6);
     assert.ok(recJson.models.some((m) => m.id === 'Qwen/Qwen3-TTS-12Hz-1.7B-Base'));
-    assert.ok(recJson.models.some((m) => m.id === 'Qwen/Qwen3-TTS-12Hz-0.6B-Base'));
+    assert.ok(
+      recJson.models.some((m) => m.id === 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit')
+    );
+    assert.ok(recJson.models.every((m) => !m.id.includes('0.6B')));
 
     // Mirror resolution defaults to modelscope for Qwen/China models and respects explicit choices
     assert.equal(resolveDefaultMirror('Qwen/Qwen3-TTS-12Hz-1.7B-Base'), 'modelscope');
-    assert.equal(resolveDefaultMirror('Qwen/Qwen3-TTS-12Hz-0.6B-Base'), 'modelscope');
+    assert.equal(resolveDefaultMirror('Qwen/Qwen3-ASR-1.7B'), 'modelscope');
     assert.equal(
-      resolveDefaultMirror('mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit'),
+      resolveDefaultMirror('mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit'),
       'hf-mirror'
     );
-    assert.equal(resolveDefaultMirror('Qwen/Qwen3-TTS-12Hz-0.6B-Base', 'official'), 'official');
-    assert.equal(resolveDefaultMirror('Qwen/Qwen3-TTS-12Hz-0.6B-Base', 'modelscope'), 'modelscope');
+    assert.equal(resolveDefaultMirror('Qwen/Qwen3-TTS-12Hz-1.7B-Base', 'official'), 'official');
+    assert.equal(resolveDefaultMirror('Qwen/Qwen3-TTS-12Hz-1.7B-Base', 'modelscope'), 'modelscope');
 
     // Reject unknown download mirror with 400
     const badMirrorRes = await app.request('/api/models/download', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ modelId: 'Qwen/Qwen3-TTS-12Hz-0.6B-Base', mirror: 'invalid-mirror' }),
+      body: JSON.stringify({ modelId: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base', mirror: 'invalid-mirror' }),
     });
     assert.equal(badMirrorRes.status, 400);
 
@@ -185,33 +188,33 @@ describe('P0+P1: Model ID Strict Allowlist & Recommended Models / Runtime Routes
 describe('P0+P1: Pacing Tags, Local Speed Forwarding & Custom Stitcher Pauses', () => {
   it('resolves calm/brisk speeds and transition/speaker-change pauses accurately', () => {
     assert.deepEqual(resolveSegmentPacing('沉稳开场', true), {
-      speed: 0.82,
-      pauseAfterMs: 550,
+      speed: 1.02,
+      pauseAfterMs: 340,
       isTransition: false,
     });
     assert.deepEqual(resolveSegmentPacing('明快追问', false), {
-      speed: 0.9,
-      pauseAfterMs: 350,
+      speed: 1.1,
+      pauseAfterMs: 220,
       isTransition: false,
     });
     assert.deepEqual(resolveSegmentPacing('转折过渡', false), {
-      speed: 0.86,
-      pauseAfterMs: 1050,
+      speed: 1.06,
+      pauseAfterMs: 680,
       isTransition: true,
     });
     assert.deepEqual(resolveSegmentPacing('温和收尾', true), {
-      speed: 0.82,
-      pauseAfterMs: 1050,
+      speed: 1.02,
+      pauseAfterMs: 680,
       isTransition: true,
     });
     assert.deepEqual(resolveSegmentPacing('自然清晰', true), {
-      speed: 0.86,
-      pauseAfterMs: 550,
+      speed: 1.06,
+      pauseAfterMs: 340,
       isTransition: false,
     });
 
     const payload = buildLocalTtsSpeechPayload({
-      model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit',
+      model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
       input: '早上好，欢迎收听晨途播客。',
       voice: 'Dylan',
       style: '明快追问',

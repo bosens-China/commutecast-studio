@@ -29,6 +29,7 @@ import {
   updateCustomVoice,
   VoiceRefTranscribeError,
 } from '../voices.ts';
+import { extractVoiceFromYouTube, YouTubeVoiceExtractError } from '../youtubeVoiceExtract.ts';
 
 const MAX_REF_AUDIO_BYTES = 10 * 1024 * 1024;
 const ALLOWED_REF_EXT = /^\.(wav|mp3|m4a|ogg|webm|flac|aac|mp4)$/;
@@ -65,8 +66,18 @@ const designSingleVoiceSchema = z.object({
 });
 
 const voicePreviewSchema = z.object({
-  engine: z.enum(['mimo', 'gemini', 'local']),
+  engine: z.enum(['gemini', 'local']),
   voiceId: z.string().trim().min(1).max(64),
+});
+
+const extractYouTubeVoiceSchema = z.object({
+  url: z.string().trim().min(1, '请输入 YouTube 视频链接。'),
+  name: z.string().trim().max(40).optional(),
+  persona: z.string().trim().max(200).optional(),
+  startSec: z.number().finite().min(0).max(36_000).optional(),
+  durationSec: z.number().finite().min(4).max(15).optional(),
+  isolateVocals: z.boolean().optional(),
+  cookiesBrowser: z.enum(['none', 'chrome', 'safari', 'edge', 'firefox', 'arc']).optional(),
 });
 
 export function mountVoiceRoutes(app: Hono): void {
@@ -285,6 +296,25 @@ export function mountVoiceRoutes(app: Hono): void {
     }
   });
 
+  app.post('/api/voices/extract-youtube', async (c) => {
+    const parsed = extractYouTubeVoiceSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json(
+        { error: parsed.error.issues[0]?.message || 'YouTube 声线提取参数无效。' },
+        400
+      );
+    }
+    try {
+      const result = await extractVoiceFromYouTube(parsed.data);
+      return c.json(result, 201);
+    } catch (err) {
+      if (err instanceof YouTubeVoiceExtractError) {
+        return c.json({ error: err.message }, err.status);
+      }
+      return c.json({ error: err instanceof Error ? err.message : '从 YouTube 提取干声失败' }, 502);
+    }
+  });
+
   app.post('/api/voices/preview', async (c) => {
     const parsed = voicePreviewSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: '试听参数无效，请提供有效的引擎与音色 ID。' }, 400);
@@ -302,8 +332,7 @@ export function mountVoiceRoutes(app: Hono): void {
         return c.json({ error: err.message, code: err.code }, 503);
       }
       const msg = err instanceof Error ? err.message : '生成音色试听失败';
-      const isConfigMissing =
-        msg.includes('未配置') || msg.includes('API Key') || msg.includes('MIMO_API_KEY');
+      const isConfigMissing = msg.includes('未配置') || msg.includes('API Key');
       return c.json({ error: msg }, isConfigMissing ? 400 : 502);
     }
   });

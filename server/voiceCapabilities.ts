@@ -1,7 +1,8 @@
 import { loadConfig } from './config.ts';
 import { pingLocalEndpoint } from './doctor.ts';
-import { GEMINI_PRESET_VOICES, MIMO_PRESET_VOICES } from './mimoTts.ts';
+import { findBinaryInEnhancedPath } from './envPath.ts';
 import type {
+  AppConfig,
   LocalFallbackLevel,
   LocalTtsCapabilities,
   PresetVoiceOption,
@@ -10,92 +11,59 @@ import type {
 import { sanitizeLocalServiceUrl } from './urlSecurity.ts';
 import { listCustomVoices } from './voices.ts';
 
+const GEMINI_VOICE_SPECS: ReadonlyArray<readonly [string, string, string]> = [
+  ['Kore', 'Kore · 知性主播', '清晰沉稳，适合主讲与节奏把控'],
+  ['Puck', 'Puck · 活力搭档', '轻快自然，适合同行互动与举例子'],
+  ['Charon', 'Charon · 深度评论', '低沉有质感，适合硬核技术剖析与精讲'],
+  ['Fenrir', 'Fenrir · 锐利嘉宾', '干练直接，适合观点交锋与追问'],
+  ['Zephyr', 'Zephyr · 温和讲述', '柔和舒缓，适合晨间长途放松收听'],
+  ['Aoede', 'Aoede · 明快女声', '清亮自然，适合娓娓道来与案例串讲'],
+  ['Leda', 'Leda · 青春女声', '轻盈灵动，适合好奇追问与节奏活跃'],
+  ['Orus', 'Orus · 稳重男声', '浑厚笃定，适合深度分析与权威解读'],
+  ['Callirrhoe', 'Callirrhoe · 随和搭档', '轻松亲切，适合闲聊过渡与生活类比'],
+  ['Alnilam', 'Alnilam · 笃定男声', '干脆有力，适合要点拆解与清晰收束'],
+];
+
+export const GEMINI_PRESET_VOICES: PresetVoiceOption[] = GEMINI_VOICE_SPECS.map(
+  ([id, label, tone]) => ({ id, label, engine: 'gemini', tone, language: 'zh/en' })
+);
+
+const QWEN_CUSTOM_VOICE_SPECS: ReadonlyArray<readonly [string, string, string, string]> = [
+  ['Vivian', 'Vivian · Qwen3 明亮中文女声', '清晰自然，适合轻快女搭档与主讲', 'zh/en'],
+  ['Serena', 'Serena · Qwen3 温和中文女声', '温和知性播客腔，适合晨间陪伴', 'zh/en'],
+  ['Uncle_Fu', 'Uncle_Fu · Qwen3 沉稳中文男声', '低沉浑厚，适合技术主讲与深度总结', 'zh'],
+  ['Dylan', 'Dylan · Qwen3 北京自然男声', '自然口语化，适合对谈追问与案例拆解', 'zh'],
+  ['Eric', 'Eric · Qwen3 活络中文男声', '语调生动明快，适合观点交锋与互动', 'zh'],
+  ['Ryan', 'Ryan · Qwen3 清晰英文男声', '节奏明快，适合中英混读技术播客', 'en/zh'],
+];
+
+const COSYVOICE_SPECS: ReadonlyArray<readonly [string, string, string, string]> = [
+  ['中文女', '中文女 · CosyVoice 预置', '标准清晰中文女声', 'zh'],
+  ['中文男', '中文男 · CosyVoice 预置', '沉稳中文男声', 'zh'],
+  ['英文女', '英文女 · CosyVoice 预置', '自然英文女声', 'en'],
+];
+
 function inferMatrixPresets(modelNames: string[]): {
   presets: PresetVoiceOption[];
   supportsVoiceDesign: boolean;
 } {
   const joined = modelNames.join(' ').toLowerCase();
   const supportsVoiceDesign = joined.includes('voicedesign') || joined.includes('voice-design');
+  const toLocal = (specs: ReadonlyArray<readonly [string, string, string, string]>) =>
+    specs.map(([id, label, tone, language]): PresetVoiceOption => ({
+      id,
+      label,
+      engine: 'local',
+      tone,
+      language,
+    }));
 
   if (joined.includes('customvoice') || joined.includes('custom-voice')) {
-    return {
-      supportsVoiceDesign,
-      presets: [
-        {
-          id: 'Vivian',
-          label: 'Vivian · Qwen3 明亮中文女声',
-          engine: 'local',
-          tone: '清晰自然，适合轻快女搭档与主讲',
-          language: 'zh/en',
-        },
-        {
-          id: 'Serena',
-          label: 'Serena · Qwen3 温和中文女声',
-          engine: 'local',
-          tone: '温和知性播客腔，适合晨间陪伴',
-          language: 'zh/en',
-        },
-        {
-          id: 'Uncle_Fu',
-          label: 'Uncle_Fu · Qwen3 沉稳中文男声',
-          engine: 'local',
-          tone: '低沉浑厚，适合技术主讲与深度总结',
-          language: 'zh',
-        },
-        {
-          id: 'Dylan',
-          label: 'Dylan · Qwen3 北京自然男声',
-          engine: 'local',
-          tone: '自然口语化，适合对谈追问与案例拆解',
-          language: 'zh',
-        },
-        {
-          id: 'Eric',
-          label: 'Eric · Qwen3 活络中文男声',
-          engine: 'local',
-          tone: '语调生动明快，适合观点交锋与互动',
-          language: 'zh',
-        },
-        {
-          id: 'Ryan',
-          label: 'Ryan · Qwen3 清晰英文男声',
-          engine: 'local',
-          tone: '节奏明快，适合中英混读技术播客',
-          language: 'en/zh',
-        },
-      ],
-    };
+    return { supportsVoiceDesign, presets: toLocal(QWEN_CUSTOM_VOICE_SPECS) };
   }
-
   if (joined.includes('cosyvoice')) {
-    return {
-      supportsVoiceDesign,
-      presets: [
-        {
-          id: '中文女',
-          label: '中文女 · CosyVoice 预置',
-          engine: 'local',
-          tone: '标准清晰中文女声',
-          language: 'zh',
-        },
-        {
-          id: '中文男',
-          label: '中文男 · CosyVoice 预置',
-          engine: 'local',
-          tone: '沉稳中文男声',
-          language: 'zh',
-        },
-        {
-          id: '英文女',
-          label: '英文女 · CosyVoice 预置',
-          engine: 'local',
-          tone: '自然英文女声',
-          language: 'en',
-        },
-      ],
-    };
+    return { supportsVoiceDesign, presets: toLocal(COSYVOICE_SPECS) };
   }
-
   return { presets: [], supportsVoiceDesign };
 }
 
@@ -158,6 +126,79 @@ async function probeLocalVoicesEndpoint(
     }
   }
   return [];
+}
+
+function isLocalModelCloningUnsupported(model: string): boolean {
+  const lower = model.toLowerCase();
+  return (
+    lower.includes('customvoice') ||
+    lower.includes('custom-voice') ||
+    lower.includes('voicedesign') ||
+    lower.includes('voice-design')
+  );
+}
+
+/** Dual-model routing: resolve Base cloning model for current platform when cloning is needed. */
+export function resolveLocalCloneModel(configuredModel: string): string {
+  const trimmed = (configuredModel || '').trim();
+  if (trimmed && !isLocalModelCloningUnsupported(trimmed)) {
+    return trimmed;
+  }
+  const isMlx =
+    trimmed.startsWith('mlx-community/') ||
+    (process.platform === 'darwin' && process.arch === 'arm64' && !trimmed.startsWith('Qwen/'));
+  return isMlx ? 'mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit' : 'Qwen/Qwen3-TTS-12Hz-1.7B-Base';
+}
+
+/** Dual-model routing: resolve CustomVoice built-in preset model when no reference clip is used. */
+export function resolveLocalPresetModel(configuredModel: string): string {
+  const trimmed = (configuredModel || '').trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('customvoice') || lower.includes('custom-voice')) {
+    return trimmed;
+  }
+  // Pass through third-party local OpenAI-compatible TTS models unchanged
+  if (trimmed && !lower.includes('qwen3-tts')) {
+    return trimmed;
+  }
+  const isMlx =
+    trimmed.startsWith('mlx-community/') ||
+    (process.platform === 'darwin' && process.arch === 'arm64' && !trimmed.startsWith('Qwen/'));
+  return isMlx
+    ? 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit'
+    : 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice';
+}
+
+export interface LocalVoiceContext {
+  localPresetIds: string[];
+  allowVoiceCloning: boolean;
+  effectiveCustomVoices: VoiceProfile[];
+}
+
+export async function resolveLocalVoiceContext(
+  config: Pick<AppConfig, 'ttsLocalBaseUrl' | 'ttsLocalModel'>,
+  customVoices: VoiceProfile[]
+): Promise<LocalVoiceContext> {
+  try {
+    const caps = await detectLocalTtsCapabilities({
+      baseUrl: config.ttsLocalBaseUrl,
+      model: config.ttsLocalModel,
+      customVoiceCount: customVoices.length,
+    });
+    const allowVoiceCloning = !isLocalModelCloningUnsupported(caps.model);
+    return {
+      localPresetIds: caps.presetVoices.map((v) => v.id),
+      allowVoiceCloning,
+      effectiveCustomVoices: allowVoiceCloning ? customVoices : [],
+    };
+  } catch {
+    const allowVoiceCloning = !isLocalModelCloningUnsupported(config.ttsLocalModel);
+    return {
+      localPresetIds: [],
+      allowVoiceCloning,
+      effectiveCustomVoices: allowVoiceCloning ? customVoices : [],
+    };
+  }
 }
 
 /**
@@ -248,9 +289,10 @@ export async function detectLocalTtsCapabilities(options?: {
       ? options.customVoiceCount
       : (await listCustomVoices()).length;
 
-  const [ping, endpointVoices] = await Promise.all([
+  const [ping, endpointVoices, demucsBin] = await Promise.all([
     pingLocalEndpoint(baseUrl),
     probeLocalVoicesEndpoint(baseUrl, model),
+    findBinaryInEnhancedPath('demucs'),
   ]);
 
   const detectedModels = ping.models ?? [];
@@ -269,7 +311,7 @@ export async function detectLocalTtsCapabilities(options?: {
   } else {
     fallbackLevel = 'single-default';
     hint =
-      '第 3 级（单默认音色提醒）：当前本地模型未检测到多个预置音色且音色库不足 2 个干声；建议上传/录制干声或「一键生成默认播客声线包」，否则多人播客将由单一默认音色朗读。';
+      '当前本地模型未检测到多个预置音色且音色库不足 2 个干声；建议下载本地 CustomVoice 内置声线模型，或在「设置 → 音色库」上传/录制干声。';
   }
 
   return {
@@ -279,6 +321,7 @@ export async function detectLocalTtsCapabilities(options?: {
     detectedModels,
     presetVoices,
     supportsVoiceDesign: matrix.supportsVoiceDesign,
+    demucsAvailable: Boolean(demucsBin),
     customVoiceCount,
     fallbackLevel,
     hint,
@@ -287,7 +330,6 @@ export async function detectLocalTtsCapabilities(options?: {
 
 export async function getVoicesPayload(): Promise<{
   voices: VoiceProfile[];
-  mimoPresets: PresetVoiceOption[];
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities;
 }> {
@@ -295,7 +337,6 @@ export async function getVoicesPayload(): Promise<{
   const localCapabilities = await detectLocalTtsCapabilities({ customVoiceCount: voices.length });
   return {
     voices,
-    mimoPresets: MIMO_PRESET_VOICES,
     geminiPresets: GEMINI_PRESET_VOICES,
     localCapabilities,
   };

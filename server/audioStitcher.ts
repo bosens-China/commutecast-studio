@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { probeAudioDuration } from './audioMedia.ts';
 import { getEnhancedEnv } from './envPath.ts';
+import { DEFAULT_SPEECH_PACING } from './longVideo/durationBudget.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,6 +36,7 @@ export interface StitchEpisodeOptions {
   pausesMs?: StitchPausesMs;
   speakerChangePauseMs?: number;
   sameSpeakerPauseMs?: number;
+  tempoFactor?: number;
   tempDir?: string;
   metadata?: StitchEpisodeMetadata;
 }
@@ -46,6 +49,12 @@ export interface StitchEpisodeResult {
 }
 
 const LOUDNORM_FILTER = 'loudnorm=I=-16:TP=-1.5:LRA=11';
+
+function normalizeTempoFactor(raw?: number): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+  const clamped = Math.max(0.75, Math.min(1.25, raw));
+  return Math.abs(clamped - 1) >= 0.01 ? Number(clamped.toFixed(3)) : undefined;
+}
 
 async function isReadableFile(filePath?: string): Promise<boolean> {
   if (!filePath) return false;
@@ -65,7 +74,7 @@ function appendMp3MetadataArgs(
   args.push('-id3v2_version', '3');
   if (metadata?.title?.trim()) args.push('-metadata', `title=${metadata.title.trim()}`);
   if (metadata?.artist?.trim()) args.push('-metadata', `artist=${metadata.artist.trim()}`);
-  args.push('-metadata', `album=${metadata?.album?.trim() || '晨途播客工坊'}`);
+  args.push('-metadata', `album=${metadata?.album?.trim() || '耳畔播客'}`);
   if (metadata?.comment?.trim()) args.push('-metadata', `comment=${metadata.comment.trim()}`);
 
   if (coverInputIndex !== null && metadata?.coverPath) {
@@ -94,6 +103,7 @@ async function runBatchStitch(
     speakerChangePauseMs: number;
     sameSpeakerPauseMs: number;
     transitionPauseMs: number;
+    tempoFactor?: number;
     applyLoudnorm: boolean;
     format: 'mp3' | 'wav';
     metadata?: StitchEpisodeMetadata;
@@ -101,6 +111,7 @@ async function runBatchStitch(
   }
 ): Promise<void> {
   const args: string[] = ['-y'];
+  const tempo = normalizeTempoFactor(options.tempoFactor);
   const attachCover =
     options.format === 'mp3' &&
     Boolean(options.includeCover) &&
@@ -112,6 +123,7 @@ async function runBatchStitch(
       args.push('-i', options.metadata.coverPath);
     }
     const filters = ['aresample=24000,aformat=sample_fmts=fltp:channel_layouts=mono'];
+    if (tempo) filters.push(`atempo=${tempo.toFixed(3)}`);
     if (options.applyLoudnorm) filters.push(LOUDNORM_FILTER);
     if (attachCover) {
       args.push('-map', '0:a');
@@ -129,8 +141,9 @@ async function runBatchStitch(
     const concatRefs: string[] = [];
 
     for (let i = 0; i < segments.length; i++) {
+      const tempoFilter = tempo ? `,atempo=${tempo.toFixed(3)}` : '';
       filterParts.push(
-        `[${i}:a]aresample=24000,aformat=sample_fmts=fltp:channel_layouts=mono[s${i}]`
+        `[${i}:a]aresample=24000,aformat=sample_fmts=fltp:channel_layouts=mono${tempoFilter}[s${i}]`
       );
       concatRefs.push(`[s${i}]`);
 
@@ -184,6 +197,7 @@ async function runFinalMp3StitchWithCoverFallback(
     speakerChangePauseMs: number;
     sameSpeakerPauseMs: number;
     transitionPauseMs: number;
+    tempoFactor?: number;
     metadata?: StitchEpisodeMetadata;
   }
 ): Promise<void> {
@@ -218,7 +232,7 @@ async function runFinalMp3StitchWithCoverFallback(
 
 /**
  * Stitches multi-speaker audio clips with scientific pacing structural pauses
- * (default balanced: 350ms same-speaker, 550ms turn-change, 1050ms transition),
+ * (default: DEFAULT_SPEECH_PACING.pausesMs = 220/340/680 ms),
  * applies EBU R128 loudness normalization (I=-16, TP=-1.5, LRA=11), and encodes to 128k MP3.
  */
 export async function stitchEpisodeAudio(
@@ -228,9 +242,18 @@ export async function stitchEpisodeAudio(
     throw new Error('没有可拼接的音频片段。');
   }
 
-  const speakerChangePauseMs = options.pausesMs?.turnChange ?? options.speakerChangePauseMs ?? 550;
-  const sameSpeakerPauseMs = options.pausesMs?.sameSpeaker ?? options.sameSpeakerPauseMs ?? 350;
-  const transitionPauseMs = options.pausesMs?.transition ?? 1050;
+  const speakerChangePauseMs =
+    options.pausesMs?.turnChange ??
+    options.speakerChangePauseMs ??
+    DEFAULT_SPEECH_PACING.pausesMs.turnChange;
+  const sameSpeakerPauseMs =
+    options.pausesMs?.sameSpeaker ??
+    options.sameSpeakerPauseMs ??
+    DEFAULT_SPEECH_PACING.pausesMs.sameSpeaker;
+  const transitionPauseMs =
+    options.pausesMs?.transition ?? DEFAULT_SPEECH_PACING.pausesMs.transition;
+
+  const tempoFactor = normalizeTempoFactor(options.tempoFactor);
 
   await fs.mkdir(path.dirname(options.outputPath), { recursive: true });
 
@@ -240,32 +263,45 @@ export async function stitchEpisodeAudio(
       speakerChangePauseMs,
       sameSpeakerPauseMs,
       transitionPauseMs,
+      tempoFactor,
       metadata: options.metadata,
     });
   } else {
-    // Stage-batch intermediate WAVs so large episodes never exceed CLI arg limits
+    // Stage-batch intermediate WAVs so large episodes never exceed CLI arg limits.
+    // Apply tempoFactor ONLY during stage 1 so each speech clip is stretched once while pauses stay exact.
     const workDir = options.tempDir || path.dirname(options.outputPath);
+    const batchTag = crypto.randomBytes(4).toString('hex');
     const intermediates: StitchSegmentInput[] = [];
-    for (let start = 0; start < options.segments.length; start += MAX_FILTER_INPUTS) {
-      const slice = options.segments.slice(start, start + MAX_FILTER_INPUTS);
-      const batchWav = path.join(workDir, `_stitch-batch-${start}.wav`);
-      await runBatchStitch(slice, batchWav, {
-        speakerChangePauseMs,
-        sameSpeakerPauseMs,
-        transitionPauseMs,
-        applyLoudnorm: false,
-        format: 'wav',
-      });
-      const tail = slice[slice.length - 1];
-      intermediates.push({
-        filePath: batchWav,
-        speaker: tail.speaker,
-        pauseAfterMs: tail.pauseAfterMs,
-        isTransition: tail.isTransition,
-      });
-    }
-
     try {
+      for (let start = 0; start < options.segments.length; start += MAX_FILTER_INPUTS) {
+        const slice = options.segments.slice(start, start + MAX_FILTER_INPUTS);
+        const nextFirst = options.segments[start + MAX_FILTER_INPUTS];
+        const batchWav = path.join(workDir, `_stitch-${batchTag}-${start}.wav`);
+        await runBatchStitch(slice, batchWav, {
+          speakerChangePauseMs,
+          sameSpeakerPauseMs,
+          transitionPauseMs,
+          tempoFactor,
+          applyLoudnorm: false,
+          format: 'wav',
+        });
+        const tail = slice[slice.length - 1];
+        const boundaryPauseMs =
+          typeof tail.pauseAfterMs === 'number' && tail.pauseAfterMs > 0
+            ? tail.pauseAfterMs
+            : tail.isTransition
+              ? transitionPauseMs
+              : nextFirst && tail.speaker !== nextFirst.speaker
+                ? speakerChangePauseMs
+                : sameSpeakerPauseMs;
+        intermediates.push({
+          filePath: batchWav,
+          speaker: tail.speaker,
+          pauseAfterMs: boundaryPauseMs,
+          isTransition: tail.isTransition,
+        });
+      }
+
       await runFinalMp3StitchWithCoverFallback(intermediates, options.outputPath, {
         speakerChangePauseMs,
         sameSpeakerPauseMs,

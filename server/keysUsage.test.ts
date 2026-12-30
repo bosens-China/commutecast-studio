@@ -40,11 +40,10 @@ after(async () => {
 });
 
 describe('Unified API Key Pool & Zero Raw Key Leakage', () => {
-  it('stores dual Gemini keys + MiMo key and NEVER leaks raw secrets from /api/config', async () => {
+  it('stores dual Gemini keys and NEVER leaks raw secrets from /api/config', async () => {
     const { app } = createApp();
     const rawFree = 'AIzaSyFreeSecretKey123456fnKA';
     const rawPaid = 'AIzaSyPaidSecretKey987654ThLA';
-    const rawMimo = 'sk-mimo-secret-token-abcdef99';
 
     const putRes = await app.request('/api/config', {
       method: 'PUT',
@@ -52,7 +51,6 @@ describe('Unified API Key Pool & Zero Raw Key Leakage', () => {
       body: JSON.stringify({
         geminiFreeApiKey: rawFree,
         geminiPaidApiKey: rawPaid,
-        mimoApiKey: rawMimo,
         geminiKeyPolicy: 'free-first-fallback-paid',
         monthlyBudgetCny: 30,
       }),
@@ -61,20 +59,17 @@ describe('Unified API Key Pool & Zero Raw Key Leakage', () => {
     const putText = await putRes.text();
     assert.ok(!putText.includes(rawFree), 'PUT /api/config leaked raw free key');
     assert.ok(!putText.includes(rawPaid), 'PUT /api/config leaked raw paid key');
-    assert.ok(!putText.includes(rawMimo), 'PUT /api/config leaked raw mimo key');
 
     const getRes = await app.request('/api/config');
     assert.equal(getRes.status, 200);
     const getText = await getRes.text();
     assert.ok(!getText.includes(rawFree), 'GET /api/config leaked raw free key');
     assert.ok(!getText.includes(rawPaid), 'GET /api/config leaked raw paid key');
-    assert.ok(!getText.includes(rawMimo), 'GET /api/config leaked raw mimo key');
 
     const pub = JSON.parse(getText) as {
       hasGeminiFreeKey: boolean;
       hasGeminiPaidKey: boolean;
       hasGeminiApiKey: boolean;
-      hasMimoApiKey: boolean;
       geminiFreeKeyMasked: string;
       geminiPaidKeyMasked: string;
       geminiKeyPolicy: string;
@@ -83,7 +78,6 @@ describe('Unified API Key Pool & Zero Raw Key Leakage', () => {
     assert.equal(pub.hasGeminiFreeKey, true);
     assert.equal(pub.hasGeminiPaidKey, true);
     assert.equal(pub.hasGeminiApiKey, true);
-    assert.equal(pub.hasMimoApiKey, true);
     assert.ok(pub.geminiFreeKeyMasked.endsWith('fnKA'));
     assert.ok(pub.geminiPaidKeyMasked.endsWith('ThLA'));
     assert.equal(pub.geminiKeyPolicy, 'free-first-fallback-paid');
@@ -228,15 +222,15 @@ describe('Local Usage & Cost Ledger + Monthly Budget Alert', () => {
     assert.equal(tts2026.estimatedCostUsd, 9.5);
     assert.equal(tts2027.estimatedCostUsd, 19);
 
-    // MiMo is ¥0
-    const mimoCost = calculateUsageCost({
-      provider: 'mimo',
-      keyTier: 'free',
-      model: 'mimo-v2.5-tts',
+    // Local inference is ¥0
+    const localCost = calculateUsageCost({
+      provider: 'local',
+      keyTier: 'local',
+      model: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base',
       inputTokens: 50000,
       outputTokens: 50000,
     });
-    assert.equal(mimoCost.estimatedCostCny, 0);
+    assert.equal(localCost.estimatedCostCny, 0);
 
     // Ledger persistence + budget alert + HTTP routes
     await resetUsageLedger();
@@ -275,9 +269,22 @@ describe('Local Usage & Cost Ledger + Monthly Budget Alert', () => {
     const { app } = createApp();
     const usageRes = await app.request('/api/usage?range=month');
     assert.equal(usageRes.status, 200);
-    const usageJson = (await usageRes.json()) as { totalCalls: number; budgetExceeded: boolean };
+    const usageJson = (await usageRes.json()) as {
+      totalCalls: number;
+      budgetExceeded: boolean;
+      byOperation: Array<{ operation: string; calls: number; totalTokens: number }>;
+      timeSeries: Array<{ key: string; totalTokens: number; calls: number }>;
+    };
     assert.equal(usageJson.totalCalls, 2);
     assert.equal(usageJson.budgetExceeded, true);
+    assert.equal(usageJson.byOperation.length, 1);
+    assert.equal(usageJson.byOperation[0].operation, 'rewrite');
+    assert.equal(usageJson.byOperation[0].totalTokens, 850_000);
+    assert.ok(usageJson.timeSeries.length >= 1);
+    assert.equal(
+      usageJson.timeSeries.reduce((s, b) => s + b.totalTokens, 0),
+      850_000
+    );
 
     const resetRes = await app.request('/api/usage/reset', { method: 'POST' });
     assert.equal(resetRes.status, 200);

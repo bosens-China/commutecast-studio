@@ -16,6 +16,19 @@ const REPEATED_OPENING_REGEX =
 const PREMATURE_CLOSING_REGEX =
   /感谢(?:大家的?|各位)?收听|谢谢(?:大家|各位)?收听|今天(?:这期|这章|的分享|的节目|的内容|咱们)?就(?:聊|讲|先聊|先讲|分享)?到这(?:里|儿)|今天(?:这期|这章|的内容|的分享)?就(?:全部)?(?:讲|聊)完(?:了)?|(?:本|这一?)章(?:的内容)?就(?:聊|讲|先)?到这(?:里|儿)|以上就是(?:今天|本期|本章)(?:的)?(?:全部|所有)?内容|下(?:一)?期(?:节目|咱们|我们)?再见|(?:咱们|我们)下(?:一)?(?:期|章|次)再见|祝(?:大家|各位)(?:通勤|开车|一路|工作|生活)?(?:愉快|顺利|平安)|(?:回顾今天(?:这)?(?:一整章|整期|全部)|今天(?:这一整章|整章)的核心(?:就|可以)?(?:总结|归纳)为)|(?:总而言之|综上所述)[^。！？!?]{0,16}(?:今天|这期|本期|这章|本章|全部内容|收尾|结束|聊到这里)/;
 
+const CONTINUATION_TRANSITION_REGEX =
+  /^[，,、；;：:\s]*(?:接下来|下面|紧接着|再来看看|我们再|咱们再|马上看|继续看|接着聊)/;
+
+export function hasPrematureClosing(text: string): boolean {
+  const re = new RegExp(PREMATURE_CLOSING_REGEX.source, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 18);
+    if (!CONTINUATION_TRANSITION_REGEX.test(after)) return true;
+  }
+  return false;
+}
+
 export function validateSectionContinuity(
   chapter: RewriteChapterDraft,
   sectionIndex: number,
@@ -29,7 +42,7 @@ export function validateSectionContinuity(
   // Guard non-final sections (including Section 1/N) against premature chapter wrap-ups
   if (totalSections && totalSections > 1 && sectionIndex < totalSections) {
     const tailSegs = chapter.segments.slice(-2);
-    const prematureHit = tailSegs.find((s) => PREMATURE_CLOSING_REGEX.test(s.text));
+    const prematureHit = tailSegs.find((s) => hasPrematureClosing(s.text));
     if (prematureHit) {
       issues.push({
         rule: 'section_continuity',

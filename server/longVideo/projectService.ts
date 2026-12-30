@@ -20,10 +20,12 @@ import type {
   SourceProjectDetail,
   TtsEngine,
 } from '../types.ts';
+import { resolveLocalVoiceContext } from '../voiceCapabilities.ts';
 import { listCustomVoices } from '../voices.ts';
 import { extractYouTubeVideoId } from '../windowing.ts';
 import { wsHub } from '../ws.ts';
 import { extractYouTubeTranscript } from '../youtube.ts';
+import { formatChapterDisplayTitle } from './chapterQueue.ts';
 import { planVideoChapters } from './chapterPlanner.ts';
 import { type ChapterOutlineEntry, writeChapterScript } from './chapterWriter.ts';
 
@@ -65,7 +67,6 @@ export async function planProjectById(
       videoDescription: existing.description,
       durationSec: existing.durationSec,
       targetChapterMinutes: targetMinutes,
-      speechPacing: config.speechPacing,
       model: options?.model,
       jobId: options?.jobId,
     });
@@ -281,7 +282,6 @@ export async function generateSingleChapterSync(params: {
       enableSearch,
       customNote: params.customNote,
       ttsEngine,
-      speechPacing: config.speechPacing,
       jobId: params.jobId,
       onProgress: async (progressPct, message) => {
         await params.onProgress?.('rewriting', progressPct, message);
@@ -299,11 +299,14 @@ export async function generateSingleChapterSync(params: {
     );
 
     const customVoices = await listCustomVoices();
+    const localCtx =
+      ttsEngine === 'local' ? await resolveLocalVoiceContext(config, customVoices) : null;
     const speakers = Array.from(new Set(rewrite.segments.map((s) => s.speaker)));
-    const numStr = String(chapter.chapterIndex).padStart(2, '0');
-    const epTitle = rewrite.chapterTitle.startsWith(project.title)
-      ? rewrite.chapterTitle
-      : `${project.title} · 第${numStr}章 ${rewrite.chapterTitle}`;
+    const epTitle = formatChapterDisplayTitle(
+      project.title,
+      chapter.chapterIndex,
+      rewrite.chapterTitle
+    );
 
     const synth = await synthesizeEpisode({
       title: epTitle,
@@ -319,9 +322,17 @@ export async function generateSingleChapterSync(params: {
       sourceAuthor: project.author,
       outline: rewrite.outline,
       segments: rewrite.segments,
-      speakerBindings: buildBindingsForSpeakers(speakers, ttsEngine, customVoices, rewrite.cast),
+      speakerBindings: buildBindingsForSpeakers(
+        speakers,
+        ttsEngine,
+        localCtx ? localCtx.effectiveCustomVoices : customVoices,
+        rewrite.cast,
+        localCtx ? localCtx.localPresetIds : [],
+        config.defaultHostVoiceId
+      ),
       ttsEngine,
       allowDuplicateVoices: params.allowDuplicateVoices,
+      pronunciationHints: rewrite.pronunciationHints,
       jobId: params.jobId,
       onProgress: async (synthPct, message) => {
         const mapped = Math.min(98, 68 + Math.round((synthPct / 100) * 30));
@@ -339,6 +350,7 @@ export async function generateSingleChapterSync(params: {
         mode: rewrite.mode,
         cast: rewrite.cast,
         chapter: rewrite.chapter,
+        ...(rewrite.pronunciationHints ? { pronunciationHints: rewrite.pronunciationHints } : {}),
       }),
     });
     const updatedProject = getProjectById(project.id)!;

@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   addRadarSource,
-  generateRadarAiPicks,
   getRadarPayload,
   refreshRadar,
   removeRadarSource,
@@ -42,12 +41,6 @@ const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 const translateSchema = z.object({
   days: z.number().int().min(1).max(365).optional(),
   month: z.string().regex(MONTH_REGEX).optional(),
-});
-
-const aiPicksSchema = z.object({
-  days: z.number().int().min(1).max(365).optional(),
-  month: z.string().regex(MONTH_REGEX).optional(),
-  minMinutes: z.number().int().min(0).max(120).optional(),
 });
 
 function parseIntQuery(
@@ -96,17 +89,6 @@ export function mountRadarRoutes(app: Hono): void {
       return c.json({ ok: true, ...result });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : '批量翻译失败' }, 502);
-    }
-  });
-
-  app.post('/api/radar/ai-picks', async (c) => {
-    const body = await c.req.json().catch(() => ({}));
-    const parsed = aiPicksSchema.safeParse(body);
-    try {
-      const picks = await generateRadarAiPicks(parsed.success ? parsed.data : undefined);
-      return c.json({ ok: true, picks });
-    } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : '生成 AI 精选失败' }, 400);
     }
   });
 

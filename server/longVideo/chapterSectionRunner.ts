@@ -6,13 +6,7 @@ import {
   type ValidationIssue,
   validateRewriteDraft,
 } from '../scriptValidator.ts';
-import type {
-  GeminiRewriteModel,
-  PodcastMode,
-  ScriptSegment,
-  SpeechPacingPreset,
-  TtsEngine,
-} from '../types.ts';
+import type { GeminiRewriteModel, PodcastMode, ScriptSegment, TtsEngine } from '../types.ts';
 import { recordUsage } from '../usage.ts';
 import { validateSectionContinuity } from './chapterContinuity.ts';
 import {
@@ -185,7 +179,6 @@ export async function runSectionWithAutoRepair(params: {
   sectionCharCount: number;
   targetMinutes: number;
   ttsEngine: TtsEngine;
-  speechPacing?: SpeechPacingPreset;
   minCharsPerSection: number;
   targetCharsPerSection?: number;
   expectedOutlineTerms?: string[];
@@ -303,7 +296,6 @@ export async function runSectionWithAutoRepair(params: {
             sourceCharCount: params.sectionCharCount,
             targetChapterMinutes: params.targetMinutes,
             ttsEngine: params.ttsEngine,
-            speechPacing: params.speechPacing,
             minCharsOverride: params.minCharsPerSection,
             expectedOutlineTerms: params.expectedOutlineTerms,
           }

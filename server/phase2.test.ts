@@ -19,7 +19,6 @@ let tempHome = '';
 let tempOutput = '';
 let tempClipsDir = '';
 const originalHome = process.env.COMMUTECAST_HOME;
-const originalMimo = process.env.MIMO_API_KEY;
 
 function makeToneWav(filePath: string, freq: number, durationSec: number): void {
   execFileSync(
@@ -47,8 +46,7 @@ before(async () => {
   await fs.mkdir(tempOutput, { recursive: true });
   await fs.mkdir(tempClipsDir, { recursive: true });
   process.env.COMMUTECAST_HOME = tempHome;
-  delete process.env.MIMO_API_KEY;
-  await saveConfig({ outputDir: tempOutput, ttsEngine: 'mimo' });
+  await saveConfig({ outputDir: tempOutput, ttsEngine: 'gemini' });
 });
 
 after(async () => {
@@ -56,9 +54,6 @@ after(async () => {
   batchQueue.resetLoadedCache();
   if (originalHome === undefined) delete process.env.COMMUTECAST_HOME;
   else process.env.COMMUTECAST_HOME = originalHome;
-
-  if (originalMimo === undefined) delete process.env.MIMO_API_KEY;
-  else process.env.MIMO_API_KEY = originalMimo;
 
   await fs.rm(tempHome, { recursive: true, force: true });
 });
@@ -81,7 +76,7 @@ describe('Phase 2: Voice Library & 3-level local fallback', () => {
     // Known preset model -> level 1 presets (exact Qwen3-TTS CustomVoice speakers)
     const capsPreset = await detectLocalTtsCapabilities({
       baseUrl: 'http://127.0.0.1:19999',
-      model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit',
+      model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
       customVoiceCount: 0,
     });
     assert.equal(capsPreset.fallbackLevel, 'presets');
@@ -93,7 +88,7 @@ describe('Phase 2: Voice Library & 3-level local fallback', () => {
     // Verify mlx-audio SpeechRequest payload rules:
     // 1. Cloning with ref_audio/ref_text MUST omit voice & instruct
     const clonePayload = buildLocalTtsSpeechPayload({
-      model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit',
+      model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit',
       input: '早上好，欢迎收听晨途播客。',
       voice: 'Vivian',
       style: '沉稳开场',
@@ -108,7 +103,7 @@ describe('Phase 2: Voice Library & 3-level local fallback', () => {
 
     // 2. CustomVoice default voice maps to Vivian + passes instruct & lang_code
     const customPayload = buildLocalTtsSpeechPayload({
-      model: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit',
+      model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
       input: '早上好，今天我们聊聊 ViteConf。',
       voice: 'default',
       style: '轻松开场',
@@ -206,7 +201,7 @@ describe('Phase 2: FFmpeg Stitcher & HTTP Range Episode Streaming', () => {
       createdAt: Date.now(),
       durationSec: stitched.durationSec,
       engineLabel: 'Test Stitcher',
-      ttsEngine: 'mimo',
+      ttsEngine: 'gemini',
       speakers: ['主播', '搭档'],
       outline: ['要点 1'],
       segments: [{ id: 'seg-1', speaker: '主播', style: '沉稳', text: '测试' }],
@@ -326,7 +321,7 @@ describe('Phase 2 QA Polish: Actionable 503 Local Errors & Concise Doctor Versio
     const epSynthJson = (await epSynthRes.json()) as { error: string; code?: string };
     assert.equal(epSynthJson.code, 'LOCAL_SERVICE_UNAVAILABLE');
     assert.ok(epSynthJson.error.includes('mlx_audio.server'));
-    assert.ok(epSynthJson.error.includes('MiMo'));
+    assert.ok(epSynthJson.error.includes('Gemini'));
 
     // POST /api/local/asr -> 503
     const asrForm = new FormData();

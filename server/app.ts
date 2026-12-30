@@ -114,7 +114,7 @@ export function createApp(runtimeInfo?: {
     });
   });
 
-  app.put('/api/config', async (c) => {
+  const handleConfigUpdate = async (c: Context) => {
     const body = await c.req.json().catch(() => null);
     const parsed = configPatchSchema.safeParse(body);
     if (!parsed.success) {
@@ -127,7 +127,9 @@ export function createApp(runtimeInfo?: {
       host: runtimeInfo?.host || publicCfg.host,
       port: runtimeInfo?.port || publicCfg.port,
     });
-  });
+  };
+  app.put('/api/config', handleConfigUpdate);
+  app.patch('/api/config', handleConfigUpdate);
 
   app.post('/api/cache/clear', async (c) => {
     const body = await c.req.json().catch(() => ({}));
@@ -283,9 +285,7 @@ export function createApp(runtimeInfo?: {
     );
     const rawEngine = (c.req.query('ttsEngine') || '').trim();
     const ttsEngine: TtsEngine =
-      rawEngine === 'mimo' || rawEngine === 'local' || rawEngine === 'gemini'
-        ? rawEngine
-        : config.ttsEngine;
+      rawEngine === 'local' || rawEngine === 'gemini' ? rawEngine : config.ttsEngine;
 
     let transcript = data.timestampedText || data.rawText;
     let windowLabel: string | undefined;
@@ -333,9 +333,7 @@ export function createApp(runtimeInfo?: {
     const config = await loadConfig();
     const rawEngine = (c.req.query('ttsEngine') || '').trim();
     const ttsEngine: TtsEngine =
-      rawEngine === 'mimo' || rawEngine === 'local' || rawEngine === 'gemini'
-        ? rawEngine
-        : config.ttsEngine;
+      rawEngine === 'local' || rawEngine === 'gemini' ? rawEngine : config.ttsEngine;
     const modeRaw = (c.req.query('mode') || 'auto').trim();
     const mode: PodcastMode = MODE_ENUM.safeParse(modeRaw).success
       ? (modeRaw as PodcastMode)

@@ -5,15 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from './app.ts';
+import { probeAudioDuration } from './audioMedia.ts';
 import { stitchEpisodeAudio } from './audioStitcher.ts';
 import { saveConfig } from './config.ts';
 import { closeDb } from './db/database.ts';
 import { replaceProjectChapters, upsertSourceProject } from './db/projectsRepo.ts';
 import { resolveSpeechPacingProfile } from './longVideo/durationBudget.ts';
-import { GEMINI_PRESET_VOICES } from './mimoTts.ts';
 import { resolveSegmentPacing } from './pacing.ts';
 import { batchQueue } from './queue.ts';
+import { synthesizeEpisode } from './synthesize.ts';
 import type { VoiceProfile } from './types.ts';
+import { GEMINI_PRESET_VOICES } from './voiceCapabilities.ts';
 import {
   assertSpeakerVoiceBindings,
   validateSpeakerVoiceBindings,
@@ -77,31 +79,20 @@ describe('Expanded Gemini Presets & Scientific Pacing Linkage', () => {
     }
   });
 
-  it('aligns resolveSegmentPacing speeds and structural pauses with scientific pacing presets', () => {
-    const relaxedSame = resolveSegmentPacing('自然讲述', false, 'relaxed');
-    const relaxedTurn = resolveSegmentPacing('自然讲述', true, 'relaxed');
-    const relaxedTrans = resolveSegmentPacing('转折过渡', true, 'relaxed');
-    assert.equal(relaxedSame.speed, 0.78);
-    assert.equal(relaxedSame.pauseAfterMs, 450);
-    assert.equal(relaxedTurn.pauseAfterMs, 700);
-    assert.equal(relaxedTrans.pauseAfterMs, 1250);
-    assert.equal(relaxedTrans.isTransition, true);
+  it('aligns resolveSegmentPacing speeds and structural pauses with built-in golden pacing', () => {
+    const same = resolveSegmentPacing('自然讲述', false);
+    const turn = resolveSegmentPacing('自然讲述', true);
+    const calm = resolveSegmentPacing('沉稳放缓', false);
+    const brisk = resolveSegmentPacing('明快兴奋', false);
+    const trans = resolveSegmentPacing('转折过渡', true);
 
-    const balancedTurn = resolveSegmentPacing('自然讲述', true, 'balanced');
-    const balancedCalm = resolveSegmentPacing('沉稳放缓', false, 'balanced');
-    assert.equal(balancedTurn.speed, 0.86);
-    assert.equal(balancedTurn.pauseAfterMs, 550);
-    assert.equal(balancedCalm.speed, 0.82);
-    assert.equal(balancedCalm.pauseAfterMs, 350);
-
-    const briskTurn = resolveSegmentPacing('自然讲述', true, 'brisk');
-    const briskExcited = resolveSegmentPacing('明快兴奋', false, 'brisk');
-    const briskTrans = resolveSegmentPacing('小节收束', false, 'brisk');
-    assert.equal(briskTurn.speed, 0.95);
-    assert.equal(briskTurn.pauseAfterMs, 420);
-    assert.equal(briskExcited.speed, 0.99);
-    assert.equal(briskExcited.pauseAfterMs, 260);
-    assert.equal(briskTrans.pauseAfterMs, 800);
+    assert.equal(same.speed, 1.06);
+    assert.equal(same.pauseAfterMs, 220);
+    assert.equal(turn.pauseAfterMs, 340);
+    assert.equal(calm.speed, 1.02);
+    assert.equal(brisk.speed, 1.1);
+    assert.equal(trans.pauseAfterMs, 680);
+    assert.equal(trans.isTransition, true);
   });
 });
 
@@ -146,10 +137,10 @@ describe('VoiceCastingGuard Pure Validation', () => {
     const dupCloud = validateSpeakerVoiceBindings({
       speakers: ['主播', '搭档'],
       speakerBindings: [
-        { speaker: '主播', source: 'mimo-preset', voiceId: '白桦' },
-        { speaker: '搭档', source: 'mimo-preset', voiceId: '白桦' },
+        { speaker: '主播', source: 'gemini-preset', voiceId: 'Charon' },
+        { speaker: '搭档', source: 'gemini-preset', voiceId: 'Charon' },
       ],
-      ttsEngine: 'mimo',
+      ttsEngine: 'gemini',
       customVoices: [],
     });
     assert.equal(dupCloud.ok, false);
@@ -200,8 +191,8 @@ describe('VoiceCastingGuard Pure Validation', () => {
 
     const unresolvedCustom = validateSpeakerVoiceBindings({
       speakers: ['主播'],
-      speakerBindings: [{ speaker: '主播', source: 'mimo-preset', voiceId: 'custom:tech_host' }],
-      ttsEngine: 'mimo',
+      speakerBindings: [{ speaker: '主播', source: 'gemini-preset', voiceId: 'custom:tech_host' }],
+      ttsEngine: 'gemini',
       customVoices: [],
       allowDuplicateVoices: true,
     });
@@ -245,7 +236,7 @@ describe('HTTP 409 Blocking Routes & Stitcher Pacing Pauses', () => {
     await fs.rm(tempHome, { recursive: true, force: true });
   });
 
-  it('applies relaxed vs brisk pausesMs accurately in stitchEpisodeAudio', async () => {
+  it('applies built-in golden pausesMs accurately in stitchEpisodeAudio', async () => {
     const dir = path.join(tempHome, 'stitch-pacing');
     await fs.mkdir(dir, { recursive: true });
     const wavA = path.join(dir, 'a.wav');
@@ -253,32 +244,60 @@ describe('HTTP 409 Blocking Routes & Stitcher Pacing Pauses', () => {
     makeTinyWavFile(wavA, 0.25);
     makeTinyWavFile(wavB, 0.25);
 
-    const relaxedProfile = resolveSpeechPacingProfile('relaxed');
-    const briskProfile = resolveSpeechPacingProfile('brisk');
+    const profile = resolveSpeechPacingProfile();
 
-    const relaxedOut = await stitchEpisodeAudio({
+    const transOut = await stitchEpisodeAudio({
       segments: [
         { filePath: wavA, speaker: '主播', isTransition: true },
         { filePath: wavB, speaker: '搭档' },
       ],
-      outputPath: path.join(dir, 'relaxed.mp3'),
-      pausesMs: relaxedProfile.pausesMs,
+      outputPath: path.join(dir, 'trans.mp3'),
+      pausesMs: profile.pausesMs,
       tempDir: dir,
     });
-    const briskOut = await stitchEpisodeAudio({
+    const sameOut = await stitchEpisodeAudio({
       segments: [
-        { filePath: wavA, speaker: '主播', isTransition: true },
-        { filePath: wavB, speaker: '搭档' },
+        { filePath: wavA, speaker: '主播' },
+        { filePath: wavB, speaker: '主播' },
       ],
-      outputPath: path.join(dir, 'brisk.mp3'),
-      pausesMs: briskProfile.pausesMs,
+      outputPath: path.join(dir, 'same.mp3'),
+      pausesMs: profile.pausesMs,
       tempDir: dir,
     });
 
-    // relaxed transition (1250ms) - brisk transition (800ms) = ~0.45s longer
+    // transition (680ms) - sameSpeaker (220ms) = ~0.46s longer
     assert.ok(
-      relaxedOut.durationSec - briskOut.durationSec >= 0.35,
-      `expected relaxed (${relaxedOut.durationSec}s) > brisk (${briskOut.durationSec}s) by >= 0.35s`
+      transOut.durationSec - sameOut.durationSec >= 0.35,
+      `expected transition (${transOut.durationSec}s) > same (${sameOut.durationSec}s) by >= 0.35s`
+    );
+
+    // tempoFactor 0.90 stretches speech clips by ~1/0.90 while keeping pauses exact
+    const longWav = path.join(dir, 'speech-1s.wav');
+    makeTinyWavFile(longWav, 1.0);
+    const base1s = await stitchEpisodeAudio({
+      segments: [
+        { filePath: longWav, speaker: '主播' },
+        { filePath: longWav, speaker: '主播' },
+      ],
+      outputPath: path.join(dir, 'tempo-base.mp3'),
+      pausesMs: profile.pausesMs,
+      tempDir: dir,
+    });
+    const slowed1s = await stitchEpisodeAudio({
+      segments: [
+        { filePath: longWav, speaker: '主播' },
+        { filePath: longWav, speaker: '主播' },
+      ],
+      outputPath: path.join(dir, 'tempo-090.mp3'),
+      pausesMs: profile.pausesMs,
+      tempoFactor: 0.9,
+      tempDir: dir,
+    });
+    const expectedDelta = 2.0 * (1 / 0.9 - 1); // ~0.222s on 2.0s of speech (pause unchanged)
+    const actualDelta = slowed1s.durationSec - base1s.durationSec;
+    assert.ok(
+      Math.abs(actualDelta - expectedDelta) < 0.08,
+      `expected tempoFactor=0.90 to add ~${expectedDelta.toFixed(2)}s, got ${actualDelta.toFixed(2)}s`
     );
   });
 
@@ -291,14 +310,14 @@ describe('HTTP 409 Blocking Routes & Stitcher Pacing Pauses', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: '同音色拦截测试',
-        ttsEngine: 'mimo',
+        ttsEngine: 'gemini',
         segments: [
           { speaker: '主播', style: '沉稳', text: '第一句。' },
           { speaker: '搭档', style: '好奇', text: '第二句。' },
         ],
         speakerBindings: [
-          { speaker: '主播', source: 'mimo-preset', voiceId: '白桦' },
-          { speaker: '搭档', source: 'mimo-preset', voiceId: '白桦' },
+          { speaker: '主播', source: 'gemini-preset', voiceId: 'Charon' },
+          { speaker: '搭档', source: 'gemini-preset', voiceId: 'Charon' },
         ],
       }),
     });
@@ -339,10 +358,10 @@ describe('HTTP 409 Blocking Routes & Stitcher Pacing Pauses', () => {
         { speaker: '搭档', style: '好奇', text: '第二句。' },
       ],
       speakerBindings: [
-        { speaker: '主播', source: 'mimo-preset', voiceId: '冰糖' },
-        { speaker: '搭档', source: 'mimo-preset', voiceId: '冰糖' },
+        { speaker: '主播', source: 'gemini-preset', voiceId: 'Kore' },
+        { speaker: '搭档', source: 'gemini-preset', voiceId: 'Kore' },
       ],
-      ttsEngine: 'mimo',
+      ttsEngine: 'gemini',
       autoStart: false,
     };
     const branchBlocked = await app.request('/api/queue/branch-task', {
@@ -412,5 +431,86 @@ describe('HTTP 409 Blocking Routes & Stitcher Pacing Pauses', () => {
     });
     assert.equal(projAllowed.status, 200);
     await batchQueue.pause();
+  });
+
+  it('stitches >30 segments in batches with single-pass tempoFactor=0.90, preserves boundary pauses, and cleans up temp files', async () => {
+    const workDir = path.join(tempHome, 'stitch-batch-31');
+    await fs.mkdir(workDir, { recursive: true });
+    const segments = Array.from({ length: 31 }, (_, i) => {
+      const clipPath = path.join(workDir, `seg-${String(i).padStart(2, '0')}.wav`);
+      makeTinyWavFile(clipPath, 0.25);
+      return {
+        filePath: clipPath,
+        pauseAfterMs: i < 30 ? 220 : 0,
+        speaker: i % 2 === 0 ? '主播' : '搭档',
+      };
+    });
+    const outputPath = path.join(workDir, 'stitched-31.mp3');
+    const stitched = await stitchEpisodeAudio({
+      segments,
+      outputPath,
+      metadata: { title: '31段分批拼接测试', artist: '测试' },
+      tempoFactor: 0.9,
+    });
+    // Speech: 31 * (0.25 / 0.90) ≈ 8.61s + pauses: ~29*0.22s + boundary pause (~0.34s) ≈ 15.3s
+    assert.ok(
+      stitched.durationSec >= 13.0 && stitched.durationSec <= 18.0,
+      `unexpected stitched duration: ${stitched.durationSec}`
+    );
+    const probed = await probeAudioDuration(outputPath);
+    assert.ok(probed >= 13.0 && probed <= 18.0, `unexpected probed mp3 duration: ${probed}`);
+    const leftover = (await fs.readdir(workDir)).filter((f) => f.includes('_stitch-'));
+    assert.deepEqual(leftover, [], 'all temporary _stitch-*.wav batch files must be cleaned up');
+  });
+
+  it('scales Gemini episode segment timestamps by 1/cloudTempoFactor without stretching pauses', async () => {
+    const origFetch = globalThis.fetch;
+    const prevFree = process.env.GEMINI_FREE_API_KEY;
+    const prevPaid = process.env.GEMINI_PAID_API_KEY;
+    const prevApi = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_FREE_API_KEY = 'test-free-key-timing';
+    delete process.env.GEMINI_PAID_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+
+    const wavPath = path.join(tempHome, 'gemini-mock-4s.wav');
+    makeTinyWavFile(wavPath, 4.0);
+    const wavBase64 = (await fs.readFile(wavPath)).toString('base64');
+
+    globalThis.fetch = (async (input: unknown) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response(
+          JSON.stringify({ output_audio: { data: wavBase64, mime_type: 'audio/wav' } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const { episode: ep } = await synthesizeEpisode({
+        title: '时间戳缩放验证',
+        ttsEngine: 'gemini',
+        segments: [
+          { speaker: '主播', style: '沉稳', text: '第一段同样长度的中文测试播报内容。' },
+          { speaker: '主播', style: '沉稳', text: '第二段同样长度的中文测试播报内容。' },
+        ],
+        speakerBindings: [{ speaker: '主播', source: 'gemini-preset', voiceId: 'Kore' }],
+      });
+      const expectedTotal = 4.0 / resolveSpeechPacingProfile().cloudTempoFactor; // 4 / 0.90 = 4.44s
+      const lastEnd = ep.segments[ep.segments.length - 1]?.endSec ?? 0;
+      assert.ok(
+        Math.abs(lastEnd - expectedTotal) <= 0.25,
+        `expected last segment endSec ≈ ${expectedTotal.toFixed(2)}, got ${lastEnd}`
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+      if (prevFree === undefined) delete process.env.GEMINI_FREE_API_KEY;
+      else process.env.GEMINI_FREE_API_KEY = prevFree;
+      if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
+      else process.env.GEMINI_PAID_API_KEY = prevPaid;
+      if (prevApi === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevApi;
+    }
   });
 });

@@ -158,18 +158,20 @@ describe('Transparent Allowlisted Dependency Installer', () => {
       assert.ok(content.includes('loudnorm=I=-18:TP=-1.5:LRA=9'));
       assert.ok(content.includes('Qwen/Qwen3-TTS-12Hz-1.7B-Base'));
 
-      // Model source resolution: fallback 0.6B -> prefer 1.7B -> respect explicit override
+      // Model source resolution: default 1.7B -> prefer cached 1.7B -> respect explicit override
       assert.equal(await resolveLocalTtsModelSource(), 'Qwen/Qwen3-TTS-12Hz-1.7B-Base');
-      const dir06b = getLocalTtsModelDir('Qwen/Qwen3-TTS-12Hz-0.6B-Base');
-      await fs.mkdir(dir06b, { recursive: true });
-      await fs.writeFile(path.join(dir06b, 'config.json'), '{}', 'utf8');
-      assert.equal(await resolveLocalTtsModelSource('mlx-community/foo'), dir06b);
-
       const dir17b = getLocalTtsModelDir('Qwen/Qwen3-TTS-12Hz-1.7B-Base');
       await fs.mkdir(dir17b, { recursive: true });
       await fs.writeFile(path.join(dir17b, 'config.json'), '{}', 'utf8');
       assert.equal(await resolveLocalTtsModelSource('mlx-community/foo'), dir17b);
-      assert.equal(await resolveLocalTtsModelSource('Qwen/Qwen3-TTS-12Hz-0.6B-Base'), dir06b);
+
+      const dirCustom = getLocalTtsModelDir('Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice');
+      await fs.mkdir(dirCustom, { recursive: true });
+      await fs.writeFile(path.join(dirCustom, 'config.json'), '{}', 'utf8');
+      assert.equal(
+        await resolveLocalTtsModelSource('Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice'),
+        dirCustom
+      );
 
       // Simulate venv python file presence
       const pyPath = getLocalTtsVenvPython();

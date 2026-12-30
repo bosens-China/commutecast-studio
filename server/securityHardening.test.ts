@@ -9,7 +9,7 @@ import { closeDb } from './db/database.ts';
 import { batchQueue, pickNextQueuedTask } from './queue.ts';
 import { type RewriteModelCaller, runRewriteAgent } from './rewriteAgent.ts';
 import { normalizeRewritePayload } from './rewriteSchema.ts';
-import { sanitizeLocalServiceUrl, sanitizeMimoBaseUrl, sanitizeUploadExt } from './urlSecurity.ts';
+import { sanitizeLocalServiceUrl, sanitizeUploadExt } from './urlSecurity.ts';
 
 describe('URL Security & SSRF Guards', () => {
   it('allows loopback and RFC1918 LAN addresses for local services', () => {
@@ -34,26 +34,6 @@ describe('URL Security & SSRF Guards', () => {
     }
   });
 
-  it('enforces strict https xiaomimimo.com allowlist for MiMo base URL', () => {
-    assert.equal(
-      sanitizeMimoBaseUrl('https://api.xiaomimimo.com/v1/'),
-      'https://api.xiaomimimo.com/v1'
-    );
-    assert.equal(
-      sanitizeMimoBaseUrl('https://cn.api.xiaomimimo.com/v1'),
-      'https://cn.api.xiaomimimo.com/v1'
-    );
-    const blocked = [
-      'http://api.xiaomimimo.com/v1',
-      'https://evil.com/v1',
-      'https://api.xiaomimimo.com.evil.com/v1',
-      'https://user:pass@api.xiaomimimo.com/v1',
-    ];
-    for (const url of blocked) {
-      assert.throws(() => sanitizeMimoBaseUrl(url), `should reject ${url}`);
-    }
-  });
-
   it('whitelists safe audio/video extensions only', () => {
     assert.equal(sanitizeUploadExt('clip.M4A', '.mp3'), '.m4a');
     assert.equal(sanitizeUploadExt('voice.wav', '.mp3'), '.wav');
@@ -63,7 +43,7 @@ describe('URL Security & SSRF Guards', () => {
 });
 
 describe('HTTP API Security Hardening', () => {
-  it('returns HTTP 400 on SSRF URLs and disallowed mimoBaseUrl', async () => {
+  it('returns HTTP 400 on SSRF URLs', async () => {
     const { app } = createApp();
 
     const pingRes = await app.request('http://localhost/api/local/ping', {
@@ -89,13 +69,6 @@ describe('HTTP API Security Hardening', () => {
       'http://localhost/api/voices/local-capabilities?baseUrl=https://evil.example.com'
     );
     assert.equal(capRes.status, 400);
-
-    const cfgMimoRes = await app.request('http://localhost/api/config', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mimoBaseUrl: 'https://evil.com/v1' }),
-    });
-    assert.equal(cfgMimoRes.status, 400);
 
     const cfgAsrRes = await app.request('http://localhost/api/config', {
       method: 'PUT',
@@ -275,7 +248,7 @@ describe('CLI Boolean Flags & Rewrite JSON Resilience', () => {
         mode: 'solo',
         targetChapterMinutes: 10,
         sourceDetectedSpeakers: 1,
-        ttsEngine: 'mimo',
+        ttsEngine: 'gemini',
       },
       mockCaller
     );

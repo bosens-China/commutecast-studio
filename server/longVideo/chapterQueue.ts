@@ -10,6 +10,29 @@ import type {
 } from '../types.ts';
 import { wsHub } from '../ws.ts';
 
+const CHAPTER_PREFIX_REGEX = /^第\s*[0-9一二三四五六七八九十百]+\s*章/;
+
+export function formatChapterDisplayTitle(
+  seriesTitle: string,
+  chapterIndex: number,
+  chapterTitle: string,
+  padWidth = 2
+): string {
+  const cleanSeries = seriesTitle.trim();
+  const cleanChapter = chapterTitle.trim();
+  const numStr = padWidth > 0 ? String(chapterIndex).padStart(padWidth, '0') : String(chapterIndex);
+  if (!cleanChapter) {
+    return cleanSeries ? `${cleanSeries} · 第${numStr}章` : `第${numStr}章`;
+  }
+  if (cleanSeries && cleanChapter.startsWith(cleanSeries)) return cleanChapter;
+  if (CHAPTER_PREFIX_REGEX.test(cleanChapter)) {
+    return cleanSeries ? `${cleanSeries} · ${cleanChapter}` : cleanChapter;
+  }
+  return cleanSeries
+    ? `${cleanSeries} · 第${numStr}章 ${cleanChapter}`
+    : `第${numStr}章 ${cleanChapter}`;
+}
+
 export interface EnqueueChapterTasksOptions {
   project: SourceProjectDetail;
   chapterIds: string[];
@@ -47,13 +70,12 @@ export function buildChapterQueueTasks(
       continue;
     }
 
-    const numStr = String(ch.chapterIndex).padStart(2, '0');
     const task = createQueueTask(allTasks, {
       kind: 'chapter',
       url: project.sourceUrl,
       videoId: project.videoId || '',
       projectId: project.id,
-      title: `${project.title} · 第${numStr}章 ${ch.title}`,
+      title: formatChapterDisplayTitle(project.title, ch.chapterIndex, ch.title),
       originalTitle: project.originalTitle,
       coverPath: project.coverPath,
       coverUrl: project.coverUrl,

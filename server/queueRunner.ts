@@ -1,17 +1,18 @@
-import { optimizeScript } from './ai.ts';
 import { processAudioExtract } from './audio.ts';
 import { loadConfig, loadJobData } from './config.ts';
 import { getProjectByVideoId, upsertSourceProject } from './db/projectsRepo.ts';
 import {
-  buildBindingsForSpeakers,
   type CastHint,
   type ParsedChapterDraft,
   parseDirectPodcastScript,
 } from './directScriptParser.ts';
+import { synthesizeTaskChapters } from './dualTtsRunner.ts';
 import { syncChapterOnTaskCancel } from './longVideo/chapterQueue.ts';
 import { generateSingleChapterSync, planProjectById } from './longVideo/projectService.ts';
+import { rewriteQueuedTaskScript } from './queueRewriteHelper.ts';
+import type { PronunciationHint } from './scriptValidator.ts';
 import { synthesizeEpisode } from './synthesize.ts';
-import type { QueueTask, TtsEngine } from './types.ts';
+import type { QueueTask, TranscriptLine, TtsEngine } from './types.ts';
 import { listCustomVoices } from './voices.ts';
 import { wsHub } from './ws.ts';
 import { extractYouTubeTranscript } from './youtube.ts';
@@ -111,6 +112,7 @@ export async function runQueuedPodcastTask(params: {
         speakerBindings: task.branchPayload.speakerBindings,
         ttsEngine,
         allowDuplicateVoices: Boolean(task.branchPayload.allowDuplicateVoices),
+        pronunciationHints: task.branchPayload.pronunciationHints,
         jobId: task.id,
         onProgress: (progressPct, stageMessage) =>
           patchTask(task.id, { progressPct: Math.min(98, progressPct), stageMessage }),
@@ -155,6 +157,8 @@ export async function runQueuedPodcastTask(params: {
       (kind === 'text' ? '粘贴文本' : kind === 'audio' ? '本地音视频' : 'YouTube 频道');
     let description = task.videoDescription;
     let sourceJobId: string | undefined;
+    let sourceDurationSec: number | undefined;
+    let sourceLines: TranscriptLine[] | undefined;
 
     if (kind === 'audio' || (kind === 'youtube' && task.attachedAudioPath)) {
       if (!task.attachedAudioPath) throw new Error('音频任务缺少本地音频文件路径。');
@@ -170,6 +174,8 @@ export async function runQueuedPodcastTask(params: {
       });
       transcript = audioRes.rawText;
       sourceJobId = audioRes.jobId;
+      sourceDurationSec = audioRes.durationSec;
+      sourceLines = audioRes.lines;
     } else if (kind === 'youtube') {
       const ytRes = await extractYouTubeTranscript({
         url: task.url,
@@ -183,6 +189,8 @@ export async function runQueuedPodcastTask(params: {
       author = ytRes.meta.author;
       description = ytRes.meta.description;
       sourceJobId = ytRes.jobId;
+      sourceDurationSec = ytRes.meta.durationSec;
+      sourceLines = ytRes.lines;
       if (!ytRes.hasCaptions || !ytRes.rawText)
         throw new Error(ytRes.reason || '该视频无公开字幕，请附加音频后重试。');
       transcript = ytRes.rawText;
@@ -247,7 +255,9 @@ export async function runQueuedPodcastTask(params: {
         await patchTask(task.id, {
           status: 'completed',
           stage: 'done',
-          stageMessage: `已为超长视频规划 ${planned.chapters.length} 个章节，请前往章节本勾选要生成的章节`,
+          stageMessage: task.dualTtsCompare
+            ? `已为超长视频规划 ${planned.chapters.length} 个章节，请前往章节本勾选生成（双引擎对比可在播客库对单章用“编辑分支”合成对比版）`
+            : `已为超长视频规划 ${planned.chapters.length} 个章节，请前往章节本勾选要生成的章节`,
           progressPct: 100,
           completedAt: Date.now(),
           projectId: planned.id,
@@ -265,6 +275,7 @@ export async function runQueuedPodcastTask(params: {
     let podcastTitle = title;
     let castHints: CastHint[] = [];
     let chapters: ParsedChapterDraft[] = [];
+    let pronunciationHints: PronunciationHint[] | undefined;
 
     if (kind === 'text' && task.skipRewrite) {
       const parsed = parseDirectPodcastScript(transcript, title);
@@ -274,114 +285,57 @@ export async function runQueuedPodcastTask(params: {
       castHints = parsed.cast;
       chapters = parsed.chapters;
     } else {
-      const hasPaidGeminiKey = Boolean(
-        config.geminiPaidApiKey?.trim() || process.env.GEMINI_PAID_API_KEY?.trim()
-      );
-      const enableSearch = Boolean(
-        config.enableSearchGrounding && hasPaidGeminiKey && config.geminiKeyPolicy !== 'free-only'
-      );
-
-      await patchTask(task.id, {
+      const rewritten = await rewriteQueuedTaskScript({
+        task,
+        kind,
+        config,
+        ttsEngine,
+        transcript,
         title,
         originalTitle,
         coverPath,
         coverUrl,
         author,
-        videoDescription: description,
-        charCount: transcript.length,
-        stage: 'rewriting',
-        stageMessage: enableSearch
-          ? '正在按 Skill v2 协议改写中文播客脚本（含 Google 搜索核实）...'
-          : '正在按 Skill v2 协议改写中文播客脚本...',
-        progressPct: 50,
+        description,
+        sourceDurationSec,
+        sourceLines,
+        customVoices,
+        patchTask,
       });
-      const rewrite = await optimizeScript({
-        transcript,
-        presetId: task.presetId,
-        mode: task.mode ?? 'auto',
-        targetChapterMinutes: task.targetChapterMinutes ?? config.defaultChapterTargetMinutes,
-        enableSearch,
-        customNote: task.customNote,
-        videoTitle: title,
-        videoDescription: description,
-        ttsEngine,
-        voiceCount: Math.max(2, customVoices.length),
-        voices: customVoices.slice(0, 4).map((v) => `${v.name}（${v.persona || '自定义音色'}）`),
-        jobId: task.id,
-      });
-      podcastTitle = rewrite.title || title;
-      castHints = rewrite.cast;
-      chapters =
-        rewrite.chapters.length > 0
-          ? rewrite.chapters.map((ch) => ({
-              title: ch.title,
-              outline: ch.outline,
-              segments: ch.segments,
-            }))
-          : [{ title: podcastTitle, outline: rewrite.outline, segments: rewrite.segments }];
+      podcastTitle = rewritten.podcastTitle;
+      castHints = rewritten.castHints;
+      chapters = rewritten.chapters;
+      pronunciationHints = rewritten.pronunciationHints;
     }
 
     if (isCancelled()) return;
-    let totalDuration = 0;
-    let firstEpisodeId: string | undefined;
-    let lastFileName = '';
-
-    for (let i = 0; i < chapters.length; i++) {
-      const ch = chapters[i];
-      const isMulti = chapters.length > 1;
-      const epTitle = isMulti
-        ? ch.title.startsWith(podcastTitle)
-          ? ch.title
-          : `${podcastTitle} · 第${i + 1}章 ${ch.title}`
-        : podcastTitle;
-
-      await patchTask(task.id, {
-        title: podcastTitle,
-        originalTitle,
-        coverPath,
-        stage: 'synthesizing',
-        stageMessage: isMulti
-          ? `正在合成第 ${i + 1}/${chapters.length} 章「${ch.title}」...`
-          : '正在进行多角色语音合成并落盘 MP3...',
-        progressPct: Math.min(96, 70 + Math.round((i / chapters.length) * 26)),
-      });
-
-      const speakers = Array.from(new Set(ch.segments.map((s) => s.speaker)));
-      const synth = await synthesizeEpisode({
-        title: epTitle,
-        originalTitle,
-        coverPath,
-        coverUrl,
-        groupId: isMulti ? (task.groupId ? `${task.groupId}-ch${i + 1}` : undefined) : task.groupId,
-        branchLabel: task.branchLabel,
-        ...(isMulti ? { seriesTitle: podcastTitle } : {}),
-        sourceJobId,
-        sourceUrl: task.url,
-        sourceAuthor: author,
-        outline: ch.outline,
-        segments: ch.segments,
-        speakerBindings: buildBindingsForSpeakers(speakers, ttsEngine, customVoices, castHints),
-        ttsEngine,
-        allowSingleDefaultFallback: true,
-        jobId: isMulti ? `${task.id}-ch${i + 1}` : task.id,
-      });
-      if (isCancelled()) return;
-      if (!firstEpisodeId) firstEpisodeId = synth.episode.id;
-      totalDuration += synth.episode.durationSec;
-      lastFileName = synth.episode.fileName;
-    }
+    const synthResult = await synthesizeTaskChapters({
+      task,
+      ttsEngine,
+      podcastTitle,
+      originalTitle,
+      coverPath,
+      coverUrl,
+      author,
+      sourceJobId,
+      sourceDurationSec,
+      chapters,
+      customVoices,
+      castHints,
+      pronunciationHints,
+      patchTask,
+      isCancelled,
+    });
+    if (synthResult.cancelled || isCancelled()) return;
 
     await patchTask(task.id, {
       status: 'completed',
       stage: 'done',
-      stageMessage:
-        chapters.length > 1
-          ? `已完成 ${chapters.length} 章播客（最新：${lastFileName}）`
-          : `已完成：${lastFileName}`,
+      stageMessage: synthResult.stageMessage,
       progressPct: 100,
       completedAt: Date.now(),
-      episodeId: firstEpisodeId,
-      durationSec: Number(totalDuration.toFixed(2)),
+      episodeId: synthResult.firstEpisodeId,
+      durationSec: Number(synthResult.totalDuration.toFixed(2)),
     });
   } catch (err) {
     if (isCancelled()) return;
