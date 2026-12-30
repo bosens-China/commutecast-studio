@@ -2,7 +2,7 @@
 
 ## 现行产品决策
 
-- [晨途播客工坊（CommuteCast Studio）产品 PRD](./PRD.md)
+- [耳畔播客（EarFlow）产品 PRD](./PRD.md)
 
 ## 协议与协作规范
 
