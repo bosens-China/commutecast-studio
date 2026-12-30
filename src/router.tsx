@@ -8,7 +8,8 @@ import {
   RadarRoutePage,
   SettingsRoutePage,
   StudioRoutePage,
-  VoicesRoutePage,
+  TasksRoutePage,
+  type LibrarySearch,
   type SettingsSearch,
   type StudioSearch,
 } from './router/routePages';
@@ -28,8 +29,20 @@ function parseStudioSearch(search: Record<string, unknown>): StudioSearch {
   return out;
 }
 
+function parseLibrarySearch(search: Record<string, unknown>): LibrarySearch {
+  if (search.tab === 'episodes' || search.tab === 'projects') {
+    return { tab: search.tab };
+  }
+  return {};
+}
+
 function parseSettingsSearch(search: Record<string, unknown>): SettingsSearch {
-  if (search.tab === 'general' || search.tab === 'keys' || search.tab === 'engines') {
+  if (
+    search.tab === 'general' ||
+    search.tab === 'keys' ||
+    search.tab === 'engines' ||
+    search.tab === 'voices'
+  ) {
     return { tab: search.tab };
   }
   return {};
@@ -59,6 +72,11 @@ const studioRoute = createRoute({
     return <StudioRoutePage search={studioRoute.useSearch()} />;
   },
 });
+const tasksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/tasks',
+  component: TasksRoutePage,
+});
 const projectDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId',
@@ -75,7 +93,10 @@ const radarRoute = createRoute({
 const libraryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/library',
-  component: LibraryRoutePage,
+  validateSearch: parseLibrarySearch,
+  component: function LibraryRoute() {
+    return <LibraryRoutePage search={libraryRoute.useSearch()} />;
+  },
 });
 const listenRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -85,10 +106,12 @@ const listenRoute = createRoute({
     return <ListenRoutePage episodeId={episodeId} />;
   },
 });
-const voicesRoute = createRoute({
+const voicesLegacyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/voices',
-  component: VoicesRoutePage,
+  beforeLoad: () => {
+    throw redirect({ to: '/settings', search: { tab: 'voices' } });
+  },
 });
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -102,7 +125,7 @@ const catchAllRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$',
   beforeLoad: () => {
-    throw redirect({ to: '/studio' });
+    throw redirect({ to: '/radar' });
   },
 });
 
@@ -110,11 +133,12 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
     studioRoute,
+    tasksRoute,
     projectDetailRoute,
     radarRoute,
     libraryRoute,
     listenRoute,
-    voicesRoute,
+    voicesLegacyRoute,
     settingsRoute,
     catchAllRoute,
   ]),

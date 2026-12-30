@@ -71,14 +71,11 @@ export function VoiceBindingCard({
           }}
         >
           <TabsList className="h-8">
-            <TabsTrigger value="mimo" className="text-xs px-2.5">
-              小米 MiMo-V2.5
+            <TabsTrigger value="gemini" className="text-xs px-2.5">
+              Gemini TTS
             </TabsTrigger>
             <TabsTrigger value="local" className="text-xs px-2.5">
               本地代理 TTS
-            </TabsTrigger>
-            <TabsTrigger value="gemini" className="text-xs px-2.5">
-              Gemini TTS
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -129,7 +126,6 @@ export function VoiceBindingCard({
                         proposedVoiceId: undefined,
                         voiceProfileId:
                           picked.source === 'voice-library' ? picked.voiceId : undefined,
-                        mimoVoice: picked.source === 'mimo-preset' ? picked.voiceId : cfg.mimoVoice,
                         localVoice:
                           picked.source === 'local-preset' ? picked.voiceId : cfg.localVoice,
                         cloudVoice:

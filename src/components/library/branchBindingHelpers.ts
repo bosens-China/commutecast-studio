@@ -8,103 +8,29 @@ import type {
   VoiceProfile,
 } from '../../types';
 import {
+  buildBindingOptions,
+  FALLBACK_GEMINI_PRESETS,
+  isLocalModelCloningUnsupported,
+  type BindingOption,
+} from '../synthesize/voiceBindingUtils';
+import {
   evaluateVoiceCastingPreflight,
   formatCastingErrorMessage,
   VoiceCastingBlockedClientError,
   type VoiceCastingBlockedPayload,
 } from '../voices/voiceCastingPreflight';
 
-export type BindingOption = {
-  value: string;
-  source: SpeakerBinding['source'];
-  voiceId: string;
-  label: string;
-};
-
-const FALLBACK_MIMO: PresetVoiceOption[] = [
-  { id: 'mimo_default', label: 'mimo_default · 默认', engine: 'mimo', tone: '自然平衡' },
-  { id: '冰糖', label: '冰糖', engine: 'mimo', tone: '清亮活泼' },
-  { id: '茉莉', label: '茉莉', engine: 'mimo', tone: '温柔知性' },
-  { id: '苏打', label: '苏打', engine: 'mimo', tone: '轻快少年' },
-  { id: '白桦', label: '白桦', engine: 'mimo', tone: '沉稳男声' },
-];
-
-const FALLBACK_GEMINI: PresetVoiceOption[] = [
-  { id: 'Kore', label: 'Kore · 知性主播', engine: 'gemini', tone: '清晰沉稳' },
-  { id: 'Puck', label: 'Puck · 活力搭档', engine: 'gemini', tone: '轻快自然' },
-  { id: 'Charon', label: 'Charon · 深度评论', engine: 'gemini', tone: '低沉质感' },
-  { id: 'Fenrir', label: 'Fenrir · 锐利嘉宾', engine: 'gemini', tone: '干练直接' },
-  { id: 'Zephyr', label: 'Zephyr · 温和讲述', engine: 'gemini', tone: '柔和舒缓' },
-];
+export { buildBindingOptions, type BindingOption };
 
 function inferBranchEngine(ep: PodcastEpisode, fallback: TtsEngine): TtsEngine {
-  if (ep.ttsEngine) return ep.ttsEngine;
+  if (ep.ttsEngine === 'local' || ep.ttsEngine === 'gemini') return ep.ttsEngine;
   const first = ep.speakerBindings?.[0]?.source;
-  if (first === 'mimo-preset') return 'mimo';
   if (first === 'gemini-preset') return 'gemini';
   if (first === 'local-preset' || first === 'local-default') return 'local';
   const label = ep.engineLabel.toLowerCase();
-  if (label.includes('mimo')) return 'mimo';
   if (label.includes('gemini')) return 'gemini';
   if (label.includes('本地') || label.includes('local') || label.includes('mlx')) return 'local';
   return fallback;
-}
-
-export function buildBindingOptions(params: {
-  ttsEngine: TtsEngine;
-  voiceProfiles: VoiceProfile[];
-  mimoPresets: PresetVoiceOption[];
-  geminiPresets: PresetVoiceOption[];
-  localPresets: PresetVoiceOption[];
-}): BindingOption[] {
-  const { ttsEngine, voiceProfiles, mimoPresets, geminiPresets, localPresets } = params;
-  const effectiveMimo = mimoPresets.length > 0 ? mimoPresets : FALLBACK_MIMO;
-  const effectiveGemini = geminiPresets.length > 0 ? geminiPresets : FALLBACK_GEMINI;
-  const opts: BindingOption[] =
-    ttsEngine === 'gemini'
-      ? []
-      : voiceProfiles.map((vp) => ({
-          value: `voice-library:${vp.id}`,
-          source: 'voice-library',
-          voiceId: vp.id,
-          label: `音色库 · ${vp.name}`,
-        }));
-
-  if (ttsEngine === 'mimo') {
-    effectiveMimo.forEach((p) =>
-      opts.push({
-        value: `mimo-preset:${p.id}`,
-        source: 'mimo-preset',
-        voiceId: p.id,
-        label: `MiMo · ${p.label}`,
-      })
-    );
-  } else if (ttsEngine === 'gemini') {
-    effectiveGemini.forEach((p) =>
-      opts.push({
-        value: `gemini-preset:${p.id}`,
-        source: 'gemini-preset',
-        voiceId: p.id,
-        label: `Gemini · ${p.label}`,
-      })
-    );
-  } else {
-    localPresets.forEach((p) =>
-      opts.push({
-        value: `local-preset:${p.id}`,
-        source: 'local-preset',
-        voiceId: p.id,
-        label: `本地预置 · ${p.label}`,
-      })
-    );
-    opts.push({
-      value: 'local-default:default',
-      source: 'local-default',
-      voiceId: 'default',
-      label: '本地默认单音色',
-    });
-  }
-  return opts;
 }
 
 export function resolveSpeakerOption(params: {
@@ -114,8 +40,9 @@ export function resolveSpeakerOption(params: {
   bindingsBySpeaker: Record<string, SpeakerBinding>;
   bindingOptions: BindingOption[];
   voiceProfiles: VoiceProfile[];
-  mimoPresets: PresetVoiceOption[];
   geminiPresets: PresetVoiceOption[];
+  localPresets?: PresetVoiceOption[];
+  localModel?: string;
 }): BindingOption {
   const {
     speaker,
@@ -124,24 +51,18 @@ export function resolveSpeakerOption(params: {
     bindingsBySpeaker,
     bindingOptions,
     voiceProfiles,
-    mimoPresets,
     geminiPresets,
+    localPresets = [],
+    localModel,
   } = params;
-  const effectiveMimo = mimoPresets.length > 0 ? mimoPresets : FALLBACK_MIMO;
-  const effectiveGemini = geminiPresets.length > 0 ? geminiPresets : FALLBACK_GEMINI;
+  const effectiveGemini = geminiPresets.length > 0 ? geminiPresets : FALLBACK_GEMINI_PRESETS;
+  const cloningUnsupported = ttsEngine === 'local' && isLocalModelCloningUnsupported(localModel);
   const saved = bindingsBySpeaker[speaker];
-  if (saved) {
+  if (saved && !(cloningUnsupported && saved.source === 'voice-library')) {
     const exact = bindingOptions.find(
       (o) => o.source === saved.source && o.voiceId === saved.voiceId
     );
     if (exact) return exact;
-  }
-  if (ttsEngine === 'mimo') {
-    return (
-      bindingOptions.find(
-        (o) => o.value === `mimo-preset:${effectiveMimo[idx % effectiveMimo.length]?.id}`
-      ) ?? bindingOptions[0]
-    );
   }
   if (ttsEngine === 'gemini') {
     return (
@@ -150,11 +71,20 @@ export function resolveSpeakerOption(params: {
       ) ?? bindingOptions[0]
     );
   }
-  if (voiceProfiles.length > 0) {
+  if (!cloningUnsupported && voiceProfiles.length > 0) {
     const match = bindingOptions.find(
       (o) => o.value === `voice-library:${voiceProfiles[idx % voiceProfiles.length].id}`
     );
     if (match) return match;
+  }
+  const localPresetOpts =
+    localPresets.length > 0
+      ? localPresets
+          .map((lp) => bindingOptions.find((o) => o.value === `local-preset:${lp.id}`))
+          .filter((o): o is BindingOption => Boolean(o))
+      : bindingOptions.filter((o) => o.source === 'local-preset');
+  if (localPresetOpts.length > 0) {
+    return localPresetOpts[idx % localPresetOpts.length];
   }
   return bindingOptions[idx % bindingOptions.length] ?? bindingOptions[0];
 }
@@ -245,10 +175,13 @@ export function evaluateBranchCasting(params: {
   bindingsBySpeaker: Record<string, SpeakerBinding>;
   bindingOptions: BindingOption[];
   voiceProfiles: VoiceProfile[];
-  mimoPresets: PresetVoiceOption[];
   geminiPresets: PresetVoiceOption[];
+  localPresets?: PresetVoiceOption[];
   localPresetCount: number;
+  localModel?: string;
 }) {
+  const cloningUnsupported =
+    params.ttsEngine === 'local' && isLocalModelCloningUnsupported(params.localModel);
   const bindings = params.speakers.map((speaker, idx) => {
     const opt = resolveSpeakerOption({ ...params, speaker, idx });
     return { speaker, source: opt.source, voiceId: opt.voiceId };
@@ -257,7 +190,7 @@ export function evaluateBranchCasting(params: {
     speakers: params.speakers,
     bindings,
     ttsEngine: params.ttsEngine,
-    voiceProfiles: params.voiceProfiles,
+    voiceProfiles: cloningUnsupported ? [] : params.voiceProfiles,
     localPresetCount: params.localPresetCount,
   });
 }

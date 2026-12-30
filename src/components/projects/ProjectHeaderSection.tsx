@@ -1,7 +1,21 @@
 import { useState } from 'react';
-import { ArrowLeft, BookOpen, ExternalLink, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookOpen,
+  ExternalLink,
+  Loader2,
+  MoreHorizontal,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import type { SourceProjectDetail } from '../../types';
 import {
@@ -32,22 +46,30 @@ export function ProjectHeaderSection({
   const totalChapters = project.chapterCount || project.chapters.length;
   const completedCount = project.completedChapterCount;
   const pct = totalChapters > 0 ? Math.round((completedCount / totalChapters) * 100) : 0;
+  const metaSummary = [
+    project.author?.trim(),
+    formatDurationCompact(project.durationSec),
+    formatCharCountCompact(project.charCount),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onBack} className="-ml-2">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          返回制作台
+          返回章节本
         </Button>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
             size="sm"
             disabled={replanning || !canPlan}
             onClick={onReplan}
+            className="whitespace-nowrap"
           >
             {replanning ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -56,16 +78,27 @@ export function ProjectHeaderSection({
             )}
             {totalChapters > 0 ? '重新规划目录' : '规划章节目录'}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onRequestDelete}
-            className="text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            删除项目
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="更多项目操作"
+                  title="更多项目操作"
+                />
+              }
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={6} className="w-auto min-w-36">
+              <DropdownMenuItem variant="destructive" onClick={onRequestDelete}>
+                <Trash2 aria-hidden="true" />
+                删除项目
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -104,7 +137,7 @@ export function ProjectHeaderSection({
               )}
             </div>
 
-            <h1 className="text-lg sm:text-xl font-semibold tracking-tight leading-snug text-foreground break-words">
+            <h1 className="text-lg sm:text-xl font-semibold tracking-tight leading-snug text-foreground break-words text-balance">
               {project.title}
             </h1>
 
@@ -112,27 +145,7 @@ export function ProjectHeaderSection({
               <p className="text-xs text-muted-foreground line-clamp-2">{project.originalTitle}</p>
             )}
 
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-              {project.author && (
-                <>
-                  <span className="text-foreground/85 font-medium truncate max-w-[200px]">
-                    {project.author}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                </>
-              )}
-              <span className="tabular-nums">{formatDurationCompact(project.durationSec)}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{formatCharCountCompact(project.charCount)}</span>
-              {totalChapters > 0 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums font-medium text-foreground">
-                    已生成 {completedCount} / {totalChapters} 章
-                  </span>
-                </>
-              )}
-            </div>
+            <p className="text-xs text-muted-foreground tabular-nums truncate">{metaSummary}</p>
           </div>
         </div>
 
@@ -140,8 +153,8 @@ export function ProjectHeaderSection({
           <div className="flex flex-col gap-1.5">
             <Progress value={pct} />
             <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-              <span>章节进度</span>
-              <span>
+              <span>已生成进度</span>
+              <span className="font-medium text-foreground">
                 {completedCount} / {totalChapters} 章（{pct}%）
               </span>
             </div>

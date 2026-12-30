@@ -89,6 +89,44 @@ export function formatShortEpisodeDate(ts: number): string {
   }).format(new Date(ts));
 }
 
+export function compactEngineLabel(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('gemini')) return 'Gemini TTS';
+  if (
+    lower.includes('qwen') ||
+    lower.includes('mlx') ||
+    lower.includes('本地') ||
+    lower.includes('local')
+  ) {
+    return '本地 TTS';
+  }
+  if (lower.includes('mimo') || lower.includes('小米')) return 'MiMo TTS';
+  return trimmed.replace(/\s*[（(][^）)]*[）)]?\s*$/, '').trim() || trimmed;
+}
+
+export function formatBranchLabel(branchLabel?: string, engineLabel?: string): string {
+  const raw = branchLabel?.trim();
+  if (!raw) return engineLabel ? compactEngineLabel(engineLabel) : '';
+  const cleaned = raw.replace(/\s*[（(][^）)]*[）)]?\s*$/, '').trim();
+  return cleaned || raw;
+}
+
+export function formatSeriesChapterTitle(episodeTitle: string, seriesTitle: string): string {
+  let text = episodeTitle.trim();
+  const prefix = seriesTitle.trim();
+  if (prefix && text.toLowerCase().startsWith(prefix.toLowerCase())) {
+    const rest = text
+      .slice(prefix.length)
+      .replace(/^[\s·\-—–:：|/]+/, '')
+      .trim();
+    if (rest) text = rest;
+  }
+  const withoutChapterPrefix = text.replace(/^第\s*\d+\s*章[\s·\-—–:：|/]*/, '').trim();
+  return withoutChapterPrefix || text;
+}
+
 export function downloadEpisodeAudio(ep: PodcastEpisode): void {
   const isMp3 = ep.audioMimeType.includes('mpeg') || ep.audioMimeType.includes('mp3');
   const ext = isMp3 ? 'mp3' : 'wav';

@@ -171,21 +171,21 @@ export function VoiceUploadFormCard({
   };
 
   return (
-    <Card className="lg:col-span-5">
-      <CardHeader className="border-b pb-4">
+    <Card className="lg:col-span-5 min-w-0 w-full">
+      <CardHeader className="grid-cols-1 border-b pb-4 min-w-0">
         <CardTitle className="text-sm">新增专属音色（3 到 10 秒干声）</CardTitle>
         <CardDescription className="text-xs">
-          上传 WAV / MP3 / M4A，或直接用麦克风录制，供 MiMo 克隆与本地零样本克隆复用。
+          上传 WAV / MP3 / M4A，或直接用麦克风录制，供本地零样本声音克隆复用。
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="pt-4 space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
+      <CardContent className="pt-4 flex flex-col gap-4 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <input
             ref={fileInputRef}
             type="file"
             accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg,.flac"
-            className="sr-only"
+            className="hidden"
             onChange={(e) => handleFilePicked(e.target.files?.[0] ?? null)}
           />
           <Button
@@ -201,9 +201,9 @@ export function VoiceUploadFormCard({
         </div>
 
         {selectedFile && (
-          <div className="rounded-md bg-muted/50 px-3 py-2 space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium">{selectedFile.name}</span>
+          <div className="rounded-md bg-muted/50 px-3 py-2 flex flex-col gap-2 text-xs min-w-0">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <span className="truncate font-medium min-w-0">{selectedFile.name}</span>
               <span className="tabular-nums text-muted-foreground shrink-0">
                 {formatFileSize(selectedFile.size)}
               </span>
@@ -219,7 +219,7 @@ export function VoiceUploadFormCard({
           </div>
         )}
 
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5 min-w-0">
           <Label htmlFor="voice-name-input" className="text-xs">
             音色名称
           </Label>
@@ -231,8 +231,8 @@ export function VoiceUploadFormCard({
           />
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="voice-persona-input" className="text-xs">
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <Label htmlFor="voice-persona-input" className="text-xs leading-snug">
             人设与风格描述（将动态注入 Skill 提示词）
           </Label>
           <Input
@@ -243,9 +243,9 @@ export function VoiceUploadFormCard({
           />
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Label htmlFor="voice-reftext-input" className="text-xs">
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <Label htmlFor="voice-reftext-input" className="text-xs leading-snug min-w-0">
               干声对应参考文本（提高本地克隆准确度）
             </Label>
             {selectedFile && (

@@ -3,6 +3,7 @@ import type {
   PodcastCastMember,
   PodcastChapter,
   PodcastMode,
+  PronunciationHint,
   RewriteModel,
   RewriteQualityReport,
   ScriptSegment,
@@ -17,6 +18,7 @@ export interface InAppRewriteResult {
     modeReason?: string;
     qualityReport?: RewriteQualityReport | null;
     cast?: PodcastCastMember[];
+    pronunciationHints?: PronunciationHint[];
   };
   searchInfo: string | null;
 }
@@ -75,6 +77,7 @@ export async function requestInAppRewrite(params: {
     modeReason?: string;
     qualityReport?: RewriteQualityReport;
     cast?: PodcastCastMember[];
+    pronunciationHints?: PronunciationHint[];
     chapters?: RawChapterPayload[];
     markdown?: string;
     segments?: ScriptSegment[];
@@ -90,6 +93,9 @@ export async function requestInAppRewrite(params: {
     modeReason: typeof data.modeReason === 'string' ? data.modeReason : undefined,
     qualityReport: data.qualityReport,
     cast: Array.isArray(data.cast) ? data.cast : undefined,
+    pronunciationHints: Array.isArray(data.pronunciationHints)
+      ? data.pronunciationHints
+      : undefined,
   };
   const searchInfo = data.searchGrounded
     ? `已使用 ${data.modelUsed || params.model} 并开启联网核实人名与专有名词`
@@ -111,7 +117,7 @@ export async function requestInAppRewrite(params: {
       segments: Array.isArray(ch.segments) ? ch.segments : [],
     }));
     return {
-      title: data.title || params.videoTitle || '晨途精选播客',
+      title: data.title || params.videoTitle || '耳畔精选播客',
       chapters: mappedChapters,
       meta: baseMeta,
       searchInfo,
@@ -122,19 +128,20 @@ export async function requestInAppRewrite(params: {
     const doc = parseChapterPodcastScript(data.markdown);
     if (doc.chapters.length > 0) {
       return {
-        title: doc.podcastTitle || data.title || params.videoTitle || '晨途精选播客',
+        title: doc.podcastTitle || data.title || params.videoTitle || '耳畔精选播客',
         chapters: doc.chapters,
         meta: {
           modeReason: baseMeta.modeReason || doc.modeReason,
           qualityReport: baseMeta.qualityReport,
           cast: baseMeta.cast || doc.cast,
+          pronunciationHints: baseMeta.pronunciationHints,
         },
         searchInfo,
       };
     }
   }
 
-  const singleTitle = data.title || params.videoTitle || '晨途精选播客';
+  const singleTitle = data.title || params.videoTitle || '耳畔精选播客';
   return {
     title: singleTitle,
     chapters: [

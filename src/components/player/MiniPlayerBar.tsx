@@ -62,7 +62,7 @@ export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
     <div
       role="region"
       aria-label="全局迷你播放器"
-      className="fixed z-40 bottom-[68px] left-2.5 right-2.5 rounded-xl border border-border/80 shadow-lg bg-background/95 backdrop-blur-md overflow-hidden lg:bottom-0 lg:left-60 lg:right-0 lg:rounded-none lg:border-x-0 lg:border-b-0 lg:border-t lg:border-border lg:shadow-[0_-4px_24px_rgba(0,0,0,0.06)] dark:lg:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]"
+      className="fixed z-40 bottom-[calc(4.25rem+0.5rem+env(safe-area-inset-bottom))] left-3 right-3 rounded-2xl border border-black/[0.08] dark:border-white/[0.12] shadow-[0_8px_28px_rgba(0,0,0,0.1)] apple-glass overflow-hidden lg:bottom-0 lg:left-60 lg:right-0 lg:rounded-none lg:border-x-0 lg:border-b-0 lg:border-t lg:border-border/70 lg:shadow-[0_-4px_24px_rgba(0,0,0,0.06)] dark:lg:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]"
     >
       {/* Slim interactive top-edge progress slider */}
       <div className="w-full">
@@ -136,7 +136,7 @@ export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
             className="h-8 px-2 text-xs hidden lg:inline-flex text-muted-foreground hover:text-foreground"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            15 秒
+            <span>-15s</span>
           </Button>
 
           <Button
@@ -162,7 +162,7 @@ export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
             aria-label="前进 15 秒"
             className="h-8 px-2 text-xs hidden lg:inline-flex text-muted-foreground hover:text-foreground"
           >
-            15 秒
+            <span>+15s</span>
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
 
@@ -221,7 +221,7 @@ export function MiniPlayerBar({ player }: MiniPlayerBarProps) {
             onClick={() => setPlayQueueOpen(true)}
             aria-label={`待播列表（共 ${playQueue.length} 集）`}
             title="待播列表"
-            className="relative h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
+            className="hidden sm:inline-flex relative h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
           >
             <ListMusic className="h-4 w-4" aria-hidden="true" />
             {playQueue.length > 1 && (

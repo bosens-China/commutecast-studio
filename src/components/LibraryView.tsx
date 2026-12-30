@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
-import type { PodcastEpisode, SourceProjectSummary } from '../types';
+import type { LibraryTab, PodcastEpisode, SourceProjectSummary } from '../types';
 import type { PlayEpisodeOptions } from '../hooks/useAudioPlayer';
 import { shareEpisodeLink } from '../utils/shareEpisode';
+import { LongVideoProjectsCard } from './studio/LongVideoProjectsCard';
 import { EpisodeBranchCard } from './library/EpisodeBranchCard';
 import {
   LibraryBatchToolbar,
   LibraryEmptyState,
   LibraryHeaderBar,
+  LibraryProjectsEmptyState,
 } from './library/LibraryBatchToolbar';
 import {
   LibraryDeleteDialog,
@@ -27,6 +29,8 @@ import { SeriesAlbumCard } from './library/SeriesAlbumCard';
 import { SeriesDrawer } from './library/SeriesDrawer';
 
 interface LibraryViewProps {
+  activeTab: LibraryTab;
+  onChangeTab: (tab: LibraryTab) => void;
   episodes: PodcastEpisode[];
   projects: SourceProjectSummary[];
   playingEpisodeId: string | null;
@@ -45,6 +49,8 @@ interface LibraryViewProps {
 }
 
 export function LibraryView({
+  activeTab,
+  onChangeTab,
   episodes,
   projects,
   playingEpisodeId,
@@ -62,7 +68,6 @@ export function LibraryView({
   onGoCreateNew,
 }: LibraryViewProps) {
   const [search, setSearch] = useState('');
-  const [outputDir, setOutputDir] = useState<string>('~/Music/CommuteCast');
   const [renamingEpisode, setRenamingEpisode] = useState<PodcastEpisode | null>(null);
   const [openSeriesProjectId, setOpenSeriesProjectId] = useState<string | null>(null);
   const [batchMode, setBatchMode] = useState(false);
@@ -85,19 +90,6 @@ export function LibraryView({
     if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = window.setTimeout(() => setInlineNotice(null), 3500);
   };
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { outputDir?: string } | null) => {
-        if (!cancelled && data?.outputDir) setOutputDir(data.outputDir);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const projectTitleMap = useMemo(() => new Map(projects.map((p) => [p.id, p.title])), [projects]);
 
@@ -148,16 +140,14 @@ export function LibraryView({
     setSelectedIds([]);
   };
 
-  const handleShare = (ep: PodcastEpisode) => {
-    void shareEpisodeLink(ep).then((result) => {
-      if (result.message) showNotice(result.message);
-    });
-  };
+  const handleShare = (ep: PodcastEpisode) =>
+    void shareEpisodeLink(ep).then((r) => r.message && showNotice(r.message));
 
   const handleAddToQueue = (ep: PodcastEpisode) => {
     if (!onAddToQueue) return;
-    const added = onAddToQueue(ep);
-    showNotice(added ? `已加入待播列表「${ep.title}」` : `「${ep.title}」已在待播列表中`);
+    showNotice(
+      onAddToQueue(ep) ? `已加入待播列表「${ep.title}」` : `「${ep.title}」已在待播列表中`
+    );
   };
 
   const handlePlaySeries = (series: SeriesLibraryItem) => {
@@ -167,10 +157,7 @@ export function LibraryView({
 
   const handleConfirmRename = async (patch: { title: string; branchLabel?: string }) => {
     if (!renamingEpisode) return;
-    if (onRenameEpisode) {
-      await onRenameEpisode(renamingEpisode.id, patch);
-      return;
-    }
+    if (onRenameEpisode) return onRenameEpisode(renamingEpisode.id, patch);
     const res = await fetch(`/api/episodes/${encodeURIComponent(renamingEpisode.id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -219,13 +206,17 @@ export function LibraryView({
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="w-full flex flex-col gap-5 min-w-0">
       <LibraryHeaderBar
+        activeTab={activeTab}
         episodeCount={episodes.length}
-        displayItemCount={displayItems.length}
-        outputDir={outputDir}
+        projectCount={projects.length}
         search={search}
         batchMode={batchMode}
+        onChangeTab={(tab) => {
+          exitBatchMode();
+          onChangeTab(tab);
+        }}
         onChangeSearch={(value) => {
           setSearch(value);
           setSelectedIds([]);
@@ -233,101 +224,123 @@ export function LibraryView({
         onToggleBatchMode={() => (batchMode ? exitBatchMode() : setBatchMode(true))}
       />
 
-      {batchMode && episodes.length > 0 && (
-        <LibraryBatchToolbar
-          selectedCount={selectedEpisodes.length}
-          totalCount={filtered.length}
-          allSelected={filtered.length > 0 && selectedEpisodes.length === filtered.length}
-          onToggleSelectAll={(checked) =>
-            setSelectedIds(checked ? filtered.map((ep) => ep.id) : [])
-          }
-          onRequestBatchDelete={() => {
-            setDeleteError(null);
-            setDeleteTarget({ mode: 'batch', episodes: selectedEpisodes });
-          }}
-          onExitBatchMode={exitBatchMode}
-        />
-      )}
-
-      {(branchNotice || inlineNotice) && (
-        <div className="rounded-lg border border-emerald-600/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
-          <div className="flex items-center gap-2 min-w-0">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <span className="truncate">{inlineNotice || branchNotice}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => (inlineNotice ? setInlineNotice(null) : onDismissBranchNotice?.())}
-            aria-label="关闭提示"
-            className="opacity-70 hover:opacity-100 shrink-0"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {episodes.length === 0 ? (
-        <LibraryEmptyState kind="empty" outputDir={outputDir} onGoCreateNew={onGoCreateNew} />
-      ) : displayItems.length === 0 ? (
-        <LibraryEmptyState kind="no-match" search={search} onClearSearch={() => setSearch('')} />
+      {activeTab === 'projects' ? (
+        projects.length === 0 ? (
+          <LibraryProjectsEmptyState onGoCreateNew={onGoCreateNew} />
+        ) : (
+          <LongVideoProjectsCard projects={projects} onOpenProject={(id) => onOpenProject?.(id)} />
+        )
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
-          {displayItems.map((item) =>
-            item.kind === 'series' ? (
-              <SeriesAlbumCard
-                key={`series-${item.projectId}`}
-                series={item}
-                isSeriesPlaying={
-                  Boolean(playingEpisodeId) &&
-                  isPlaying &&
-                  item.allEpisodes.some((ep) => ep.id === playingEpisodeId)
-                }
-                selectionMode={batchMode}
-                selectedCount={item.allEpisodes.filter((ep) => selectedSet.has(ep.id)).length}
-                onToggleSelect={() => toggleEpisodeIds(item.allEpisodes.map((ep) => ep.id))}
-                onOpenDrawer={(s) => setOpenSeriesProjectId(s.projectId)}
-                onPlaySeries={handlePlaySeries}
-                onOpenProject={onOpenProject}
-                onDeleteSeries={(s) => {
-                  setDeleteError(null);
-                  setDeleteTarget({ mode: 'series', title: s.title, episodes: s.allEpisodes });
-                }}
-              />
-            ) : (
-              <EpisodeBranchCard
-                key={item.groupId}
-                branches={item.branches}
-                playingEpisodeId={playingEpisodeId}
-                isPlaying={isPlaying}
-                selectionMode={batchMode}
-                selectedCount={item.branches.filter((ep) => selectedSet.has(ep.id)).length}
-                onToggleSelect={() => toggleEpisodeIds(item.branches.map((ep) => ep.id))}
-                onPlay={(ep) => onPlayEpisode(ep)}
-                onTogglePlay={onTogglePlay}
-                onOpenImmersive={(ep) => onOpenImmersive(ep)}
-                onOpenProject={onOpenProject}
-                onAddToQueue={onAddToQueue ? handleAddToQueue : undefined}
-                onShare={handleShare}
-                onEditBranch={onEditBranch}
-                onRequestRename={(ep) => setRenamingEpisode(ep)}
-                onReveal={revealEpisodeInFolder}
-                onDownload={downloadEpisodeAudio}
-                onDeleteEpisode={(ep, isMultiBranch) => {
-                  setDeleteError(null);
-                  setDeleteTarget(
-                    isMultiBranch
-                      ? { mode: 'branch', episode: ep, siblingCount: item.branches.length - 1 }
-                      : { mode: 'audio', episode: ep }
-                  );
-                }}
-                onDeleteAllBranches={(branches) => {
-                  setDeleteError(null);
-                  setDeleteTarget({ mode: 'group', branches });
-                }}
-              />
-            )
+        <>
+          {batchMode && episodes.length > 0 && (
+            <LibraryBatchToolbar
+              selectedCount={selectedEpisodes.length}
+              totalCount={filtered.length}
+              allSelected={filtered.length > 0 && selectedEpisodes.length === filtered.length}
+              onToggleSelectAll={(checked) =>
+                setSelectedIds(checked ? filtered.map((ep) => ep.id) : [])
+              }
+              onRequestBatchDelete={() => {
+                setDeleteError(null);
+                setDeleteTarget({ mode: 'batch', episodes: selectedEpisodes });
+              }}
+              onExitBatchMode={exitBatchMode}
+            />
           )}
-        </div>
+
+          {(branchNotice || inlineNotice) && (
+            <div className="rounded-lg border border-emerald-600/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200">
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="truncate">{inlineNotice || branchNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => (inlineNotice ? setInlineNotice(null) : onDismissBranchNotice?.())}
+                aria-label="关闭提示"
+                className="opacity-70 hover:opacity-100 shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {episodes.length === 0 ? (
+            <LibraryEmptyState kind="empty" onGoCreateNew={onGoCreateNew} />
+          ) : displayItems.length === 0 ? (
+            <LibraryEmptyState
+              kind="no-match"
+              search={search}
+              onClearSearch={() => setSearch('')}
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
+              {displayItems.map((item) =>
+                item.kind === 'series' ? (
+                  <SeriesAlbumCard
+                    key={`series-${item.projectId}`}
+                    series={item}
+                    isSeriesPlaying={
+                      Boolean(playingEpisodeId) &&
+                      isPlaying &&
+                      item.allEpisodes.some((ep) => ep.id === playingEpisodeId)
+                    }
+                    selectionMode={batchMode}
+                    selectedCount={item.allEpisodes.filter((ep) => selectedSet.has(ep.id)).length}
+                    onToggleSelect={() => toggleEpisodeIds(item.allEpisodes.map((ep) => ep.id))}
+                    onOpenDrawer={(s) => setOpenSeriesProjectId(s.projectId)}
+                    onPlaySeries={handlePlaySeries}
+                    onOpenProject={onOpenProject}
+                    onDeleteSeries={(s) => {
+                      setDeleteError(null);
+                      setDeleteTarget({
+                        mode: 'series',
+                        title: s.title,
+                        episodes: s.allEpisodes,
+                      });
+                    }}
+                  />
+                ) : (
+                  <EpisodeBranchCard
+                    key={item.groupId}
+                    branches={item.branches}
+                    playingEpisodeId={playingEpisodeId}
+                    isPlaying={isPlaying}
+                    selectionMode={batchMode}
+                    selectedCount={item.branches.filter((ep) => selectedSet.has(ep.id)).length}
+                    onToggleSelect={() => toggleEpisodeIds(item.branches.map((ep) => ep.id))}
+                    onPlay={(ep) => onPlayEpisode(ep)}
+                    onTogglePlay={onTogglePlay}
+                    onOpenImmersive={(ep) => onOpenImmersive(ep)}
+                    onOpenProject={onOpenProject}
+                    onAddToQueue={onAddToQueue ? handleAddToQueue : undefined}
+                    onShare={handleShare}
+                    onEditBranch={onEditBranch}
+                    onRequestRename={(ep) => setRenamingEpisode(ep)}
+                    onReveal={revealEpisodeInFolder}
+                    onDownload={downloadEpisodeAudio}
+                    onDeleteEpisode={(ep, isMultiBranch) => {
+                      setDeleteError(null);
+                      setDeleteTarget(
+                        isMultiBranch
+                          ? {
+                              mode: 'branch',
+                              episode: ep,
+                              siblingCount: item.branches.length - 1,
+                            }
+                          : { mode: 'audio', episode: ep }
+                      );
+                    }}
+                    onDeleteAllBranches={(branches) => {
+                      setDeleteError(null);
+                      setDeleteTarget({ mode: 'group', branches });
+                    }}
+                  />
+                )
+              )}
+            </div>
+          )}
+        </>
       )}
 
       <SeriesDrawer
@@ -335,16 +348,14 @@ export function LibraryView({
         open={Boolean(activeSeries)}
         playingEpisodeId={playingEpisodeId}
         isPlaying={isPlaying}
-        onOpenChange={(open) => {
-          if (!open) setOpenSeriesProjectId(null);
-        }}
+        onOpenChange={(open) => !open && setOpenSeriesProjectId(null)}
         onPlayEpisode={onPlayEpisode}
         onTogglePlay={onTogglePlay}
         onOpenImmersive={onOpenImmersive}
         onAddToQueue={onAddToQueue ? handleAddToQueue : undefined}
         onOpenProject={onOpenProject}
         onEditBranch={onEditBranch}
-        onRequestRename={(ep) => setRenamingEpisode(ep)}
+        onRequestRename={setRenamingEpisode}
         onShare={handleShare}
         onReveal={revealEpisodeInFolder}
         onDownload={downloadEpisodeAudio}
@@ -365,9 +376,7 @@ export function LibraryView({
       <RenameEpisodeDialog
         open={Boolean(renamingEpisode)}
         episode={renamingEpisode}
-        onOpenChange={(open) => {
-          if (!open) setRenamingEpisode(null);
-        }}
+        onOpenChange={(open) => !open && setRenamingEpisode(null)}
         onConfirm={handleConfirmRename}
       />
 

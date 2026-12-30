@@ -53,12 +53,6 @@ interface RadarFeedError {
   message: string;
 }
 
-interface RadarAiPick {
-  videoId: string;
-  title: string;
-  reason: string;
-}
-
 interface RadarMonthOption {
   key: string;
   label: string;
@@ -76,6 +70,4 @@ export interface RadarPayload {
   stale: boolean;
   errors: RadarFeedError[];
   hasGeminiKey: boolean;
-  aiPicks: RadarAiPick[];
-  aiPicksAt: number | null;
 }

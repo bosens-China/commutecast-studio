@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, FileAudio, FlaskConical, PenLine, Subtitles } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileAudio, FlaskConical, Subtitles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -14,7 +14,6 @@ import type {
   VideoMeta,
 } from '../types';
 import { isValidYouTubeUrl, splitTranscriptIntoWindows } from '../utils/podcastPipeline';
-import { DirectTextTab } from './extract/DirectTextTab';
 import { requestMediaAsrExtract, requestYouTubeExtract } from './extract/extractApi';
 import { LiveProgressPanel } from './extract/LiveProgressPanel';
 import { MediaUploadTab } from './extract/MediaUploadTab';
@@ -53,7 +52,7 @@ interface ExtractStageProps {
   onOpenEngineSettings: () => void;
 }
 
-type InputTab = 'media' | 'text' | 'youtube';
+type InputTab = 'media' | 'youtube';
 
 export function ExtractStage(props: ExtractStageProps) {
   const {
@@ -193,10 +192,10 @@ export function ExtractStage(props: ExtractStageProps) {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
+        <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold tracking-tight">素材输入与提取</h2>
           <p className="text-sm text-muted-foreground">
-            支持 10 小时级 YouTube 完整字幕抓取、无上限流式音视频转写，或直接粘贴文本。
+            支持 10 小时级 YouTube 完整字幕抓取与无上限流式音视频转写。
           </p>
         </div>
         <Button
@@ -219,7 +218,7 @@ export function ExtractStage(props: ExtractStageProps) {
       <Card>
         <Tabs value={inputTab} onValueChange={(v) => setInputTab(v as InputTab)}>
           <CardHeader className="border-b pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <TabsList className="grid h-9 w-full sm:w-auto sm:inline-flex grid-cols-3">
+            <TabsList className="grid h-9 w-full sm:w-auto sm:inline-flex grid-cols-2">
               <TabsTrigger value="youtube" className="px-2 sm:px-3 text-xs sm:text-sm">
                 <Subtitles className="h-3.5 w-3.5 shrink-0" />
                 <span className="sm:hidden truncate">YouTube</span>
@@ -229,11 +228,6 @@ export function ExtractStage(props: ExtractStageProps) {
                 <FileAudio className="h-3.5 w-3.5 shrink-0" />
                 <span className="sm:hidden truncate">音视频</span>
                 <span className="hidden sm:inline">上传视频 / 音频</span>
-              </TabsTrigger>
-              <TabsTrigger value="text" className="px-2 sm:px-3 text-xs sm:text-sm">
-                <PenLine className="h-3.5 w-3.5 shrink-0" />
-                <span className="sm:hidden truncate">文本</span>
-                <span className="hidden sm:inline">直接输入文本</span>
               </TabsTrigger>
             </TabsList>
             <Button
@@ -291,15 +285,6 @@ export function ExtractStage(props: ExtractStageProps) {
               onOpenEngineSettings={props.onOpenEngineSettings}
             />
           </TabsContent>
-
-          <TabsContent value="text" className="m-0">
-            <DirectTextTab
-              initialText={directText?.rawText ?? ''}
-              onSetDirectText={props.onSetDirectText}
-              onDirectTextToSynthesize={props.onDirectTextToSynthesize}
-              onProceedToRewrite={props.onProceedToRewrite}
-            />
-          </TabsContent>
         </Tabs>
       </Card>
 
@@ -313,7 +298,7 @@ export function ExtractStage(props: ExtractStageProps) {
       {activeResult && (
         <WindowPreviewList
           jobId={activeResult.jobId}
-          videoTitle={videoMeta?.title || '晨途播客素材'}
+          videoTitle={videoMeta?.title || '耳畔播客素材'}
           videoAuthor={videoMeta?.author}
           videoDescription={videoMeta?.description}
           durationSec={activeResult.durationSec ?? videoMeta?.durationSec}

@@ -17,8 +17,8 @@ import { PODCAST_MODE_LABELS } from '../../utils/podcastPipeline';
 import { ActionTooltip } from '../ui/action-tooltip';
 
 const MODEL_OPTIONS: Array<{ value: RewriteModel; label: string }> = [
-  { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite（快且省 · 默认）' },
-  { value: 'gemini-helium', label: 'gemini-helium（高质量改写）' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite（快且省 · 默认）' },
+  { value: 'gemini-helium', label: 'Gemini Helium（深度）' },
 ];
 
 interface InAppRewritePanelProps {

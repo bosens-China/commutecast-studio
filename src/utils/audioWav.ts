@@ -135,14 +135,16 @@ export function mergeWavBuffers(
   return { wavBytes, durationSec, sampleRate };
 }
 
+const DEFAULT_SPEECH_CHARS_PER_MIN = 310;
+
 export function estimateReadingMinutes(charCount: number): number {
   if (charCount <= 0) return 0;
-  return Math.max(1, Math.round(charCount / 240));
+  return Math.max(1, Math.round(charCount / DEFAULT_SPEECH_CHARS_PER_MIN));
 }
 
 /**
  * Bilingual speech duration estimator:
- * - CJK characters at ~240 chars/min
+ * - CJK characters at ~310 chars/min (matches DEFAULT_SPEECH_PACING)
  * - Latin/alphanumeric words at ~150 words/min
  */
 export function estimateSpeechMinutes(text: string): number {
@@ -151,7 +153,7 @@ export function estimateSpeechMinutes(text: string): number {
   const cjkChars = (trimmed.match(/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g) ?? []).length;
   const nonCjk = trimmed.replace(/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g, ' ');
   const latinWords = (nonCjk.match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g) ?? []).length;
-  const totalMinutes = cjkChars / 240 + latinWords / 150;
+  const totalMinutes = cjkChars / DEFAULT_SPEECH_CHARS_PER_MIN + latinWords / 150;
   if (totalMinutes <= 0) return estimateReadingMinutes(trimmed.length);
   return Math.max(1, Math.round(totalMinutes));
 }

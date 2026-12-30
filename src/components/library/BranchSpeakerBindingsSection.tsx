@@ -60,14 +60,11 @@ export function BranchSpeakerBindingsSection({
           }}
         >
           <TabsList className="h-7">
-            <TabsTrigger value="mimo" className="text-xs px-2">
-              MiMo
+            <TabsTrigger value="gemini" className="text-xs px-2">
+              Gemini
             </TabsTrigger>
             <TabsTrigger value="local" className="text-xs px-2">
               本地 TTS
-            </TabsTrigger>
-            <TabsTrigger value="gemini" className="text-xs px-2">
-              Gemini
             </TabsTrigger>
           </TabsList>
         </Tabs>

@@ -4,21 +4,15 @@ type EngineMode = 'cloud' | 'local';
 
 export interface SpeakerBinding {
   speaker: string;
-  source: 'voice-library' | 'mimo-preset' | 'gemini-preset' | 'local-preset' | 'local-default';
+  source: 'voice-library' | 'gemini-preset' | 'local-preset' | 'local-default';
   voiceId: string;
   style?: string;
 }
 
 export interface SpeakerVoiceConfig {
   speaker: string;
-  bindingSource?:
-    | 'voice-library'
-    | 'mimo-preset'
-    | 'gemini-preset'
-    | 'local-preset'
-    | 'local-default';
+  bindingSource?: 'voice-library' | 'gemini-preset' | 'local-preset' | 'local-default';
   cloudVoice: 'Puck' | 'Kore' | 'Charon' | 'Fenrir' | 'Zephyr';
-  mimoVoice?: string;
   voiceProfileId?: string;
   proposedVoiceId?: string;
   voiceDesignPrompt?: string;
@@ -31,7 +25,7 @@ export interface VoiceProfile {
   name: string;
   referenceText: string;
   persona: string;
-  source: 'upload' | 'record' | 'voicedesign';
+  source: 'upload' | 'record' | 'voicedesign' | 'youtube';
   fileName?: string;
   mimeType: string;
   byteSize: number;
@@ -43,7 +37,7 @@ export interface VoiceProfile {
 export interface PresetVoiceOption {
   id: string;
   label: string;
-  engine: 'mimo' | 'gemini' | 'local';
+  engine: 'gemini' | 'local';
   tone: string;
   language?: string;
 }
@@ -55,6 +49,7 @@ export interface LocalTtsCapabilities {
   detectedModels?: string[];
   presetVoices: PresetVoiceOption[];
   supportsVoiceDesign: boolean;
+  demucsAvailable?: boolean;
   customVoiceCount: number;
   fallbackLevel: 'presets' | 'voice-library' | 'single-default';
   hint: string;
@@ -105,9 +100,9 @@ export interface EngineSettings {
   ttsMode: EngineMode;
   ttsLocalBaseUrl: string;
   ttsLocalModel: string;
-  mimoModel: string;
   ttsReferenceClipName?: string;
   ttsReferenceClipBase64?: string;
+  defaultHostVoiceId?: string;
   ytDlpLocalBridgeUrl: string;
   preferredHardware: HardwareProfile;
 }

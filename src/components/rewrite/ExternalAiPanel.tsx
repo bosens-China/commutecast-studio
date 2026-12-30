@@ -333,7 +333,7 @@ export function ExternalAiPanel({
           rows={4}
           aria-label="粘贴外部 AI 返回的播客 Markdown"
           placeholder={
-            '# 播客标题：ViteConf 2026 核心精华\n\n## 章节 01｜00:00:00 - 00:42:15｜Agent 时代的开发工具\n〔主播〕（沉稳开场）早上好，欢迎收听晨途播客。'
+            '# 播客标题：深度技术与商业洞察精选\n\n## 章节 01｜00:00:00 - 00:35:00｜核心议题与案例拆解\n〔主播〕（沉稳开场）你好，欢迎收听耳畔播客。'
           }
           className="h-28 max-h-36 overflow-y-auto field-sizing-fixed text-xs font-mono"
         />

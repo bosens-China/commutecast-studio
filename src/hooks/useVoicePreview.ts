@@ -18,10 +18,9 @@ export interface VoicePreviewController {
 }
 
 function resolvePreviewEngine(source: SpeakerBinding['source'], fallback?: TtsEngine): TtsEngine {
-  if (source === 'mimo-preset') return 'mimo';
   if (source === 'gemini-preset') return 'gemini';
   if (source === 'local-preset' || source === 'local-default') return 'local';
-  return fallback ?? 'mimo';
+  return fallback ?? 'gemini';
 }
 
 export function useVoicePreview(): VoicePreviewController {

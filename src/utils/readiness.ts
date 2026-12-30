@@ -14,6 +14,8 @@ export interface ReadinessSummary {
   missingCount: number;
   allReady: boolean;
   hasMissingKey: boolean;
+  cloudTtsReady: boolean;
+  localTtsReady: boolean;
   asrDisabledReason: string | null;
   rewriteDisabledReason: string | null;
   synthesizeDisabledReason: string | null;
@@ -26,25 +28,24 @@ export const WORKFLOW_PROFILE_META: Record<
     title: string;
     tagline: string;
     asrMode: 'cloud' | 'local';
-    ttsEngine: 'mimo' | 'local' | 'gemini';
+    ttsEngine: 'local' | 'gemini';
   }
 > = {
   'hybrid-free': {
     title: '免费云端精选（推荐）',
-    tagline:
-      '免登录抓字幕 → 外部 AI / Gemini 免费改写 → 小米 MiMo 限免或 Gemini 免费 TTS，6 秒出片免下模型',
+    tagline: '免登录抓字幕 → 外部 AI / Gemini 免费改写 → Gemini 免费 TTS，零部署免下模型',
     asrMode: 'cloud',
-    ttsEngine: 'mimo',
+    ttsEngine: 'gemini',
   },
   'cloud-full': {
     title: '双 Key 全自动',
     tagline: 'Gemini 免费→付费无缝接力 + Google 搜索查新名词，粘贴链接直出完整播客',
     asrMode: 'cloud',
-    ttsEngine: 'mimo',
+    ttsEngine: 'gemini',
   },
   'local-offline': {
-    title: '本机离线私享（M1 Pro / 7700 XT）',
-    tagline: '全流程跑在本机显卡 / 统一内存，零外部依赖、无限时长、离线声音克隆',
+    title: '本机语音私享（M1 Pro / 7700 XT）',
+    tagline: 'ASR 转写与 TTS 合成/克隆跑在本机，播客改写配合外部网页 AI 或 Gemini API',
     asrMode: 'local',
     ttsEngine: 'local',
   },
@@ -57,7 +58,6 @@ export function computeReadiness(
 ): ReadinessSummary {
   const profile: WorkflowProfile = config?.workflowProfile ?? 'hybrid-free';
   const hasGemini = Boolean(config?.hasGeminiApiKey);
-  const hasMimo = Boolean(config?.hasMimoApiKey);
 
   const findDoctor = (id: DoctorReport['checks'][number]['id']) =>
     doctor?.checks.find((c) => c.id === id);
@@ -89,17 +89,13 @@ export function computeReadiness(
   let synthesizeFixView: 'keys' | 'engines' = 'engines';
   if (settings.ttsEngine === 'local') {
     if (doctor && !localTtsOk) {
-      synthesizeDisabledReason = `本地 TTS 未连接（${settings.ttsLocalBaseUrl}），请先启动 mlx_audio.server 或切换至 MiMo / Gemini`;
+      synthesizeDisabledReason = `本地 TTS 未连接（${settings.ttsLocalBaseUrl}），请先启动 mlx_audio.server 或切换至 Gemini`;
     } else if (doctor && !ffmpegOk) {
       synthesizeDisabledReason = '缺少 ffmpeg，无法拼接与封装 MP3，请前往「引擎与硬件」一键安装';
     }
-  } else if (settings.ttsEngine === 'mimo' && config && !hasMimo) {
-    synthesizeDisabledReason =
-      '未配置 MIMO_API_KEY，请前往「密钥与用量」填写密钥或切换其他 TTS 引擎';
-    synthesizeFixView = 'keys';
   } else if (settings.ttsEngine === 'gemini' && config && !hasGemini) {
     synthesizeDisabledReason =
-      '未配置 GEMINI_API_KEY，请前往「密钥与用量」填写密钥或切换其他 TTS 引擎';
+      '未配置 GEMINI_API_KEY，请前往「密钥与用量」填写密钥或切换本地 TTS 引擎';
     synthesizeFixView = 'keys';
   }
 
@@ -114,17 +110,21 @@ export function computeReadiness(
     });
     checks.push({
       id: 'free-key',
-      label: '至少 1 个免费云端 Key（MiMo 限免 或 Gemini 免费）',
-      ok: hasMimo || hasGemini,
-      hint: '前往「密钥与用量」填写 MiMo 或 Gemini Key',
+      label: 'Gemini 免费层 Key（改写与免费 TTS）',
+      ok: hasGemini,
+      hint: '前往「密钥与用量」填写 Gemini Key',
       targetView: 'keys',
     });
   } else if (profile === 'cloud-full') {
+    const hasFree = Boolean(config?.hasGeminiFreeKey || config?.hasGeminiApiKey);
+    const hasPaid = Boolean(config?.hasGeminiPaidKey);
     checks.push({
       id: 'gemini-key',
-      label: 'GEMINI_API_KEY（免费→付费接力 + 改写/ASR）',
-      ok: hasGemini,
-      hint: '前往「密钥与用量」填入 Gemini API Key',
+      label: hasPaid
+        ? 'Gemini 免费 + 付费双 Key（接力就绪）'
+        : 'Gemini Key（已配免费 Key；如需无限额度与联网搜索可补付费 Key）',
+      ok: hasFree || hasPaid,
+      hint: '前往「密钥与用量」填入 Gemini 免费 / 付费 Key',
       targetView: 'keys',
     });
     checks.push({
@@ -166,6 +166,8 @@ export function computeReadiness(
     missingCount,
     allReady: missingCount === 0,
     hasMissingKey,
+    cloudTtsReady: Boolean(hasGemini && ffmpegOk),
+    localTtsReady: Boolean(localTtsOk && ffmpegOk),
     asrDisabledReason,
     rewriteDisabledReason,
     synthesizeDisabledReason,

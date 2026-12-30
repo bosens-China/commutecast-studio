@@ -58,6 +58,15 @@ const KIND_BADGE: Record<NonNullable<BatchTask['kind']>, string> = {
   chapter: '章节',
 };
 
+function formatTaskStatusMessage(raw: string): string {
+  return raw
+    .replace(/[：:]\s*[^\s，。,；;]*\.mp3\b/gi, '')
+    .replace(/\s*\([^)]*\.mp3[^)]*\)/gi, '')
+    .replace(/\s*[^\s，。,；;]*\.mp3\b/gi, '')
+    .replace(/\s*[·•]\s*$/g, '')
+    .trim();
+}
+
 export function BackgroundTasksPanel({
   tasks,
   episodes,
@@ -101,23 +110,29 @@ export function BackgroundTasksPanel({
       />
 
       <CardHeader className="px-4 sm:px-6 flex flex-row flex-wrap items-center justify-between gap-2.5 border-b pb-3.5">
-        <div className="space-y-0.5 min-w-0">
-          <CardTitle className="text-sm flex flex-wrap items-center gap-2">
-            <span>后台生成任务</span>
-            <span className="text-xs font-normal text-muted-foreground tabular-nums">
+        <div className="flex flex-col gap-0.5 min-w-0">
+          <CardTitle className="text-sm flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="whitespace-nowrap">后台生成任务</span>
+            <span className="text-xs font-normal text-muted-foreground tabular-nums whitespace-nowrap">
               进行中 {counts.running} · 排队 {counts.queued} · 完成 {counts.completed}
             </span>
             {counts.failed > 0 && (
-              <Badge variant="destructive" className="tabular-nums">
+              <Badge variant="destructive" className="tabular-nums whitespace-nowrap shrink-0">
                 失败 {counts.failed}
               </Badge>
             )}
           </CardTitle>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {(counts.running > 0 || counts.queued > 0) && (
-            <Button type="button" variant="outline" size="sm" onClick={onToggleQueueEnabled}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="whitespace-nowrap shrink-0"
+              onClick={onToggleQueueEnabled}
+            >
               {queueEnabled ? (
                 <>
                   <Pause className="h-3.5 w-3.5" aria-hidden="true" />
@@ -132,7 +147,13 @@ export function BackgroundTasksPanel({
             </Button>
           )}
           {counts.failed > 0 && (
-            <Button type="button" variant="outline" size="sm" onClick={onRestartAllFailed}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="whitespace-nowrap shrink-0"
+              onClick={onRestartAllFailed}
+            >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               重试失败
             </Button>
@@ -141,11 +162,11 @@ export function BackgroundTasksPanel({
             <ActionTooltip tip="取消当前任务">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="icon-sm"
                 aria-label="取消当前任务"
                 onClick={onCancelRunningTask}
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
                 <Square className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
@@ -154,10 +175,10 @@ export function BackgroundTasksPanel({
           {counts.completed > 0 && (
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
+              className="whitespace-nowrap shrink-0"
               onClick={onClearCompletedHistory}
-              className="text-xs text-muted-foreground hover:text-foreground"
             >
               <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
               清空已完成
@@ -171,9 +192,9 @@ export function BackgroundTasksPanel({
           const ep = task.episodeId ? episodeMap.get(task.episodeId) : undefined;
           const kind = task.kind ?? 'youtube';
           return (
-            <div key={task.id} className="p-4 space-y-2.5">
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-start gap-3 min-w-0">
+            <div key={task.id} className="p-4 sm:px-6 flex flex-col gap-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
                   {task.coverUrl && (
                     <img
                       src={task.coverUrl}
@@ -181,11 +202,19 @@ export function BackgroundTasksPanel({
                       className="h-12 w-[84px] rounded-md object-cover shrink-0 border border-border bg-muted"
                     />
                   )}
-                  <div className="min-w-0 flex-1 space-y-1">
+                  <div className="min-w-0 flex-1 flex flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <Badge variant="secondary" className="shrink-0">
                         {KIND_BADGE[kind]}
                       </Badge>
+                      {task.dualTtsCompare && (
+                        <Badge
+                          variant="outline"
+                          className="min-w-0 shrink max-w-full border-violet-600/30 bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                        >
+                          <span className="truncate">云端+本地双版</span>
+                        </Badge>
+                      )}
                       {task.branchLabel && (
                         <Badge
                           variant="outline"
@@ -218,19 +247,31 @@ export function BackgroundTasksPanel({
                       {task.status === 'failed' && (
                         <AlertCircle className="h-3.5 w-3.5 text-destructive shrink-0" />
                       )}
-                      <span
-                        className={cn(
-                          'truncate tabular-nums',
-                          task.status === 'failed' && 'text-destructive',
-                          task.status === 'running' && 'text-foreground font-medium'
-                        )}
-                      >
-                        {task.status === 'failed'
-                          ? task.errorMessage || task.stageMessage || '任务失败'
-                          : task.status === 'completed' && ep
-                            ? `已生成并入库 · ${formatTimestamp(ep.durationSec)}`
-                            : task.stageMessage || STAGE_LABELS[task.stage]}
-                      </span>
+                      {(() => {
+                        const cleanedStageMsg = task.stageMessage
+                          ? formatTaskStatusMessage(task.stageMessage)
+                          : '';
+                        const statusText =
+                          task.status === 'failed'
+                            ? task.errorMessage || cleanedStageMsg || '任务失败'
+                            : task.status === 'completed' && task.dualTtsCompare && cleanedStageMsg
+                              ? cleanedStageMsg
+                              : task.status === 'completed' && ep
+                                ? `已生成并入库 · ${formatTimestamp(ep.durationSec)}`
+                                : cleanedStageMsg || STAGE_LABELS[task.stage];
+                        return (
+                          <span
+                            title={statusText}
+                            className={cn(
+                              'truncate tabular-nums',
+                              task.status === 'failed' && 'text-destructive',
+                              task.status === 'running' && 'text-foreground font-medium'
+                            )}
+                          >
+                            {statusText}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -239,8 +280,9 @@ export function BackgroundTasksPanel({
                   {task.status === 'completed' && task.projectId && onOpenProject && !ep && (
                     <Button
                       type="button"
-                      variant="default"
+                      variant="outline"
                       size="sm"
+                      className="whitespace-nowrap shrink-0"
                       onClick={() => onOpenProject(task.projectId!)}
                     >
                       <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -252,8 +294,9 @@ export function BackgroundTasksPanel({
                       {onPlayEpisode && (
                         <Button
                           type="button"
-                          variant="default"
+                          variant="outline"
                           size="sm"
+                          className="whitespace-nowrap shrink-0"
                           onClick={() => onPlayEpisode(ep)}
                         >
                           <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
@@ -265,6 +308,7 @@ export function BackgroundTasksPanel({
                           type="button"
                           variant="outline"
                           size="sm"
+                          className="whitespace-nowrap shrink-0"
                           onClick={() => onOpenProject(task.projectId!)}
                         >
                           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -279,7 +323,7 @@ export function BackgroundTasksPanel({
                             size="icon-sm"
                             aria-label="沉浸播放"
                             onClick={() => onOpenImmersive(ep)}
-                            className="text-muted-foreground hover:text-foreground"
+                            className="shrink-0 text-muted-foreground hover:text-foreground"
                           >
                             <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>
@@ -294,6 +338,7 @@ export function BackgroundTasksPanel({
                           type="button"
                           variant="outline"
                           size="sm"
+                          className="whitespace-nowrap shrink-0"
                           onClick={() => {
                             attachTaskIdRef.current = task.id;
                             attachInputRef.current?.click();
@@ -307,6 +352,7 @@ export function BackgroundTasksPanel({
                         type="button"
                         variant="outline"
                         size="sm"
+                        className="whitespace-nowrap shrink-0"
                         onClick={() => onRestartTask(task.id)}
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -322,7 +368,7 @@ export function BackgroundTasksPanel({
                         size="icon-sm"
                         aria-label="移除任务"
                         onClick={() => onDeleteTask(task.id)}
-                        className="text-muted-foreground hover:text-destructive"
+                        className="shrink-0 text-muted-foreground hover:text-destructive"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </Button>
@@ -332,7 +378,7 @@ export function BackgroundTasksPanel({
               </div>
 
               {task.status === 'running' && (
-                <div className="space-y-1">
+                <div className="flex flex-col gap-1">
                   <Progress value={Math.max(2, Math.min(100, task.progressPct ?? 0))} />
                   <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                     <span>{STAGE_LABELS[task.stage]}</span>

@@ -34,7 +34,9 @@ export function ProjectSelectionBar({
     <div
       className={cn(
         'sticky z-30 rounded-xl border border-border bg-background/95 backdrop-blur-md shadow-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3',
-        hasMiniPlayer ? 'bottom-[144px] lg:bottom-24' : 'bottom-20 lg:bottom-4'
+        hasMiniPlayer
+          ? 'bottom-[calc(9rem+env(safe-area-inset-bottom))] lg:bottom-24'
+          : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] lg:bottom-4'
       )}
     >
       <div className="flex items-center gap-2 text-sm min-w-0">

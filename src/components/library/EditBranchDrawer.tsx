@@ -46,9 +46,9 @@ interface EditBranchDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   voiceProfiles: VoiceProfile[];
-  mimoPresets: PresetVoiceOption[];
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
+  localTtsModel?: string;
   defaultTtsEngine: TtsEngine;
   onBranchQueued: (state: QueueStateResponse | null, message: string) => void;
   onBringBackToStudio: (episode: PodcastEpisode) => void;
@@ -57,15 +57,8 @@ interface EditBranchDrawerProps {
 }
 
 export function EditBranchDrawer(props: EditBranchDrawerProps) {
-  const {
-    episode,
-    open,
-    voiceProfiles,
-    mimoPresets,
-    geminiPresets,
-    localCapabilities,
-    defaultTtsEngine,
-  } = props;
+  const { episode, open, voiceProfiles, geminiPresets, localCapabilities, defaultTtsEngine } =
+    props;
   const [prevInitKey, setPrevInitKey] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [branchLabel, setBranchLabel] = useState('');
@@ -105,17 +98,18 @@ export function EditBranchDrawer(props: EditBranchDrawerProps) {
   }
 
   const localPresets = useMemo(() => localCapabilities?.presetVoices ?? [], [localCapabilities]);
+  const activeLocalModel = localCapabilities?.model || props.localTtsModel;
 
   const bindingOptions = useMemo(
     () =>
       buildBindingOptions({
         ttsEngine,
         voiceProfiles,
-        mimoPresets,
         geminiPresets,
         localPresets,
+        localModel: activeLocalModel,
       }),
-    [ttsEngine, voiceProfiles, mimoPresets, geminiPresets, localPresets]
+    [ttsEngine, voiceProfiles, geminiPresets, localPresets, activeLocalModel]
   );
 
   const speakers = useMemo(() => {
@@ -131,8 +125,9 @@ export function EditBranchDrawer(props: EditBranchDrawerProps) {
       bindingsBySpeaker,
       bindingOptions,
       voiceProfiles,
-      mimoPresets,
       geminiPresets,
+      localPresets,
+      localModel: activeLocalModel,
     });
 
   const preflightCasting = useMemo(
@@ -143,9 +138,10 @@ export function EditBranchDrawer(props: EditBranchDrawerProps) {
         bindingsBySpeaker,
         bindingOptions,
         voiceProfiles,
-        mimoPresets,
         geminiPresets,
+        localPresets,
         localPresetCount: localPresets.length,
+        localModel: activeLocalModel,
       }),
     [
       speakers,
@@ -153,9 +149,9 @@ export function EditBranchDrawer(props: EditBranchDrawerProps) {
       bindingsBySpeaker,
       bindingOptions,
       voiceProfiles,
-      mimoPresets,
       geminiPresets,
-      localPresets.length,
+      localPresets,
+      activeLocalModel,
     ]
   );
 
@@ -304,7 +300,7 @@ export function EditBranchDrawer(props: EditBranchDrawerProps) {
                   id="branch-label"
                   value={branchLabel}
                   onChange={(e) => setBranchLabel(e.target.value)}
-                  placeholder="如：换音色 · 茉莉（留空自动命名）"
+                  placeholder="如：换音色 · Kore（留空自动命名）"
                   className="h-8 text-xs"
                 />
               </div>

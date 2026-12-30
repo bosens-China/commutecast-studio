@@ -226,41 +226,17 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
             }}
           >
             <TabsList className="h-8">
-              <TabsTrigger value="mimo" className="text-xs px-2.5">
-                MiMo
+              <TabsTrigger value="gemini" className="text-xs px-2.5">
+                Gemini
               </TabsTrigger>
               <TabsTrigger value="local" className="text-xs px-2.5">
                 本地
-              </TabsTrigger>
-              <TabsTrigger value="gemini" className="text-xs px-2.5">
-                Gemini
               </TabsTrigger>
             </TabsList>
           </Tabs>
         </CardHeader>
 
         <CardContent className="pt-4 space-y-3">
-          {settings.ttsEngine === 'mimo' && (
-            <>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                当前首选 <strong className="text-foreground">小米 MiMo-V2.5-TTS</strong>
-                （限时免费），支持内置音色、文本捏音色与 ~/.commutecast/voices/ 零样本克隆。
-              </p>
-              <div className="space-y-1.5">
-                <Label htmlFor="mimo-model-input" className="text-xs">
-                  MiMo 模型标识（失焦或回车保存）
-                </Label>
-                <DraftConfigInput
-                  key={settings.mimoModel}
-                  id="mimo-model-input"
-                  type="text"
-                  committedValue={settings.mimoModel}
-                  onCommit={(mimoModel) => onSyncPatch({ mimoModel })}
-                />
-              </div>
-            </>
-          )}
-
           {settings.ttsEngine === 'gemini' && (
             <p className="text-xs text-muted-foreground leading-relaxed">
               当前使用 <strong className="text-foreground">Gemini 3.8 Flash (-Lite) TTS</strong>
@@ -311,9 +287,7 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
                   onCommit={(ttsLocalModel) => onSyncPatch({ ttsLocalModel })}
                 />
               </div>
-              <p className="text-xs text-muted-foreground">
-                参考克隆干声已升级至「音色库」统一管理（支持 3 级兜底与多角色绑定）。
-              </p>
+              <p className="text-xs text-muted-foreground">克隆干声可在「音色库」管理与绑定。</p>
               {ttsPing && (
                 <Alert variant={ttsPing.ok ? 'default' : 'destructive'}>
                   {ttsPing.ok ? (

@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, Pencil, Share2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FileText, ListChecks } from 'lucide-react';
 import type { PodcastEpisode } from '../../types';
 import type { AudioPlayerController } from '../../hooks/useAudioPlayer';
 import { getEpisodeCoverSrc } from '../../hooks/useAudioPlayer';
 import { shareEpisodeLink } from '../../utils/shareEpisode';
 import { downloadEpisodeAudio } from '../library/libraryGrouping';
-import { ImmersiveBranchPill } from './ImmersiveBranchPill';
 import { ImmersiveContentPanel } from './ImmersiveContentPanel';
-import { GHOST_ICON_CLS, ImmersiveControlDock } from './ImmersiveControlDock';
+import { ImmersiveControlDock } from './ImmersiveControlDock';
+import { ImmersiveTopBar } from './ImmersiveTopBar';
 import { SpinningVinylDisc } from './SpinningVinylDisc';
 
 interface ImmersivePlayerOverlayProps {
@@ -34,7 +33,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
     immersiveOpen,
     segmentTimings,
     activeSegmentIndex,
-    switchEpisodeKeepingTime,
+    switchEpisodeFromStart,
     playPrev,
     playNext,
     cyclePlayMode,
@@ -48,12 +47,25 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
   } = player;
 
   const [rightTab, setRightTab] = useState<'lyrics' | 'outline'>('lyrics');
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [failedCoverId, setFailedCoverId] = useState<string | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const desktopScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const pauseAutoScrollUntilRef = useRef<number>(0);
+  const prevEpisodeIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const nextId = playingEpisode?.id ?? null;
+    if (nextId && prevEpisodeIdRef.current && nextId !== prevEpisodeIdRef.current) {
+      pauseAutoScrollUntilRef.current = 0;
+      for (const container of [desktopScrollRef.current, mobileScrollRef.current]) {
+        if (container) container.scrollTop = 0;
+      }
+    }
+    prevEpisodeIdRef.current = nextId;
+  }, [playingEpisode?.id]);
 
   useEffect(
     () => () => {
@@ -75,7 +87,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
       const isTyping =
         (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) ||
         target?.isContentEditable;
-      if (e.key === 'Escape' && !playQueueOpen) {
+      if (e.key === 'Escape' && !playQueueOpen && !moreMenuOpen) {
         e.preventDefault();
         closeImmersive();
       } else if (!isTyping && e.code === 'Space') {
@@ -85,7 +97,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [immersiveOpen, playQueueOpen, closeImmersive, togglePlay]);
+  }, [immersiveOpen, playQueueOpen, moreMenuOpen, closeImmersive, togglePlay]);
 
   useEffect(() => {
     if (!immersiveOpen || rightTab !== 'lyrics' || activeSegmentIndex < 0) return;
@@ -119,7 +131,7 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
 
   const handleStepBranch = (delta: number) => {
     if (episodeBranches.length <= 1) return;
-    switchEpisodeKeepingTime(
+    switchEpisodeFromStart(
       episodeBranches[(branchIdx + delta + episodeBranches.length) % episodeBranches.length]
     );
   };
@@ -181,87 +193,59 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
         <div className="absolute inset-0 bg-gradient-to-b from-white/55 via-white/40 to-white/70 dark:from-zinc-950/60 dark:via-zinc-950/65 dark:to-zinc-950/88" />
       </div>
 
-      {/* Top Bar */}
-      <header className="relative z-10 shrink-0 h-14 px-4 sm:px-8 flex items-center justify-between gap-2 min-w-0">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onClick={closeImmersive}
-          aria-label="收起至底栏"
-          title="收起至底栏（Esc）"
-          className={`h-9 w-9 rounded-full ${GHOST_ICON_CLS}`}
-        >
-          <ChevronDown className="h-5 w-5" aria-hidden="true" />
-        </Button>
-        <div className="flex items-center gap-2 min-w-0">
-          {actionToast && (
-            <span className="text-xs text-emerald-700 dark:text-emerald-300 truncate max-w-[240px] sm:max-w-xs">
-              {actionToast}
-            </span>
-          )}
-          <ImmersiveBranchPill
-            branchIdx={branchIdx}
-            branchCount={episodeBranches.length}
-            onStepBranch={handleStepBranch}
-          />
-          <span className="hidden sm:inline-block text-xs text-foreground/55 truncate max-w-[200px]">
-            {engineMeta}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => void handleShare()}
-            aria-label="分享播放链接"
-            title="分享播放链接"
-            className={GHOST_ICON_CLS}
-          >
-            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-          <div className="flex lg:hidden items-center gap-0.5 shrink-0">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={handleEditBranchClick}
-              aria-label="编辑分支"
-              className={GHOST_ICON_CLS}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={handleDownload}
-              aria-label="下载 MP3"
-              className={GHOST_ICON_CLS}
-            >
-              <Download className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-      </header>
+      <ImmersiveTopBar
+        actionToast={actionToast}
+        branchIdx={branchIdx}
+        branchCount={episodeBranches.length}
+        engineMeta={engineMeta}
+        moreMenuOpen={moreMenuOpen}
+        onMoreMenuOpenChange={setMoreMenuOpen}
+        onCloseImmersive={closeImmersive}
+        onStepBranch={handleStepBranch}
+        onShare={() => void handleShare()}
+        onEditBranch={handleEditBranchClick}
+        onReveal={() => void handleReveal()}
+        onDownload={handleDownload}
+      />
 
       {/* PC Main Stage */}
       <div className="hidden lg:grid lg:grid-cols-12 flex-1 min-h-0 relative z-10 overflow-hidden">
         <section className="lg:col-span-7 flex flex-col min-h-0 pl-12 xl:pl-20 pr-8 pt-6 pb-4">
-          <div className="shrink-0 pb-3">
-            <h2 className="text-xl xl:text-2xl font-semibold tracking-tight leading-snug text-foreground break-words">
-              {playingEpisode.title}
-            </h2>
-            <p className="text-sm text-foreground/60 mt-1 leading-relaxed break-words">
-              <span>{playingEpisode.sourceAuthor || '未知来源'}</span>
-              {hasOriginalTitle && (
-                <>
-                  <span className="mx-2 opacity-50" aria-hidden="true">
-                    ·
-                  </span>
-                  <span>{playingEpisode.originalTitle}</span>
-                </>
-              )}
-            </p>
+          <div className="shrink-0 pb-3 flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-xl xl:text-2xl font-semibold tracking-tight leading-snug text-foreground break-words">
+                {playingEpisode.title}
+              </h2>
+              <p className="text-sm text-foreground/60 mt-1 leading-relaxed break-words">
+                <span>{playingEpisode.sourceAuthor || '未知来源'}</span>
+                {hasOriginalTitle && (
+                  <>
+                    <span className="mx-2 opacity-50" aria-hidden="true">
+                      ·
+                    </span>
+                    <span>{playingEpisode.originalTitle}</span>
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="inline-flex items-center rounded-full bg-foreground/[0.07] border border-foreground/[0.08] p-0.5 shrink-0 mt-0.5">
+              <button
+                type="button"
+                onClick={() => setRightTab('lyrics')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${rightTab === 'lyrics' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-foreground/65 hover:text-foreground'}`}
+              >
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>台词</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('outline')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${rightTab === 'outline' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-foreground/65 hover:text-foreground'}`}
+              >
+                <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>提纲</span>
+              </button>
+            </div>
           </div>
           <div
             ref={desktopScrollRef}
@@ -329,7 +313,6 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
       </div>
 
       <ImmersiveControlDock
-        episode={playingEpisode}
         isPlaying={isPlaying}
         autoplayBlocked={autoplayBlocked}
         currentTime={currentTime}
@@ -340,15 +323,8 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
         volume={volume}
         muted={muted}
         rightTab={rightTab}
-        engineMeta={engineMeta}
-        branchIdx={branchIdx}
-        branchCount={episodeBranches.length}
         playQueueCount={playQueue.length}
         playMode={playMode}
-        onCloseImmersive={closeImmersive}
-        onEditBranch={handleEditBranchClick}
-        onReveal={() => void handleReveal()}
-        onDownload={handleDownload}
         onCycleSpeed={cycleSpeed}
         onSeekBy={seekBy}
         onTogglePlay={togglePlay}
@@ -360,7 +336,6 @@ export function ImmersivePlayerOverlay({ player, onEditBranch }: ImmersivePlayer
         onSeekSlider={handleSeekSlider}
         onVolumeSlider={handleVolumeSlider}
         onRightTabChange={setRightTab}
-        onStepBranch={handleStepBranch}
       />
     </div>
   );

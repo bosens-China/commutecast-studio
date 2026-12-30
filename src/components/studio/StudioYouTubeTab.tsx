@@ -1,10 +1,23 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, BookOpen, Loader2, SlidersHorizontal, Sparkles } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  BookOpen,
+  Loader2,
+  MoreHorizontal,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CardContent, CardFooter } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
 import type {
   ChapterTargetMinutes,
@@ -14,6 +27,7 @@ import type {
   RewriteModel,
   SourceProjectDetail,
   SourceProjectSummary,
+  TtsEngine,
   VideoMeta,
 } from '../../types';
 import { createProjectFromYouTube } from '../../api/projectsApi';
@@ -30,14 +44,24 @@ interface StudioYouTubeTabProps {
   chapterTargetMinutes: ChapterTargetMinutes;
   rewriteModel: RewriteModel;
   customPromptNote: string;
+  dualTtsCompare: boolean;
+  cloneSourceSpeaker: boolean;
+  ttsEngine: TtsEngine;
   windowMinutes: number;
   cookiesBrowser: CookiesBrowser;
   rewriteDisabledReason: string | null;
   synthesizeDisabledReason: string | null;
+  cloudTtsReady: boolean;
+  localTtsReady: boolean;
   onChangeUrl: (url: string) => void;
   onChangePodcastMode: (mode: PodcastMode) => void;
   onChangeCustomNote: (note: string) => void;
-  onEnqueueYouTubeUrls: (urls: string[]) => void;
+  onChangeDualTtsCompare: (enabled: boolean) => void;
+  onChangeCloneSourceSpeaker: (enabled: boolean) => void;
+  onEnqueueYouTubeUrls: (
+    urls: string[],
+    opts?: { dualTtsCompare?: boolean; cloneSourceSpeaker?: boolean }
+  ) => void;
   onExtractedForFineTune: (payload: {
     meta?: VideoMeta | null;
     result: ExperimentResult;
@@ -45,61 +69,43 @@ interface StudioYouTubeTabProps {
     goToStep: 1 | 2;
   }) => void;
   onOpenSettings: (tab: 'keys' | 'engines') => void;
+  onOpenTasks: () => void;
   onOpenProject: (projectId: string) => void;
   onProjectCreated: (project: SourceProjectDetail) => void;
 }
 
 export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
-  const {
-    videoUrl,
-    existingActiveVideoIds,
-    projects,
-    podcastMode,
-    chapterTargetMinutes,
-    rewriteModel,
-    customPromptNote,
-    windowMinutes,
-    cookiesBrowser,
-    rewriteDisabledReason,
-    synthesizeDisabledReason,
-  } = props;
-
-  const [youtubeInput, setYoutubeInput] = useState(videoUrl);
-  const [prevVideoUrl, setPrevVideoUrl] = useState(videoUrl);
+  const [youtubeInput, setYoutubeInput] = useState(props.videoUrl);
+  const [prevVideoUrl, setPrevVideoUrl] = useState(props.videoUrl);
   const [busyExtract, setBusyExtract] = useState(false);
   const [busyPlan, setBusyPlan] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
-  if (videoUrl !== prevVideoUrl) {
-    setPrevVideoUrl(videoUrl);
-    const currentFirstLine = youtubeInput.split('\n')[0]?.trim() || '';
-    if (videoUrl !== currentFirstLine) {
-      setYoutubeInput(videoUrl);
+  if (props.videoUrl !== prevVideoUrl) {
+    setPrevVideoUrl(props.videoUrl);
+    if (props.videoUrl !== (youtubeInput.split('\n')[0]?.trim() || '')) {
+      setYoutubeInput(props.videoUrl);
     }
   }
 
   const parsedUrls = useMemo(
-    () => parseBatchInput(youtubeInput, existingActiveVideoIds),
-    [youtubeInput, existingActiveVideoIds]
+    () => parseBatchInput(youtubeInput, props.existingActiveVideoIds),
+    [youtubeInput, props.existingActiveVideoIds]
   );
-
   const singleExtractUrl = useMemo(() => {
     const first = parsedUrls.validItems[0]?.url;
     if (first) return first;
     const raw = youtubeInput.trim();
     return extractYouTubeVideoId(raw) ? raw : '';
   }, [parsedUrls.validItems, youtubeInput]);
-
   const matchedProject = useMemo(() => {
     const vid = singleExtractUrl ? extractYouTubeVideoId(singleExtractUrl) : null;
-    if (!vid) return null;
-    return projects.find((p) => p.videoId === vid) ?? null;
-  }, [projects, singleExtractUrl]);
+    return vid ? (props.projects.find((p) => p.videoId === vid) ?? null) : null;
+  }, [props.projects, singleExtractUrl]);
 
-  const geminiReady = !rewriteDisabledReason;
-  const ttsReady = !synthesizeDisabledReason;
-  const youtubeAutoReady = geminiReady && ttsReady;
+  const geminiReady = !props.rewriteDisabledReason;
+  const youtubeAutoReady = geminiReady && !props.synthesizeDisabledReason;
 
   const handleYouTubeAutoEnqueue = () => {
     setErrorMsg(null);
@@ -112,9 +118,23 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
       );
     }
     const urls = parsedUrls.validItems.map((i) => i.url);
-    props.onEnqueueYouTubeUrls(urls);
+    const effectiveClone =
+      props.cloneSourceSpeaker &&
+      (props.podcastMode === 'solo' || props.podcastMode === 'auto') &&
+      (props.ttsEngine === 'local' || props.dualTtsCompare);
+    props.onEnqueueYouTubeUrls(urls, {
+      dualTtsCompare: props.dualTtsCompare,
+      cloneSourceSpeaker: effectiveClone,
+    });
     setYoutubeInput('');
-    setNoticeMsg(`已加入 ${urls.length} 条任务，后台正在静默生成，你可以自由浏览其他页面。`);
+    props.onChangeUrl('');
+    setNoticeMsg(
+      props.dualTtsCompare
+        ? `已加入 ${urls.length} 条双引擎对比任务，后台将并行合成云端与本地双版本。`
+        : effectiveClone
+          ? `已加入 ${urls.length} 条任务，后台将临时提取原视频主讲人音色完成本地克隆（用完即丢）。`
+          : `已加入 ${urls.length} 条任务，后台正在静默生成。`
+    );
   };
 
   const handlePlanChapterBook = async () => {
@@ -127,9 +147,9 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
       const { project } = await createProjectFromYouTube({
         url: singleExtractUrl,
         autoPlan: true,
-        targetChapterMinutes: chapterTargetMinutes,
-        model: rewriteModel,
-        cookiesBrowser,
+        targetChapterMinutes: props.chapterTargetMinutes,
+        model: props.rewriteModel,
+        cookiesBrowser: props.cookiesBrowser,
       });
       props.onProjectCreated(project);
       props.onOpenProject(project.id);
@@ -143,9 +163,7 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
   const handleYouTubeExtractFineTune = async () => {
     setErrorMsg(null);
     setNoticeMsg(null);
-    if (!singleExtractUrl) {
-      return setErrorMsg('请先粘贴 1 条有效的 YouTube 视频链接用于提取字幕。');
-    }
+    if (!singleExtractUrl) return setErrorMsg('请先粘贴 1 条有效的 YouTube 视频链接用于提取字幕。');
     setBusyExtract(true);
     try {
       const res = await fetch('/api/youtube/extract', {
@@ -153,14 +171,14 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: singleExtractUrl,
-          windowMinutes,
-          cookiesBrowser: cookiesBrowser === 'none' ? undefined : cookiesBrowser,
+          windowMinutes: props.windowMinutes,
+          cookiesBrowser: props.cookiesBrowser === 'none' ? undefined : props.cookiesBrowser,
         }),
       });
       const data = await res.json();
       if (!res.ok) return setErrorMsg(data.error || '字幕提取失败，请检查链接。');
       if (!data.hasCaptions) {
-        return setErrorMsg(data.reason || '未获取到公开字幕，可切换到「上传音视频」处理。');
+        return setErrorMsg(data.reason || '未获取到公开字幕，可切换到「本地音视频」处理。');
       }
       props.onChangeUrl(singleExtractUrl);
       props.onExtractedForFineTune({
@@ -171,9 +189,7 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
           method: 'captions',
           engineLabel:
             data.sourceEngine ||
-            (data.isAutoGenerated
-              ? `YouTube 自动字幕（${data.language || 'auto'}）`
-              : `YouTube 人工字幕（${data.language || 'manual'}）`),
+            `YouTube ${data.isAutoGenerated ? '自动' : '人工'}字幕（${data.language || 'auto'}）`,
           elapsedMs: data.elapsedMs,
           rawText: data.rawText,
           timestampedText: data.timestampedText,
@@ -198,18 +214,18 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
   return (
     <>
       <CardContent className="px-4 sm:px-6 py-5 flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Label htmlFor="studio-youtube-input">YouTube 视频链接（支持单条或多行批量）</Label>
-            {youtubeInput.trim() && (
-              <Badge variant="secondary" className="tabular-nums">
+        <div className="flex flex-col gap-2">
+          {youtubeInput.trim() && (
+            <div className="flex items-center justify-end">
+              <Badge variant="secondary" className="tabular-nums shrink-0 whitespace-nowrap">
                 识别 {parsedUrls.validItems.length} 条
                 {parsedUrls.duplicateCount > 0 ? ` · 跳过重复 ${parsedUrls.duplicateCount}` : ''}
               </Badge>
-            )}
-          </div>
+            </div>
+          )}
           <Textarea
             id="studio-youtube-input"
+            aria-label="YouTube 视频链接"
             value={youtubeInput}
             onChange={(e) => {
               setYoutubeInput(e.target.value);
@@ -217,11 +233,11 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
               setErrorMsg(null);
               setNoticeMsg(null);
             }}
-            rows={3}
+            rows={4}
             placeholder={
-              'https://www.youtube.com/watch?v=...\n支持每行粘贴一条链接，超过 1 小时的长视频会自动规划章节本供你按需选章'
+              '粘贴 YouTube 视频链接（支持每行一条批量入队）\nhttps://www.youtube.com/watch?v=...'
             }
-            className="field-sizing-fixed max-h-36 overflow-y-auto text-sm"
+            className="field-sizing-fixed max-h-40 overflow-y-auto text-sm"
           />
         </div>
 
@@ -241,52 +257,87 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
         {noticeMsg && (
           <Alert>
             <Sparkles className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-            <AlertDescription className="text-xs">{noticeMsg}</AlertDescription>
+            <AlertDescription className="text-xs flex flex-wrap items-center justify-between gap-2">
+              <span>{noticeMsg}</span>
+              <button
+                type="button"
+                onClick={props.onOpenTasks}
+                className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2 shrink-0 cursor-pointer"
+              >
+                前往任务中心查看
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </AlertDescription>
           </Alert>
         )}
       </CardContent>
 
       <StudioQuickPrefs
-        podcastMode={podcastMode}
-        customPromptNote={customPromptNote}
+        podcastMode={props.podcastMode}
+        customPromptNote={props.customPromptNote}
+        dualTtsCompare={props.dualTtsCompare}
+        ttsEngine={props.ttsEngine}
+        showCloneSourceSpeaker
+        cloneSourceSpeaker={props.cloneSourceSpeaker}
+        cloudTtsReady={props.cloudTtsReady}
+        localTtsReady={props.localTtsReady}
         onChangePodcastMode={props.onChangePodcastMode}
         onChangeCustomNote={props.onChangeCustomNote}
+        onChangeDualTtsCompare={props.onChangeDualTtsCompare}
+        onChangeCloneSourceSpeaker={props.onChangeCloneSourceSpeaker}
       />
 
       <CardFooter className="px-4 sm:px-6 flex-wrap justify-between gap-2.5 border-t border-border pt-4">
         <span className="text-xs text-muted-foreground">
           {youtubeAutoReady ? (
-            '常规视频一键出片，超长视频自动拆分章节本按需续做'
+            '提交后进入后台「任务中心」静默生成'
           ) : (
             <>
-              未就绪（{rewriteDisabledReason ? '缺 Gemini Key' : '缺 TTS 配置'}）·{' '}
+              {props.rewriteDisabledReason
+                ? '未配 Gemini Key：提取字幕后自动跳转外部 AI 改写'
+                : '缺 TTS 配置'}{' '}
+              ·{' '}
               <button
                 type="button"
-                onClick={() => props.onOpenSettings(rewriteDisabledReason ? 'keys' : 'engines')}
-                className="underline underline-offset-2 text-foreground"
+                onClick={() =>
+                  props.onOpenSettings(props.rewriteDisabledReason ? 'keys' : 'engines')
+                }
+                className="underline underline-offset-2 text-foreground cursor-pointer"
               >
                 去设置
               </button>
             </>
           )}
         </span>
-        <div className="w-full sm:w-auto flex flex-wrap items-center justify-end gap-2">
+        <div className="w-full sm:w-auto flex items-center justify-end gap-2">
           {geminiReady && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="flex-1 sm:flex-none"
-              disabled={busyPlan || busyExtract || !singleExtractUrl}
-              onClick={() => void handlePlanChapterBook()}
-            >
-              {busyPlan ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {matchedProject ? '打开章节本' : '规划章节本'}
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={busyPlan || busyExtract || !singleExtractUrl}
+                    aria-label="更多生成选项"
+                    title="更多生成选项"
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                  />
+                }
+              >
+                {busyPlan ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                )}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={6} className="w-auto min-w-40">
+                <DropdownMenuItem onClick={() => void handlePlanChapterBook()}>
+                  <BookOpen aria-hidden="true" />
+                  {matchedProject ? '打开章节本' : '手动规划章节本'}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           {youtubeAutoReady ? (
             <>
@@ -294,7 +345,7 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="flex-1 sm:flex-none"
+                className="flex-1 sm:flex-none whitespace-nowrap"
                 disabled={busyExtract || busyPlan || !singleExtractUrl}
                 onClick={() => void handleYouTubeExtractFineTune()}
               >
@@ -303,17 +354,17 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
                 ) : (
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                提取字幕精调
+                分步精调
               </Button>
               <Button
                 type="button"
                 size="sm"
-                className="w-full sm:w-auto"
+                className="flex-1 sm:flex-none whitespace-nowrap"
                 disabled={parsedUrls.validItems.length === 0 || busyPlan}
                 onClick={handleYouTubeAutoEnqueue}
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                一键后台生成
+                一键生成
                 {parsedUrls.validItems.length > 1 ? `（${parsedUrls.validItems.length} 条）` : ''}
               </Button>
             </>
@@ -321,7 +372,7 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
             <Button
               type="button"
               size="sm"
-              className="w-full sm:w-auto"
+              className="flex-1 sm:flex-none whitespace-nowrap"
               disabled={busyExtract || busyPlan || !singleExtractUrl}
               onClick={() => void handleYouTubeExtractFineTune()}
             >
@@ -330,7 +381,7 @@ export function StudioYouTubeTab(props: StudioYouTubeTabProps) {
               ) : (
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              提取字幕（复制给外部 AI）
+              提取字幕并去外部 AI 改写
             </Button>
           )}
         </div>

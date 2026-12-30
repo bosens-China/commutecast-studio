@@ -1,12 +1,13 @@
 import type { SpeakerVoiceConfig } from './media';
 
-export type AppView = 'studio' | 'radar' | 'library' | 'voices' | 'settings';
-export type SettingsTab = 'general' | 'keys' | 'engines';
+export type AppView = 'studio' | 'radar' | 'tasks' | 'library' | 'settings';
+export type SettingsTab = 'general' | 'keys' | 'engines' | 'voices';
+export type LibraryTab = 'episodes' | 'projects';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type WorkflowStep = 1 | 2 | 3;
 
 export type ExtractionMethod = 'captions' | 'asr' | 'text';
-export type TtsEngine = 'mimo' | 'local' | 'gemini';
+export type TtsEngine = 'local' | 'gemini';
 export type GeminiKeyPolicy = 'free-first-fallback-paid' | 'free-only' | 'paid-first';
 export type HardwareProfile = 'm1-pro' | 'rx-7700xt';
 export type PodcastMode = 'auto' | 'solo' | 'dual' | 'multi';
@@ -45,6 +46,8 @@ export interface BatchTask {
   mode?: PodcastMode;
   customNote: string;
   ttsEngine?: TtsEngine;
+  dualTtsCompare?: boolean;
+  cloneSourceSpeaker?: boolean;
   status: BatchTaskStatus;
   stage: BatchTaskStage;
   stageMessage: string;
@@ -113,15 +116,6 @@ export interface ExperimentResult {
   durationSec?: number;
 }
 
-export interface PromptPreset {
-  id: string;
-  name: string;
-  tagline: string;
-  mode: 'multi' | 'dual' | 'solo';
-  targetDurationLabel: string;
-  instruction: string;
-}
-
 export interface ScriptSegment {
   id: string;
   speaker: string;
@@ -143,6 +137,11 @@ export interface PodcastCastMember {
   voiceId: string;
   persona: string;
   voiceDesignPrompt?: string;
+}
+
+export interface PronunciationHint {
+  term: string;
+  spoken: string;
 }
 
 export interface RewriteQualityReport {
@@ -187,6 +186,8 @@ export interface WorkflowSession {
   rewriteModel: RewriteModel;
   enableSearch: boolean;
   customPromptNote: string;
+  dualTtsCompare: boolean;
+  cloneSourceSpeaker?: boolean;
   windowMinutes: number;
   cookiesBrowser: CookiesBrowser;
   activeJobId: string | null;
@@ -194,6 +195,7 @@ export interface WorkflowSession {
   modeReason?: string;
   qualityReport?: RewriteQualityReport | null;
   cast?: PodcastCastMember[];
+  pronunciationHints?: PronunciationHint[];
   outline: string[];
   segments: ScriptSegment[];
   chapters: PodcastChapter[];

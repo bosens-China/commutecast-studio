@@ -261,8 +261,8 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
     <div
       className={
         props.hasMiniPlayer
-          ? 'flex flex-col gap-5 min-w-0 pb-24 lg:pb-16'
-          : 'flex flex-col gap-5 min-w-0 pb-10'
+          ? 'w-full flex flex-col gap-5 min-w-0 pb-24 lg:pb-16'
+          : 'w-full flex flex-col gap-5 min-w-0 pb-10'
       }
     >
       <ProjectHeaderSection

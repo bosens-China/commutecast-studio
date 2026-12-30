@@ -29,7 +29,8 @@ export const HARDWARE_GUIDES: Record<HardwareProfile, HardwareGuide> = {
   'm1-pro': {
     id: 'm1-pro',
     title: 'Apple M1 Pro（统一内存 · MLX 原生加速）',
-    subtitle: '最省心的本地方案，原生跑通 Qwen3-ASR 与 Qwen3-TTS / Fish Speech，无 CUDA 依赖',
+    subtitle:
+      '最省心的本地方案，原生跑通 Qwen3-ASR 1.7B 与 Qwen3-TTS 1.7B（8-bit MLX），无 CUDA 依赖',
     vramSummary: '16GB / 32GB 统一内存 · 串行运行无压力',
     recommendedStack: [
       {
@@ -40,15 +41,15 @@ export const HARDWARE_GUIDES: Record<HardwareProfile, HardwareGuide> = {
       },
       {
         stage: '语音转文字 (ASR)',
-        model: 'Qwen3-ASR-1.7B (MLX) 或 SenseVoiceSmall',
-        memoryUsage: '~2.5 – 4.5 GB',
+        model: 'mlx-community/Qwen3-ASR-1.7B-8bit',
+        memoryUsage: '~2.3 GB',
         note: 'Apple Silicon MLX 推理极快，中英混读精准',
       },
       {
         stage: '语音合成 / 克隆 (TTS)',
-        model: 'Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit (MLX)',
-        memoryUsage: '~1 – 3 GB',
-        note: '内置 Vivian / Serena / Uncle_Fu / Dylan / Eric / Ryan 等中英音色，支持 VoiceDesign 与克隆',
+        model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
+        memoryUsage: '~2.5 – 3.5 GB',
+        note: '内置 Vivian / Serena / Uncle_Fu / Dylan / Eric / Ryan 等中英音色，另有 1.7B Base 克隆版与 VoiceDesign 版',
       },
     ],
     asrCommand: `# 安装 mlx-audio[server] 并启动 OpenAI 兼容 ASR 服务
@@ -80,27 +81,27 @@ yt-dlp -f "bestaudio[ext=m4a]/bestaudio" -x --audio-format mp3 "YOUR_YOUTUBE_URL
       },
       {
         stage: '语音转文字 (ASR)',
-        model: 'SenseVoiceSmall (ONNX) 或 Qwen3-ASR-1.7B (ROCm)',
-        memoryUsage: '~2 – 5 GB VRAM',
-        note: 'Windows 推荐 ONNX/DirectML 跑 SenseVoice；Linux/WSL2 可直接 ROCm 跑 Qwen3-ASR',
+        model: 'Qwen/Qwen3-ASR-1.7B (ROCm / CUDA)',
+        memoryUsage: '~3.5 – 5 GB VRAM',
+        note: '中英双语精准转写，12GB 显存串行运行无压力',
       },
       {
         stage: '语音合成 / 克隆 (TTS)',
-        model: 'CosyVoice 2 / GPT-SoVITS / Qwen3-TTS-1.7B',
-        memoryUsage: '~6 – 8 GB VRAM',
-        note: '12GB 显存刚好处于 8–12GB 黄金甜点区间，零样本克隆游刃有余',
+        model: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base / CustomVoice',
+        memoryUsage: '~4.5 – 6 GB VRAM',
+        note: '12GB 显存黄金甜点区间，支持高保真零样本克隆与预置多音色',
       },
     ],
     asrCommand: `# Linux / WSL2 (ROCm 6.x) 启动本地 ASR OpenAI 兼容服务（端口 8000）
 export HSA_OVERRIDE_GFX_VERSION=11.0.1
 uvicorn local_asr_server:app --host 127.0.0.1 --port 8000`,
-    ttsCommand: `# 串行显存策略：转写结束后再加载 TTS 服务（端口 8001，释放 ASR 显存）
-python -m fish_speech.webui --api --listen 127.0.0.1:8001`,
+    ttsCommand: `# 串行显存策略：转写结束后释放 ASR 显存，再启动 Qwen3-TTS 1.7B 本地服务（端口 8001）
+# 推荐在上方「本机语音服务受控启停」卡片一键安装并启停 ~/.commutecast/local-tts 服务`,
     ytDlpCommand: `# Windows PowerShell 一键安装依赖
 winget install yt-dlp.yt-dlp Gyan.FFmpeg
 yt-dlp -x --audio-format mp3 "YOUR_YOUTUBE_URL"`,
     tips: [
-      'RX 7700 XT 拥有 12GB 显存，单跑 Qwen3-ASR-1.7B（~5GB）或 CosyVoice 2 / Qwen3-TTS-1.7B（~8GB）都很轻松，但切忌两个模型同时常驻显存。',
+      'RX 7700 XT 拥有 12GB 显存，单跑 Qwen3-ASR-1.7B（~5GB）或 Qwen3-TTS 1.7B（~5–6GB）都很轻松，但切忌两个模型同时常驻显存。',
       '如果你同时拥有 M1 Pro 和 7700 XT，日常最省事的组合是：把 M1 Pro 当作常驻本地语音盒子，7700 XT 留给批处理。',
       '所有本地 API 请求已由本机 Hono 后端统一代理，浏览器不直接请求 127.0.0.1。',
     ],

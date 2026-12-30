@@ -1,37 +1,21 @@
 import { useState } from 'react';
-import {
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  ExternalLink,
-  FolderOpen,
-  Headphones,
-  ListPlus,
-  Maximize2,
-  MoreHorizontal,
-  Pause,
-  Pencil,
-  PenLine,
-  Play,
-  Share2,
-  Trash2,
-} from 'lucide-react';
+import { BookOpen, ExternalLink, Headphones, Pause, Play } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from 'cn';
 import type { PodcastEpisode } from '../../types';
 import { getEpisodeCoverSrc, type PlayEpisodeOptions } from '../../hooks/useAudioPlayer';
 import { formatFileSize, formatTimestamp } from '../../utils/podcastPipeline';
-import { isSafeHttpUrl, openSafeExternalUrl, type SeriesLibraryItem } from './libraryGrouping';
+import { BranchVersionStepper, EpisodeActionsDropdown } from './EpisodeBranchControls';
+import {
+  compactEngineLabel,
+  formatBranchLabel,
+  formatSeriesChapterTitle,
+  isSafeHttpUrl,
+  openSafeExternalUrl,
+  type SeriesLibraryItem,
+} from './libraryGrouping';
 
 interface SeriesDrawerProps {
   series: SeriesLibraryItem | null;
@@ -186,6 +170,16 @@ export function SeriesDrawer({
                   chapter.chapterIndex !== undefined
                     ? `第 ${chapter.chapterIndex} 章`
                     : `第 ${chIdx + 1} 集`;
+                const displayTitle = formatSeriesChapterTitle(current.title, series.title);
+                const shortEngine = compactEngineLabel(current.engineLabel);
+                const branchLabelText = current.branchLabel
+                  ? formatBranchLabel(current.branchLabel)
+                  : '';
+                const showEngineInMeta =
+                  Boolean(shortEngine) &&
+                  (!branchLabelText ||
+                    (!branchLabelText.toLowerCase().includes(shortEngine.toLowerCase()) &&
+                      !shortEngine.toLowerCase().includes(branchLabelText.toLowerCase())));
 
                 const stepBranch = (delta: number) => {
                   const next =
@@ -209,182 +203,86 @@ export function SeriesDrawer({
                       isActive && 'bg-primary/[0.05]'
                     )}
                   >
-                    <div className="flex items-start justify-between gap-2 min-w-0">
-                      <div className="flex flex-col gap-1 min-w-0 flex-1">
+                    <div className="flex flex-col gap-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <Badge variant="secondary" className="tabular-nums shrink-0">
                             {chapterBadge}
                           </Badge>
-                          {current.branchLabel && (
-                            <Badge variant="outline" className="min-w-0 shrink max-w-[160px]">
-                              <span className="truncate">{current.branchLabel}</span>
+                          {branchLabelText && (
+                            <Badge variant="outline" className="min-w-0 shrink max-w-[180px]">
+                              <span className="truncate">{branchLabelText}</span>
                             </Badge>
                           )}
-                          {hasMultiBranch && (
-                            <div className="inline-flex items-center gap-0.5 rounded-md border border-border bg-background px-1 h-5 text-xs tabular-nums shrink-0">
-                              <button
-                                type="button"
-                                aria-label="上一个分支"
-                                onClick={() => stepBranch(-1)}
-                                className="text-muted-foreground hover:text-foreground"
-                              >
-                                <ChevronLeft className="h-3 w-3" aria-hidden="true" />
-                              </button>
-                              <span className="px-0.5 text-muted-foreground">
-                                {safeIdx + 1} / {chapter.branches.length}
-                              </span>
-                              <button
-                                type="button"
-                                aria-label="下一个分支"
-                                onClick={() => stepBranch(1)}
-                                className="text-muted-foreground hover:text-foreground"
-                              >
-                                <ChevronRight className="h-3 w-3" aria-hidden="true" />
-                              </button>
-                            </div>
-                          )}
                         </div>
-                        <p className="text-sm font-medium leading-snug text-foreground break-words">
-                          {current.title}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
-                          <span>{formatTimestamp(current.durationSec)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatFileSize(current.byteSize)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="truncate max-w-[140px]">{current.engineLabel}</span>
-                        </div>
+                        {hasMultiBranch && (
+                          <div className="rounded-md border border-border bg-background shrink-0">
+                            <BranchVersionStepper
+                              currentIndex={safeIdx}
+                              totalCount={chapter.branches.length}
+                              onStep={stepBranch}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-sm font-medium leading-snug text-foreground break-words">
+                        {displayTitle}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
+                        <span>{formatTimestamp(current.durationSec)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatFileSize(current.byteSize)}</span>
+                        {showEngineInMeta && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{shortEngine}</span>
+                          </>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant={isActive ? 'default' : 'secondary'}
-                          size="sm"
-                          className="h-8 px-2.5 text-xs"
-                          onClick={handlePlay}
-                        >
-                          {isCurrentPlaying ? (
-                            <>
-                              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                              暂停
-                            </>
-                          ) : (
-                            <>
-                              <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                              播放
-                            </>
-                          )}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 px-2.5 text-xs"
-                          onClick={() =>
-                            onOpenImmersive(current, { queue: buildCurrentSeriesQueue() })
-                          }
-                        >
-                          <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          沉浸
-                        </Button>
-                        {onAddToQueue && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
-                            onClick={() => onAddToQueue(current)}
-                          >
-                            <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                            加入待播
-                          </Button>
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        className="h-8 px-3.5 text-xs"
+                        onClick={handlePlay}
+                      >
+                        {isCurrentPlaying ? (
+                          <>
+                            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                            暂停
+                          </>
+                        ) : (
+                          <>
+                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                            播放
+                          </>
                         )}
-                      </div>
+                      </Button>
 
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => onDownload(current)}
-                          aria-label={`下载 MP3「${current.title}」`}
-                          title="下载 MP3 到设备"
-                        >
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`更多操作「${current.title}」`}
-                              />
-                            }
-                          >
-                            <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-auto min-w-44">
-                            <DropdownMenuItem onClick={() => onEditBranch(current)}>
-                              <Pencil aria-hidden="true" />
-                              编辑 / 新建分支
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => onRequestRename(current)}>
-                              <PenLine aria-hidden="true" />
-                              重命名
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => onShare(current)}>
-                              <Share2 aria-hidden="true" />
-                              分享播放链接
-                            </DropdownMenuItem>
-                            {isSafeHttpUrl(current.sourceUrl) && (
-                              <DropdownMenuItem
-                                onClick={() => openSafeExternalUrl(current.sourceUrl)}
-                              >
-                                <ExternalLink aria-hidden="true" />
-                                打开原网页
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onClick={() => onReveal(current)}>
-                              <FolderOpen aria-hidden="true" />
-                              在文件夹中打开
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            {hasMultiBranch ? (
-                              <>
-                                <DropdownMenuItem
-                                  variant="destructive"
-                                  onClick={() =>
-                                    onDeleteEpisode(current, chapter.branches.length - 1)
-                                  }
-                                >
-                                  <Trash2 aria-hidden="true" />
-                                  删除当前分支
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  variant="destructive"
-                                  onClick={() => onDeleteGroup(chapter.branches)}
-                                >
-                                  <Trash2 aria-hidden="true" />
-                                  删除本章全部 {chapter.branches.length} 个分支
-                                </DropdownMenuItem>
-                              </>
-                            ) : (
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => onDeleteEpisode(current, 0)}
-                              >
-                                <Trash2 aria-hidden="true" />
-                                删除本章音频
-                              </DropdownMenuItem>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
+                      <EpisodeActionsDropdown
+                        episode={current}
+                        displayTitle={displayTitle}
+                        branchCount={chapter.branches.length}
+                        deleteAllLabel={`删除本章全部 ${chapter.branches.length} 个分支`}
+                        deleteSingleLabel="删除本章音频"
+                        side="bottom"
+                        onOpenImmersive={() =>
+                          onOpenImmersive(current, { queue: buildCurrentSeriesQueue() })
+                        }
+                        onEditBranch={() => onEditBranch(current)}
+                        onAddToQueue={onAddToQueue ? () => onAddToQueue(current) : undefined}
+                        onShare={() => onShare(current)}
+                        onRequestRename={() => onRequestRename(current)}
+                        onReveal={() => onReveal(current)}
+                        onDownload={() => onDownload(current)}
+                        onDeleteCurrent={() =>
+                          onDeleteEpisode(current, hasMultiBranch ? chapter.branches.length - 1 : 0)
+                        }
+                        onDeleteAll={() => onDeleteGroup(chapter.branches)}
+                      />
                     </div>
                   </div>
                 );

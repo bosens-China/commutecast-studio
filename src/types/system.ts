@@ -8,7 +8,6 @@ import type {
 } from './workflow';
 
 type EngineMode = 'cloud' | 'local';
-export type SpeechPacingPreset = 'relaxed' | 'balanced' | 'brisk';
 
 type VoiceCastingIssueCode =
   | 'DUPLICATE_VOICE_BINDING'
@@ -138,11 +137,10 @@ export interface PublicConfig {
   ttsMode: EngineMode;
   ttsLocalBaseUrl: string;
   ttsLocalModel: string;
-  mimoModel?: string;
+  defaultHostVoiceId?: string;
   preferredHardware: HardwareProfile;
   defaultWindowMinutes: number;
   defaultChapterTargetMinutes?: ChapterTargetMinutes;
-  speechPacing?: SpeechPacingPreset;
   listenerProfile?: string;
   defaultCookiesBrowser: CookiesBrowser;
   setupCompleted?: boolean;
@@ -158,11 +156,8 @@ export interface PublicConfig {
   geminiKeyPolicy?: GeminiKeyPolicy;
   monthlyBudgetCny?: number;
   enableSearchGrounding?: boolean;
-  hasMimoApiKey: boolean;
   geminiKeySource: 'env' | 'config' | 'none';
-  mimoKeySource: 'env' | 'config' | 'none';
   geminiApiKeyMasked: string;
-  mimoApiKeyMasked: string;
 }
 
 export type UsageRange = 'today' | 'month' | 'all';
@@ -170,7 +165,7 @@ export type UsageRange = 'today' | 'month' | 'all';
 interface UsageRecord {
   id: string;
   timestamp: number;
-  provider: 'gemini' | 'mimo' | 'local';
+  provider: 'gemini' | 'local';
   keyTier: 'free' | 'paid' | 'local';
   operation: 'asr' | 'rewrite' | 'tts' | 'voicedesign' | 'voiceclone';
   model: string;
@@ -207,7 +202,7 @@ export interface UsageSummary {
   budgetExceeded: boolean;
   byModel: Array<{
     model: string;
-    provider: 'gemini' | 'mimo' | 'local';
+    provider: 'gemini' | 'local';
     calls: number;
     freeCalls: number;
     paidCalls: number;
@@ -215,6 +210,27 @@ export interface UsageSummary {
     outputTokens: number;
     cachedTokens?: number;
     audioMinutes: number;
+    estimatedCostCny: number;
+    savedCostCny: number;
+  }>;
+  byOperation?: Array<{
+    operation: UsageRecord['operation'];
+    calls: number;
+    inputTokens: number;
+    outputTokens: number;
+    cachedTokens: number;
+    totalTokens: number;
+    estimatedCostCny: number;
+    savedCostCny: number;
+  }>;
+  timeSeries?: Array<{
+    key: string;
+    label: string;
+    calls: number;
+    uncachedInputTokens: number;
+    cachedTokens: number;
+    outputTokens: number;
+    totalTokens: number;
     estimatedCostCny: number;
     savedCostCny: number;
   }>;

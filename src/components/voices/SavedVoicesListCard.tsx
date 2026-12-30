@@ -1,36 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, Pencil, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { Loader2, Pencil, Pin, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { CompactAudioPlayer } from '@/components/ui/CompactAudioPlayer';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import type { VoiceProfile } from '../../types';
 import { formatFileSize } from '../../utils/podcastPipeline';
+import { SavedVoiceEditForm, type SavedVoiceEditDraft } from './SavedVoiceEditForm';
 
 const SOURCE_BADGE: Record<VoiceProfile['source'], string> = {
   upload: '上传干声',
   record: '麦克风录制',
   voicedesign: '声线包生成',
+  youtube: 'YouTube 提取',
 };
 
 interface SavedVoicesListCardProps {
   voices: VoiceProfile[];
+  defaultHostVoiceId?: string;
+  pinningVoiceId?: string | null;
+  onSetDefaultHostVoice?: (voiceId: string) => void;
   onDelete: (id: string, voiceName: string) => void;
   onRefreshVoices: () => Promise<void>;
   onError: (msg: string | null) => void;
   onNotice: (msg: string | null) => void;
 }
 
-interface EditDraft {
-  name: string;
-  persona: string;
-  referenceText: string;
-}
-
 export function SavedVoicesListCard({
   voices,
+  defaultHostVoiceId = '',
+  pinningVoiceId = null,
+  onSetDefaultHostVoice,
   onDelete,
   onRefreshVoices,
   onError,
@@ -38,7 +37,11 @@ export function SavedVoicesListCard({
 }: SavedVoicesListCardProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingIdRef = useRef<string | null>(null);
-  const [draft, setDraft] = useState<EditDraft>({ name: '', persona: '', referenceText: '' });
+  const [draft, setDraft] = useState<SavedVoiceEditDraft>({
+    name: '',
+    persona: '',
+    referenceText: '',
+  });
   const [savingId, setSavingId] = useState<string | null>(null);
   const [transcribingId, setTranscribingId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -166,26 +169,25 @@ export function SavedVoicesListCard({
   };
 
   return (
-    <Card className="lg:col-span-7">
-      <CardHeader className="border-b pb-4">
+    <Card className="lg:col-span-7 min-w-0 w-full">
+      <CardHeader className="grid-cols-1 border-b pb-4 min-w-0">
         <CardTitle className="text-sm flex items-center gap-1.5">
-          <Users className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <Users className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
           已建档音色（共 {voices.length} 个）
         </CardTitle>
         <CardDescription className="text-xs">
-          新建或生成的声线可直接在第 3 步按角色名下拉绑定；支持随时编辑人设或一键 AI 补全参考文本。
+          新建或提取的声线可在制作台合成时按角色绑定，也可设为「固定主持人」优先担任主讲。
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="p-0 divide-y divide-border">
+      <CardContent className="p-0 divide-y divide-border min-w-0">
         {voices.length === 0 ? (
-          <div className="py-12 px-4 text-center space-y-2">
+          <div className="py-12 px-4 text-center flex flex-col gap-2">
             <p className="text-sm font-medium">暂无自定义音色</p>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              <span className="hidden lg:inline">在左侧</span>
+              <span className="hidden lg:inline">在上方或左侧</span>
               <span className="lg:hidden">在上方</span>
-              上传或录制 3 到 10 秒干声，或点击「一键生成默认播客声线包」（需已配置 MiMo Key 或本地
-              VoiceDesign）。
+              从 YouTube 提取、上传或录制 3 到 10 秒干声，或点击「一键生成默认播客声线包」。
             </p>
           </div>
         ) : (
@@ -193,167 +195,117 @@ export function SavedVoicesListCard({
             const isEditing = editingId === v.id;
             const isSaving = savingId === v.id;
             const isTranscribing = transcribingId === v.id;
-            const isBusy = isSaving || isTranscribing;
+            const isPinned = defaultHostVoiceId === v.id;
+            const isPinning = pinningVoiceId === v.id;
+            const isBusy = isSaving || isTranscribing || isPinning;
 
             return (
-              <div key={v.id} className="p-4 space-y-2.5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="space-y-0.5 min-w-0 flex-1">
+              <div key={v.id} className="p-4 flex flex-col gap-2.5 min-w-0">
+                <div className="flex flex-col md:flex-row lg:flex-col xl:flex-row md:items-start lg:items-stretch xl:items-start justify-between gap-2.5 min-w-0">
+                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <span className="text-sm font-medium text-foreground truncate">{v.name}</span>
                       <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground shrink-0">
                         {SOURCE_BADGE[v.source]}
                       </span>
                     </div>
-                    <p className="text-xs text-muted-foreground">{v.persona}</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed break-words">
+                      {v.persona}
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    {!isEditing && v.referenceText && (
+                  <div className="flex flex-wrap items-center justify-between md:justify-end lg:justify-between xl:justify-end gap-1.5 shrink-0">
+                    {onSetDefaultHostVoice && (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant={isPinned ? 'secondary' : 'outline'}
                         size="xs"
                         disabled={isBusy}
-                        onClick={() => void handleAutoTranscribe(v, true)}
-                        className="text-muted-foreground hover:text-foreground"
+                        onClick={() => onSetDefaultHostVoice(isPinned ? '' : v.id)}
+                        title={isPinned ? '点击取消固定主持人' : '设为频道固定主持人声线'}
+                        className={
+                          isPinned
+                            ? 'border border-emerald-600/30 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 shrink-0'
+                            : 'text-muted-foreground hover:text-foreground shrink-0'
+                        }
                       >
-                        {isTranscribing ? (
+                        {isPinning ? (
                           <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                         ) : (
-                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          <Pin className="h-3 w-3" aria-hidden="true" />
                         )}
-                        {isTranscribing ? '识别中...' : '重新识别'}
+                        {isPinned ? '固定主持人' : '设为主持人'}
                       </Button>
                     )}
 
-                    <Button
-                      type="button"
-                      variant={isEditing ? 'secondary' : 'ghost'}
-                      size="xs"
-                      disabled={isSaving}
-                      onClick={() => (isEditing ? cancelEdit() : startEdit(v))}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      {isEditing ? (
-                        <>
-                          <X className="h-3 w-3" aria-hidden="true" />
-                          取消
-                        </>
-                      ) : (
-                        <>
-                          <Pencil className="h-3 w-3" aria-hidden="true" />
-                          编辑
-                        </>
-                      )}
-                    </Button>
-
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={isBusy}
-                      aria-label={`删除音色「${v.name}」`}
-                      onClick={() => onDelete(v.id, v.name)}
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-
-                {isEditing ? (
-                  <div className="rounded-lg bg-muted/40 p-3 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor={`edit-voice-name-${v.id}`} className="text-xs">
-                          音色名称
-                        </Label>
-                        <Input
-                          id={`edit-voice-name-${v.id}`}
-                          value={draft.name}
-                          maxLength={40}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
-                          className="h-8 text-xs bg-background"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor={`edit-voice-persona-${v.id}`} className="text-xs">
-                          人设与风格描述
-                        </Label>
-                        <Input
-                          id={`edit-voice-persona-${v.id}`}
-                          value={draft.persona}
-                          maxLength={200}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, persona: e.target.value }))
-                          }
-                          placeholder="例如：自然清晰、适合通勤播客"
-                          className="h-8 text-xs bg-background"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Label htmlFor={`edit-voice-reftext-${v.id}`} className="text-xs">
-                          干声对应参考文本
-                        </Label>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {!isEditing && v.referenceText && (
                         <Button
                           type="button"
-                          variant="outline"
+                          variant="ghost"
                           size="xs"
                           disabled={isBusy}
-                          onClick={() => void handleAutoTranscribe(v, false)}
+                          onClick={() => void handleAutoTranscribe(v, true)}
+                          className="text-muted-foreground hover:text-foreground px-2"
                         >
                           {isTranscribing ? (
                             <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                           ) : (
                             <Sparkles className="h-3 w-3" aria-hidden="true" />
                           )}
-                          {isTranscribing ? '识别中...' : 'AI 自动识别'}
+                          {isTranscribing ? '识别中...' : '重新识别'}
                         </Button>
-                      </div>
-                      <Textarea
-                        id={`edit-voice-reftext-${v.id}`}
-                        value={draft.referenceText}
-                        maxLength={400}
-                        rows={2}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, referenceText: e.target.value }))
-                        }
-                        placeholder="输入这段干声对应的逐字稿，提升克隆自然度..."
-                        className="text-xs bg-background"
-                      />
-                    </div>
+                      )}
 
-                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant={isEditing ? 'secondary' : 'ghost'}
+                        size="xs"
+                        disabled={isSaving}
+                        onClick={() => (isEditing ? cancelEdit() : startEdit(v))}
+                        className="text-muted-foreground hover:text-foreground px-2"
+                      >
+                        {isEditing ? (
+                          <>
+                            <X className="h-3 w-3" aria-hidden="true" />
+                            取消
+                          </>
+                        ) : (
+                          <>
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                            编辑
+                          </>
+                        )}
+                      </Button>
+
                       <Button
                         type="button"
                         variant="ghost"
-                        size="sm"
-                        disabled={isSaving}
-                        onClick={cancelEdit}
+                        size="icon-sm"
+                        disabled={isBusy}
+                        aria-label={`删除音色「${v.name}」`}
+                        onClick={() => onDelete(v.id, v.name)}
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
                       >
-                        取消
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={isSaving || !draft.name.trim()}
-                        onClick={() => void handleSaveEdit(v)}
-                      >
-                        {isSaving ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        {isSaving ? '保存中...' : '保存'}
+                        <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
                   </div>
+                </div>
+
+                {isEditing ? (
+                  <SavedVoiceEditForm
+                    voiceId={v.id}
+                    draft={draft}
+                    isSaving={isSaving}
+                    isTranscribing={isTranscribing}
+                    onChangeDraft={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+                    onAutoTranscribe={() => void handleAutoTranscribe(v, false)}
+                    onCancel={cancelEdit}
+                    onSave={() => void handleSaveEdit(v)}
+                  />
                 ) : v.referenceText ? (
-                  <p className="text-xs text-foreground/80 bg-muted/40 rounded px-2.5 py-1.5 leading-relaxed">
+                  <p className="text-xs text-foreground/80 bg-muted/40 rounded px-2.5 py-1.5 leading-relaxed break-words min-w-0">
                     参考文本：{v.referenceText}
                   </p>
                 ) : (

@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import type {
   AppView,
+  LibraryTab,
   PodcastEpisode,
   PublicConfig,
   QueueStateResponse,
@@ -57,8 +58,9 @@ export interface WorkspaceContextValue {
     clearCompleted: () => void;
   };
   goStudio: (opts?: { fineTune?: boolean; step?: WorkflowStep; replace?: boolean }) => void;
+  goTasks: () => void;
   goProject: (projectId: string) => void;
-  goLibrary: () => void;
+  goLibrary: (tab?: LibraryTab, opts?: { replace?: boolean }) => void;
   goVoices: () => void;
   goSettings: (tab?: SettingsTab, opts?: { replace?: boolean }) => void;
 }
@@ -67,9 +69,15 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 function resolveViewFromPathname(pathname: string): AppView {
   if (pathname.startsWith('/radar')) return 'radar';
-  if (pathname.startsWith('/library') || pathname.startsWith('/listen/')) return 'library';
-  if (pathname.startsWith('/voices')) return 'voices';
-  if (pathname.startsWith('/settings')) return 'settings';
+  if (pathname.startsWith('/tasks')) return 'tasks';
+  if (
+    pathname.startsWith('/library') ||
+    pathname.startsWith('/listen/') ||
+    pathname.startsWith('/projects/')
+  ) {
+    return 'library';
+  }
+  if (pathname.startsWith('/settings') || pathname.startsWith('/voices')) return 'settings';
   return 'studio';
 }
 
@@ -97,7 +105,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const activeView = useMemo(() => resolveViewFromPathname(pathname), [pathname]);
   const settingsTab: SettingsTab =
-    rawSearch?.tab === 'keys' || rawSearch?.tab === 'engines' ? rawSearch.tab : 'general';
+    rawSearch?.tab === 'keys' || rawSearch?.tab === 'engines' || rawSearch?.tab === 'voices'
+      ? rawSearch.tab
+      : 'general';
   const player = useRouteSyncedPlayer(rawPlayer, pathname, rawSearch, settingsTab);
   const playingEpisodeId = player.playingEpisode?.id;
 
@@ -151,6 +161,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [navigate, setFineTuneOpen, setWorkflowStep]
   );
 
+  const goTasks = useCallback(() => {
+    void navigate({ to: '/tasks' });
+  }, [navigate]);
+
   const goProject = useCallback(
     (projectId: string) => {
       void navigate({ to: '/projects/$projectId', params: { projectId } });
@@ -158,12 +172,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [navigate]
   );
 
-  const goLibrary = useCallback(() => {
-    void navigate({ to: '/library' });
-  }, [navigate]);
+  const goLibrary = useCallback(
+    (tab?: LibraryTab, opts?: { replace?: boolean }) => {
+      void navigate({
+        to: '/library',
+        search: !tab || tab === 'episodes' ? {} : { tab },
+        replace: opts?.replace,
+      });
+    },
+    [navigate]
+  );
 
   const goVoices = useCallback(() => {
-    void navigate({ to: '/voices' });
+    void navigate({ to: '/settings', search: { tab: 'voices' } });
   }, [navigate]);
 
   const goSettings = useCallback(
@@ -295,9 +316,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const isListenRoute = pathname.startsWith('/listen/');
-  const hasConfiguredCloudKey = Boolean(
-    ws.serverConfig?.hasGeminiApiKey || ws.serverConfig?.hasMimoApiKey
-  );
+  const hasConfiguredCloudKey = Boolean(ws.serverConfig?.hasGeminiApiKey);
   const showOnboarding =
     onboardingForcedOpen ||
     (!isListenRoute &&
@@ -328,6 +347,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleResetSession,
     queueActions,
     goStudio,
+    goTasks,
     goProject,
     goLibrary,
     goVoices,

@@ -12,7 +12,7 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import type { DoctorReport, InstallLogEntry, InstallTaskSnapshot } from '../../types';
+import type { DoctorReport, InstallLogEntry, InstallTaskSnapshot, ModelMirror } from '../../types';
 import { formatFileSize } from '../../utils/podcastPipeline';
 import { sharedWsClient } from '../../utils/wsClient';
 import { DoctorChecksList } from './DoctorChecksList';
@@ -22,6 +22,7 @@ import { useDoctorInstaller } from './useDoctorInstaller';
 interface DoctorCardProps {
   asrBaseUrl: string;
   ttsBaseUrl: string;
+  mirror?: ModelMirror;
   isCloudOnly?: boolean;
 }
 
@@ -35,7 +36,12 @@ function formatPlatformName(platform: string): string {
   return platform;
 }
 
-export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: DoctorCardProps) {
+export function DoctorCard({
+  asrBaseUrl,
+  ttsBaseUrl,
+  mirror,
+  isCloudOnly = false,
+}: DoctorCardProps) {
   const [report, setReport] = useState<DoctorReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,11 +152,13 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
     async (role: 'asr' | 'tts') => {
       setStartingRuntimeRole(role);
       setError(null);
+      const effectiveMirror: ModelMirror =
+        mirror ?? (report?.platform?.toLowerCase().includes('darwin') ? 'hf-mirror' : 'modelscope');
       try {
         const res = await fetch('/api/local/runtime/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role, mirror: 'modelscope' }),
+          body: JSON.stringify({ role, mirror: effectiveMirror }),
         });
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
@@ -164,7 +172,7 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
         setStartingRuntimeRole(null);
       }
     },
-    [runCheck]
+    [mirror, report?.platform, runCheck]
   );
 
   const hasIssues = Boolean(
@@ -187,31 +195,43 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
   return (
     <Card>
       <CardHeader
-        className={`flex flex-row flex-wrap items-center justify-between gap-3 ${showDetails ? 'border-b pb-4' : 'pb-4'}`}
+        className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${showDetails ? 'border-b pb-4' : 'pb-4'}`}
       >
-        <div className="space-y-0.5 min-w-0">
+        <div className="flex flex-col gap-1 min-w-0 flex-1">
           <CardTitle className="text-sm flex items-center gap-1.5">
             {report && !hasIssues ? (
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
             ) : (
               <ShieldCheck className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
             )}
-            <span>
-              {report && !hasIssues ? '本机环境就绪' : '启动前环境体检（Pre-flight Doctor）'}
-            </span>
+            <span>{report && !hasIssues ? '本机环境就绪' : '启动前环境体检'}</span>
           </CardTitle>
-          <CardDescription className="text-xs leading-relaxed break-words">
-            {report
-              ? `系统：${formatPlatformName(report.platform)} · 剩余空间：${formatFileSize(report.diskFreeBytes)} · 输出目录：${report.outputDir}`
-              : '自动检测 ffmpeg、yt-dlp、mlx-audio、本地 ASR/TTS 与磁盘空间'}
-          </CardDescription>
+          {report ? (
+            <CardDescription className="text-xs leading-relaxed flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="whitespace-nowrap">系统：{formatPlatformName(report.platform)}</span>
+              <span className="whitespace-nowrap tabular-nums">
+                剩余空间：{formatFileSize(report.diskFreeBytes)}
+              </span>
+              <span className="inline-flex items-baseline gap-1 min-w-0 max-w-full">
+                <span className="whitespace-nowrap shrink-0">输出目录：</span>
+                <code className="font-mono text-xs text-foreground/80 break-all min-w-0">
+                  {report.outputDir}
+                </code>
+              </span>
+            </CardDescription>
+          ) : (
+            <CardDescription className="text-xs leading-relaxed">
+              自动检测 ffmpeg、yt-dlp、mlx-audio、本地 ASR/TTS 与磁盘空间
+            </CardDescription>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="h-8 px-2.5 text-xs whitespace-nowrap"
             onClick={() => setManualExpanded((prev) => !(prev ?? showDetails))}
           >
             {showDetails ? (
@@ -231,6 +251,8 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
               type="button"
               variant="outline"
               size="sm"
+              className="h-8 px-2.5 text-xs whitespace-nowrap"
+              title="清理 7 天前缓存"
               onClick={() => void handleClearCache()}
               disabled={clearing}
             >
@@ -239,14 +261,14 @@ export function DoctorCard({ asrBaseUrl, ttsBaseUrl, isCloudOnly = false }: Doct
               ) : (
                 <Trash2 className="h-3.5 w-3.5" />
               )}
-              清理 7 天前缓存
+              清理旧缓存
             </Button>
           )}
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="h-8"
+            className="h-8 px-2.5 text-xs whitespace-nowrap"
             onClick={() => void runCheck()}
             disabled={loading}
           >

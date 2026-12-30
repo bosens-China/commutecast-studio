@@ -48,7 +48,6 @@ export function useWorkspaceSync({
   const [episodesLoaded, setEpisodesLoaded] = useState(false);
   const [projects, setProjects] = useState<SourceProjectSummary[]>([]);
   const [voiceProfiles, setVoiceProfiles] = useState<VoiceProfile[]>([]);
-  const [mimoPresets, setMimoPresets] = useState<PresetVoiceOption[]>([]);
   const [geminiPresets, setGeminiPresets] = useState<PresetVoiceOption[]>([]);
   const [localCapabilities, setLocalCapabilities] = useState<LocalTtsCapabilities | null>(null);
   const [queueState, setQueueState] = useState<QueueStateResponse>({
@@ -73,12 +72,10 @@ export function useWorkspaceSync({
       if (!res.ok) return;
       const d = (await res.json()) as {
         voices?: VoiceProfile[];
-        mimoPresets?: PresetVoiceOption[];
         geminiPresets?: PresetVoiceOption[];
         localCapabilities?: LocalTtsCapabilities;
       };
       setVoiceProfiles(Array.isArray(d.voices) ? d.voices : []);
-      setMimoPresets(Array.isArray(d.mimoPresets) ? d.mimoPresets : []);
       setGeminiPresets(Array.isArray(d.geminiPresets) ? d.geminiPresets : []);
       if (d.localCapabilities) setLocalCapabilities(d.localCapabilities);
     } catch {
@@ -93,16 +90,22 @@ export function useWorkspaceSync({
         const cfg = (await cfgRes.json()) as PublicConfig;
         setServerConfig(cfg);
         setEngineSettings((prev) => {
+          const resolvedTtsEngine =
+            cfg.ttsEngine === 'local' || cfg.ttsEngine === 'gemini'
+              ? cfg.ttsEngine
+              : cfg.ttsMode === 'local'
+                ? 'local'
+                : 'gemini';
           const next: EngineSettings = {
             ...prev,
             asrMode: cfg.asrMode,
             asrLocalBaseUrl: cfg.asrLocalBaseUrl,
             asrLocalModel: cfg.asrLocalModel,
-            ttsEngine: cfg.ttsEngine ?? (cfg.ttsMode === 'local' ? 'local' : 'mimo'),
-            ttsMode: cfg.ttsMode,
+            ttsEngine: resolvedTtsEngine,
+            ttsMode: resolvedTtsEngine === 'local' ? 'local' : 'cloud',
             ttsLocalBaseUrl: cfg.ttsLocalBaseUrl,
             ttsLocalModel: cfg.ttsLocalModel,
-            mimoModel: cfg.mimoModel ?? prev.mimoModel,
+            defaultHostVoiceId: cfg.defaultHostVoiceId || '',
             preferredHardware: cfg.preferredHardware,
           };
           saveEngineSettings(next);
@@ -295,7 +298,6 @@ export function useWorkspaceSync({
     setProjects,
     refreshProjects,
     voiceProfiles,
-    mimoPresets,
     geminiPresets,
     localCapabilities,
     queueState,

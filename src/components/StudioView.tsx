@@ -10,6 +10,7 @@ import type {
   PodcastChapter,
   PodcastEpisode,
   PresetVoiceOption,
+  PronunciationHint,
   RewriteQualityReport,
   ScriptSegment,
   SettingsTab,
@@ -23,10 +24,8 @@ import type {
 } from '../types';
 import type { ReadinessSummary } from '../utils/readiness';
 import { StudioInputCard } from './studio/StudioInputCard';
-import { BackgroundTasksPanel } from './studio/BackgroundTasksPanel';
-import { LongVideoProjectsCard } from './studio/LongVideoProjectsCard';
+import { StudioContextRail } from './studio/StudioContextRail';
 import { StudioFineTuneSection } from './studio/StudioFineTuneSection';
-import { StudioRightRail } from './studio/StudioRightRail';
 
 export interface StudioViewProps {
   session: WorkflowSession;
@@ -36,16 +35,13 @@ export interface StudioViewProps {
   readiness: ReadinessSummary;
   voiceProfiles: VoiceProfile[];
   voiceNames: string[];
-  mimoPresets: PresetVoiceOption[];
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
   hasGeminiPaidKey: boolean;
   listenerProfile?: string;
-  episodes: PodcastEpisode[];
   latestEpisode: PodcastEpisode | null;
   projects: SourceProjectSummary[];
   queueTasks: BatchTask[];
-  queueEnabled: boolean;
   onToggleFineTune: (open: boolean) => void;
   onSelectStep: (step: WorkflowStep) => void;
   onUpdateSession: (patch: Partial<WorkflowSession>) => void;
@@ -58,6 +54,7 @@ export interface StudioViewProps {
       modeReason?: string;
       qualityReport?: RewriteQualityReport | null;
       cast?: PodcastCastMember[];
+      pronunciationHints?: PronunciationHint[];
     }
   ) => void;
   onSelectChapter: (chapterId: string) => void;
@@ -66,19 +63,12 @@ export interface StudioViewProps {
   onEpisodeCreated: (episode: PodcastEpisode) => void;
   onDirectTextToSynthesize: (rawText: string, title?: string) => void;
   onLoadSample: () => void;
-  onEnqueueYouTubeUrls: (urls: string[]) => void;
-  onEnqueueAudioTask: (file: File) => void;
-  onEnqueueTextTask: (payload: { title?: string; rawText: string; skipRewrite: boolean }) => void;
-  onToggleQueueEnabled: () => void;
-  onCancelRunningTask: () => void;
-  onRestartTask: (taskId: string) => void;
-  onRestartAllFailed: () => void;
-  onAttachAudioAndRetry: (taskId: string, file: File) => void;
-  onDeleteTask: (taskId: string) => void;
-  onClearCompletedHistory: () => void;
-  onPlayEpisode?: (episode: PodcastEpisode) => void;
-  onOpenImmersive?: (episode: PodcastEpisode) => void;
-  onOpenLibrary?: () => void;
+  onEnqueueYouTubeUrls: (
+    urls: string[],
+    opts?: { dualTtsCompare?: boolean; cloneSourceSpeaker?: boolean }
+  ) => void;
+  onEnqueueAudioTask: (file: File, opts?: { dualTtsCompare?: boolean }) => void;
+  onOpenTasks: () => void;
   onOpenProject: (projectId: string) => void;
   onProjectCreated: (project: SourceProjectDetail) => void;
   onOpenVoiceLibrary: () => void;
@@ -87,17 +77,7 @@ export interface StudioViewProps {
 }
 
 export function StudioView(props: StudioViewProps) {
-  const {
-    session,
-    fineTuneOpen,
-    engineSettings,
-    readiness,
-    voiceNames,
-    episodes,
-    projects,
-    queueTasks,
-    queueEnabled,
-  } = props;
+  const { session, fineTuneOpen, engineSettings, readiness, projects, queueTasks } = props;
 
   const existingActiveVideoIds = useMemo(
     () =>
@@ -148,112 +128,20 @@ export function StudioView(props: StudioViewProps) {
     });
   };
 
-  const inputCardNode = (
-    <StudioInputCard
-      videoUrl={session.videoUrl}
-      existingActiveVideoIds={existingActiveVideoIds}
-      projects={projects}
-      rewriteModel={session.rewriteModel}
-      directTextInitial={session.directText?.rawText ?? ''}
-      podcastMode={session.podcastMode}
-      chapterTargetMinutes={session.chapterTargetMinutes}
-      customPromptNote={session.customPromptNote}
-      windowMinutes={session.windowMinutes}
-      cookiesBrowser={session.cookiesBrowser}
-      engineSettings={engineSettings}
-      voiceNames={voiceNames}
-      asrDisabledReason={readiness.asrDisabledReason}
-      rewriteDisabledReason={readiness.rewriteDisabledReason}
-      synthesizeDisabledReason={readiness.synthesizeDisabledReason}
-      onChangeUrl={(videoUrl) => props.onUpdateSession({ videoUrl })}
-      onChangePodcastMode={(podcastMode) => props.onUpdateSession({ podcastMode })}
-      onChangeCustomNote={(customPromptNote) => props.onUpdateSession({ customPromptNote })}
-      onEnqueueYouTubeUrls={props.onEnqueueYouTubeUrls}
-      onEnqueueAudioTask={props.onEnqueueAudioTask}
-      onEnqueueTextTask={props.onEnqueueTextTask}
-      onExtractedForFineTune={handleExtractedForFineTune}
-      onSetDirectText={handleSetDirectText}
-      onDirectTextToSynthesize={(rawText, title) => {
-        props.onDirectTextToSynthesize(rawText, title);
-        props.onSelectStep(3);
-        props.onToggleFineTune(true);
-      }}
-      onOpenFineTuneStep={(step) => {
-        props.onSelectStep(step);
-        props.onToggleFineTune(true);
-      }}
-      onOpenSettings={props.onOpenSettings}
-      onOpenProject={props.onOpenProject}
-      onProjectCreated={props.onProjectCreated}
-    />
-  );
-
-  const tasksPanelNode = (
-    <BackgroundTasksPanel
-      tasks={queueTasks}
-      episodes={episodes}
-      queueEnabled={queueEnabled}
-      onToggleQueueEnabled={props.onToggleQueueEnabled}
-      onCancelRunningTask={props.onCancelRunningTask}
-      onRestartTask={props.onRestartTask}
-      onRestartAllFailed={props.onRestartAllFailed}
-      onAttachAudioAndRetry={props.onAttachAudioAndRetry}
-      onDeleteTask={props.onDeleteTask}
-      onClearCompletedHistory={props.onClearCompletedHistory}
-      onPlayEpisode={props.onPlayEpisode}
-      onOpenImmersive={props.onOpenImmersive}
-      onOpenProject={props.onOpenProject}
-    />
-  );
-
-  const fineTuneNode = (
-    <StudioFineTuneSection
-      session={props.session}
-      activeResult={activeResult}
-      activeTranscript={activeTranscript}
-      workflowStep={props.workflowStep}
-      fineTuneOpen={fineTuneOpen}
-      engineSettings={props.engineSettings}
-      readiness={props.readiness}
-      voiceProfiles={props.voiceProfiles}
-      voiceNames={props.voiceNames}
-      mimoPresets={props.mimoPresets}
-      geminiPresets={props.geminiPresets}
-      localCapabilities={props.localCapabilities}
-      hasGeminiPaidKey={props.hasGeminiPaidKey}
-      listenerProfile={props.listenerProfile}
-      latestEpisode={props.latestEpisode}
-      onSelectStep={props.onSelectStep}
-      onUpdateSession={props.onUpdateSession}
-      onSetSegments={props.onSetSegments}
-      onSetDirectText={handleSetDirectText}
-      onApplyChapters={props.onApplyChapters}
-      onSelectChapter={props.onSelectChapter}
-      onUpdateSettings={props.onUpdateSettings}
-      onUpdateSpeakerVoice={props.onUpdateSpeakerVoice}
-      onEpisodeCreated={props.onEpisodeCreated}
-      onDirectTextToSynthesize={props.onDirectTextToSynthesize}
-      onLoadSample={props.onLoadSample}
-      onOpenVoiceLibrary={props.onOpenVoiceLibrary}
-      onOpenSettings={props.onOpenSettings}
-      onRefreshVoices={props.onRefreshVoices}
-    />
-  );
-
   return (
-    <div className="space-y-6 min-w-0">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight">制作台</h1>
+    <div className="w-full flex flex-col gap-6 min-w-0">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-1 min-w-0">
+          <h1 className="text-2xl font-semibold tracking-[-0.02em]">制作台</h1>
           <p className="text-sm text-muted-foreground">
-            把长视频、本地音视频或文章一键转为适合开车通勤、做家务、散步、睡前收听的中文播客。
+            投喂 YouTube 链接或本地音视频，一键生成适合健身、开车、散步与睡前收听的中文播客。
           </p>
         </div>
         <Button
           type="button"
-          variant={fineTuneOpen ? 'secondary' : 'outline'}
+          variant="outline"
           size="sm"
-          className="shrink-0"
+          className="shrink-0 whitespace-nowrap bg-card"
           onClick={() => props.onToggleFineTune(!fineTuneOpen)}
         >
           {fineTuneOpen ? (
@@ -271,38 +159,86 @@ export function StudioView(props: StudioViewProps) {
       </div>
 
       {fineTuneOpen ? (
-        <div className="space-y-5 min-w-0">
-          {queueTasks.length > 0 && tasksPanelNode}
-          {fineTuneNode}
-        </div>
+        <StudioFineTuneSection
+          session={props.session}
+          activeResult={activeResult}
+          activeTranscript={activeTranscript}
+          workflowStep={props.workflowStep}
+          fineTuneOpen={fineTuneOpen}
+          engineSettings={props.engineSettings}
+          readiness={props.readiness}
+          voiceProfiles={props.voiceProfiles}
+          voiceNames={props.voiceNames}
+          geminiPresets={props.geminiPresets}
+          localCapabilities={props.localCapabilities}
+          hasGeminiPaidKey={props.hasGeminiPaidKey}
+          listenerProfile={props.listenerProfile}
+          latestEpisode={props.latestEpisode}
+          onSelectStep={props.onSelectStep}
+          onUpdateSession={props.onUpdateSession}
+          onSetSegments={props.onSetSegments}
+          onSetDirectText={handleSetDirectText}
+          onApplyChapters={props.onApplyChapters}
+          onSelectChapter={props.onSelectChapter}
+          onUpdateSettings={props.onUpdateSettings}
+          onUpdateSpeakerVoice={props.onUpdateSpeakerVoice}
+          onEpisodeCreated={props.onEpisodeCreated}
+          onDirectTextToSynthesize={props.onDirectTextToSynthesize}
+          onLoadSample={props.onLoadSample}
+          onOpenVoiceLibrary={props.onOpenVoiceLibrary}
+          onOpenSettings={props.onOpenSettings}
+          onRefreshVoices={props.onRefreshVoices}
+        />
       ) : (
-        <div className="flex flex-col gap-6 min-w-0">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-7 min-w-0 flex flex-col gap-6">
-              {inputCardNode}
-              <LongVideoProjectsCard projects={projects} onOpenProject={props.onOpenProject} />
-            </div>
-            <div className="lg:col-span-5 min-w-0">
-              <StudioRightRail
-                queueTasks={queueTasks}
-                episodes={episodes}
-                queueEnabled={queueEnabled}
-                onToggleQueueEnabled={props.onToggleQueueEnabled}
-                onCancelRunningTask={props.onCancelRunningTask}
-                onRestartTask={props.onRestartTask}
-                onRestartAllFailed={props.onRestartAllFailed}
-                onAttachAudioAndRetry={props.onAttachAudioAndRetry}
-                onDeleteTask={props.onDeleteTask}
-                onClearCompletedHistory={props.onClearCompletedHistory}
-                onLoadSample={props.onLoadSample}
-                onPlayEpisode={props.onPlayEpisode}
-                onOpenImmersive={props.onOpenImmersive}
-                onOpenProject={props.onOpenProject}
-                onOpenLibrary={props.onOpenLibrary}
-              />
-            </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0">
+          <div className="lg:col-span-8 min-w-0">
+            <StudioInputCard
+              videoUrl={session.videoUrl}
+              existingActiveVideoIds={existingActiveVideoIds}
+              projects={projects}
+              rewriteModel={session.rewriteModel}
+              podcastMode={session.podcastMode}
+              chapterTargetMinutes={session.chapterTargetMinutes}
+              customPromptNote={session.customPromptNote}
+              dualTtsCompare={session.dualTtsCompare}
+              cloneSourceSpeaker={Boolean(session.cloneSourceSpeaker)}
+              windowMinutes={session.windowMinutes}
+              cookiesBrowser={session.cookiesBrowser}
+              engineSettings={engineSettings}
+              asrDisabledReason={readiness.asrDisabledReason}
+              rewriteDisabledReason={readiness.rewriteDisabledReason}
+              synthesizeDisabledReason={readiness.synthesizeDisabledReason}
+              cloudTtsReady={readiness.cloudTtsReady}
+              localTtsReady={readiness.localTtsReady}
+              onChangeUrl={(videoUrl) => props.onUpdateSession({ videoUrl })}
+              onChangePodcastMode={(podcastMode) => props.onUpdateSession({ podcastMode })}
+              onChangeCustomNote={(customPromptNote) => props.onUpdateSession({ customPromptNote })}
+              onChangeDualTtsCompare={(dualTtsCompare) => props.onUpdateSession({ dualTtsCompare })}
+              onChangeCloneSourceSpeaker={(cloneSourceSpeaker) =>
+                props.onUpdateSession({ cloneSourceSpeaker })
+              }
+              onEnqueueYouTubeUrls={props.onEnqueueYouTubeUrls}
+              onEnqueueAudioTask={props.onEnqueueAudioTask}
+              onExtractedForFineTune={handleExtractedForFineTune}
+              onOpenSettings={props.onOpenSettings}
+              onOpenTasks={props.onOpenTasks}
+              onOpenProject={props.onOpenProject}
+              onProjectCreated={props.onProjectCreated}
+            />
           </div>
-          {hasDraftWork && fineTuneNode}
+          <div className="lg:col-span-4 min-w-0">
+            <StudioContextRail
+              engineSettings={engineSettings}
+              readiness={readiness}
+              queueTasks={queueTasks}
+              onOpenTasks={props.onOpenTasks}
+              onOpenSettings={props.onOpenSettings}
+              onLoadSample={() => {
+                props.onLoadSample();
+                props.onToggleFineTune(true);
+              }}
+            />
+          </div>
         </div>
       )}
     </div>

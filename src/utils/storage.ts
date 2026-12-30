@@ -53,12 +53,11 @@ export interface SessionDraft {
 const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
   asrMode: 'cloud',
   asrLocalBaseUrl: 'http://127.0.0.1:8000',
-  asrLocalModel: 'Qwen/Qwen3-ASR-1.7B',
-  ttsEngine: 'mimo',
+  asrLocalModel: 'mlx-community/Qwen3-ASR-1.7B-8bit',
+  ttsEngine: 'gemini',
   ttsMode: 'cloud',
   ttsLocalBaseUrl: 'http://127.0.0.1:8001',
-  ttsLocalModel: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit',
-  mimoModel: 'mimo-v2.5-tts',
+  ttsLocalModel: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
   ytDlpLocalBridgeUrl: 'http://127.0.0.1:8002',
   preferredHardware: 'm1-pro',
 };
@@ -67,8 +66,20 @@ export function loadEngineSettings(): EngineSettings {
   try {
     const raw = localStorage.getItem(ENGINE_SETTINGS_KEY);
     if (!raw) return DEFAULT_ENGINE_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<EngineSettings>;
-    return { ...DEFAULT_ENGINE_SETTINGS, ...parsed };
+    const parsed = JSON.parse(raw) as Partial<EngineSettings> & Record<string, unknown>;
+    const cleaned = Object.fromEntries(
+      Object.entries(parsed).filter(([k]) => !k.toLowerCase().startsWith('mimo'))
+    ) as Partial<EngineSettings>;
+    const ttsEngine =
+      cleaned.ttsEngine === 'local' || cleaned.ttsEngine === 'gemini'
+        ? cleaned.ttsEngine
+        : DEFAULT_ENGINE_SETTINGS.ttsEngine;
+    return {
+      ...DEFAULT_ENGINE_SETTINGS,
+      ...cleaned,
+      ttsEngine,
+      ttsMode: ttsEngine === 'local' ? 'local' : 'cloud',
+    };
   } catch {
     return DEFAULT_ENGINE_SETTINGS;
   }
@@ -100,14 +111,25 @@ export function saveThemePreference(theme: ThemePreference): void {
   }
 }
 
-const VALID_APP_VIEWS = new Set<AppView>(['studio', 'library', 'voices', 'settings']);
+const VALID_APP_VIEWS = new Set<AppView>(['radar', 'studio', 'tasks', 'library', 'settings']);
 const VALID_WORKFLOW_STEPS = new Set<WorkflowStep>([1, 2, 3]);
+const VALID_REWRITE_MODELS = new Set<RewriteModel>(['gemini-3.5-flash-lite', 'gemini-helium']);
+const VALID_CHAPTER_TARGETS = new Set<ChapterTargetMinutes>([10, 20, 30, 45]);
+
+function normalizeChapterTarget(raw: unknown): ChapterTargetMinutes {
+  if (typeof raw === 'number') {
+    if (raw > 45) return 45;
+    if (VALID_CHAPTER_TARGETS.has(raw as ChapterTargetMinutes)) return raw as ChapterTargetMinutes;
+  }
+  return 45;
+}
 
 function migrateActiveView(rawView: unknown): AppView {
   if (typeof rawView === 'string') {
     if (VALID_APP_VIEWS.has(rawView as AppView)) return rawView as AppView;
-    if (rawView === 'workflow' || rawView === 'queue') return 'studio';
-    if (rawView === 'keys' || rawView === 'engines') return 'settings';
+    if (rawView === 'workflow') return 'studio';
+    if (rawView === 'queue') return 'tasks';
+    if (rawView === 'keys' || rawView === 'engines' || rawView === 'voices') return 'settings';
   }
   return 'studio';
 }
@@ -123,10 +145,17 @@ export function loadSessionDraft(): SessionDraft | null {
       parsed.workflowStep && VALID_WORKFLOW_STEPS.has(parsed.workflowStep)
         ? parsed.workflowStep
         : 1;
+    const rewriteModel: RewriteModel =
+      parsed.rewriteModel && VALID_REWRITE_MODELS.has(parsed.rewriteModel)
+        ? parsed.rewriteModel
+        : 'gemini-3.5-flash-lite';
+    const chapterTargetMinutes = normalizeChapterTarget(parsed.chapterTargetMinutes);
     return {
       ...(parsed as SessionDraft),
       activeView,
       workflowStep,
+      rewriteModel,
+      chapterTargetMinutes,
     };
   } catch {
     return null;

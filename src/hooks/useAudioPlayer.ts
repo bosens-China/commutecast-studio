@@ -46,7 +46,7 @@ export interface AudioPlayerController {
   reorderQueue: (fromIdx: number, toIdx: number) => void;
   removeFromQueue: (episodeId: string) => void;
   clearUpcomingQueue: () => void;
-  switchEpisodeKeepingTime: (ep: PodcastEpisode) => void;
+  switchEpisodeFromStart: (ep: PodcastEpisode) => void;
   togglePlay: () => void;
   seekTo: (sec: number) => void;
   seekBy: (delta: number) => void;
@@ -259,22 +259,21 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     [applyQueueForPlay, startEpisodePlayback]
   );
 
-  const switchEpisodeKeepingTime = useCallback(
+  const switchEpisodeFromStart = useCallback(
     (ep: PodcastEpisode) => {
       if (playingEpisodeId === ep.id) return;
       const el = ensureAudio();
       const wasPlaying = !el.paused;
-      const maxTarget = ep.durationSec > 1 ? ep.durationSec - 0.5 : currentTime;
-      const targetTime = Math.max(0, Math.min(currentTime, maxTarget));
-      pendingSeekRef.current = targetTime;
+      setAutoplayBlocked(false);
+      pendingSeekRef.current = 0;
       pendingAutoPlayRef.current = wasPlaying;
       replaceQueueEntry(playingEpisodeId, ep);
       setFallbackEpisode(ep);
       setPlayingEpisodeId(ep.id);
-      setCurrentTime(targetTime);
+      setCurrentTime(0);
       setDuration(ep.durationSec || 0);
     },
-    [ensureAudio, playingEpisodeId, currentTime, replaceQueueEntry]
+    [ensureAudio, playingEpisodeId, replaceQueueEntry]
   );
 
   const togglePlay = useCallback(() => {
@@ -381,7 +380,7 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     reorderQueue: queue.reorderQueue,
     removeFromQueue: queue.removeFromQueue,
     clearUpcomingQueue: queue.clearUpcomingQueue,
-    switchEpisodeKeepingTime,
+    switchEpisodeFromStart,
     togglePlay,
     seekTo,
     seekBy,

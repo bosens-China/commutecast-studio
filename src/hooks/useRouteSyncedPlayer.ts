@@ -5,10 +5,10 @@ import type { AudioPlayerController } from './useAudioPlayer';
 
 type ReturnRoute =
   | { to: '/studio'; search?: { fineTune?: boolean; step?: WorkflowStep } }
+  | { to: '/tasks' }
   | { to: '/projects/$projectId'; params: { projectId: string } }
   | { to: '/radar' }
-  | { to: '/library' }
-  | { to: '/voices' }
+  | { to: '/library'; search?: { tab?: 'episodes' | 'projects' } }
   | { to: '/settings'; search?: { tab?: SettingsTab } };
 
 export function useRouteSyncedPlayer(
@@ -25,7 +25,6 @@ export function useRouteSyncedPlayer(
     playingEpisode,
     immersiveOpen,
     playEpisode: rawPlayEpisode,
-    switchEpisodeKeepingTime: rawSwitchEpisodeKeepingTime,
     openImmersive: rawOpenImmersive,
     closeImmersive: rawCloseImmersive,
     closePlayer: rawClosePlayer,
@@ -72,15 +71,18 @@ export function useRouteSyncedPlayer(
       returnRouteRef.current = { to: '/studio', search };
     } else if (pathname.startsWith('/radar')) {
       returnRouteRef.current = { to: '/radar' };
+    } else if (pathname.startsWith('/tasks')) {
+      returnRouteRef.current = { to: '/tasks' };
     } else if (pathname.startsWith('/voices')) {
-      returnRouteRef.current = { to: '/voices' };
+      returnRouteRef.current = { to: '/settings', search: { tab: 'voices' } };
     } else if (pathname.startsWith('/settings')) {
       returnRouteRef.current = {
         to: '/settings',
         search: settingsTab === 'general' ? {} : { tab: settingsTab },
       };
     } else {
-      returnRouteRef.current = { to: '/library' };
+      const libTab = rawSearch?.tab === 'projects' ? 'projects' : undefined;
+      returnRouteRef.current = { to: '/library', ...(libTab ? { search: { tab: libTab } } : {}) };
     }
   }, [pathname, rawSearch, settingsTab]);
 
@@ -121,16 +123,6 @@ export function useRouteSyncedPlayer(
           });
         }
       },
-      switchEpisodeKeepingTime: (ep) => {
-        rawSwitchEpisodeKeepingTime(ep);
-        if (pathname.startsWith('/listen/')) {
-          void navigate({
-            to: '/listen/$episodeId',
-            params: { episodeId: ep.id },
-            replace: true,
-          });
-        }
-      },
       closeImmersive: () => {
         rawCloseImmersive();
         leaveListenRoute();
@@ -144,7 +136,6 @@ export function useRouteSyncedPlayer(
       rawPlayer,
       rawPlayEpisode,
       rawOpenImmersive,
-      rawSwitchEpisodeKeepingTime,
       rawCloseImmersive,
       rawClosePlayer,
       playingEpisode,

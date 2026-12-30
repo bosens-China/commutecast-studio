@@ -5,6 +5,7 @@ import type {
   PodcastCastMember,
   PodcastChapter,
   PodcastEpisode,
+  PronunciationHint,
   PublicConfig,
   RewriteQualityReport,
   ScriptSegment,
@@ -89,6 +90,7 @@ export function useWorkspaceActions({
         modeReason?: string;
         qualityReport?: RewriteQualityReport | null;
         cast?: PodcastCastMember[];
+        pronunciationHints?: PronunciationHint[];
       }
     ) => {
       setSession((p) => {
@@ -100,6 +102,7 @@ export function useWorkspaceActions({
           modeReason: meta?.modeReason,
           qualityReport: meta ? meta.qualityReport : null,
           cast: meta?.cast,
+          pronunciationHints: meta?.pronunciationHints,
           chapters,
           activeChapterId: target?.id ?? null,
           segments,
@@ -190,7 +193,9 @@ export function useWorkspaceActions({
   }, [setSession]);
 
   const handleEnqueueYouTubeUrls = useCallback(
-    (urls: string[]) => {
+    (urls: string[], opts?: { dualTtsCompare?: boolean; cloneSourceSpeaker?: boolean }) => {
+      const dualTtsCompare = Boolean(opts?.dualTtsCompare);
+      const cloneSourceSpeaker = Boolean(opts?.cloneSourceSpeaker);
       void fetch('/api/queue/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -202,6 +207,8 @@ export function useWorkspaceActions({
           targetChapterMinutes: session.chapterTargetMinutes,
           customNote: session.customPromptNote,
           ttsEngine: engineSettings.ttsEngine,
+          ...(dualTtsCompare ? { dualTtsCompare: true } : {}),
+          ...(cloneSourceSpeaker ? { cloneSourceSpeaker: true } : {}),
           autoStart: true,
         }),
       })
@@ -219,7 +226,7 @@ export function useWorkspaceActions({
   );
 
   const handleEnqueueAudioTask = useCallback(
-    (file: File) => {
+    (file: File, opts?: { dualTtsCompare?: boolean }) => {
       const form = new FormData();
       form.append('file', file);
       form.append('presetId', session.selectedPresetId);
@@ -227,6 +234,7 @@ export function useWorkspaceActions({
       form.append('targetChapterMinutes', String(session.chapterTargetMinutes));
       form.append('customNote', session.customPromptNote);
       form.append('ttsEngine', engineSettings.ttsEngine);
+      if (opts?.dualTtsCompare) form.append('dualTtsCompare', 'true');
       form.append('autoStart', 'true');
       void fetch('/api/queue/audio-task', { method: 'POST', body: form })
         .then(applyQueueRes)
@@ -243,16 +251,23 @@ export function useWorkspaceActions({
   );
 
   const handleEnqueueTextTask = useCallback(
-    (payload: { title?: string; rawText: string; skipRewrite: boolean }) => {
+    (payload: {
+      title?: string;
+      rawText: string;
+      skipRewrite: boolean;
+      dualTtsCompare?: boolean;
+    }) => {
+      const { dualTtsCompare, ...rest } = payload;
       void fetch('/api/queue/text-task', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...payload,
+          ...rest,
           mode: session.podcastMode,
           targetChapterMinutes: session.chapterTargetMinutes,
           customNote: session.customPromptNote,
           ttsEngine: engineSettings.ttsEngine,
+          ...(dualTtsCompare ? { dualTtsCompare: true } : {}),
           autoStart: true,
         }),
       })

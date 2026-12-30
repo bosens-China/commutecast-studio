@@ -27,8 +27,8 @@ export function useMediaSessionSync(
     if (typeof MediaMetadata !== 'undefined') {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: playingEpisode.title,
-        artist: playingEpisode.sourceAuthor || '晨途播客工坊',
-        album: playingEpisode.branchLabel || 'CommuteCast Studio',
+        artist: playingEpisode.sourceAuthor || '耳畔播客',
+        album: playingEpisode.branchLabel || '耳畔播客',
         artwork: coverSrc ? [{ src: coverSrc }] : [],
       });
     }

@@ -116,7 +116,8 @@ export function ScriptEditorCard({
           <div className="py-12 text-center space-y-2 border border-dashed border-border rounded-lg">
             <p className="text-sm font-medium">脚本区暂无台词</p>
             <p className="text-xs text-muted-foreground">
-              在左侧运行站内 AI 生成，或导入外部 AI 返回的多章节稿件。
+              <span className="hidden lg:inline">在左侧</span>
+              运行站内 AI 生成，或导入外部 AI 返回的多章节稿件。
             </p>
           </div>
         ) : (

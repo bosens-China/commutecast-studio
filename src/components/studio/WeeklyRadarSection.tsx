@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ListPlus, Loader2, Sparkles } from 'lucide-react';
+import { ArrowRight, ListPlus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import type { RadarGroupId, RadarPayload, SettingsTab } from '../../types';
@@ -10,7 +10,7 @@ import { RadarVideoCard } from './RadarVideoCard';
 interface WeeklyRadarSectionProps {
   onEnqueueYouTubeUrls: (urls: string[]) => void;
   onOpenSettings: (tab: SettingsTab) => void;
-  onGoStudio?: () => void;
+  onGoTasks?: () => void;
 }
 
 async function fetchRadarPayload(
@@ -33,7 +33,7 @@ async function fetchRadarPayload(
 export function WeeklyRadarSection({
   onEnqueueYouTubeUrls,
   onOpenSettings,
-  onGoStudio,
+  onGoTasks,
 }: WeeklyRadarSectionProps) {
   const [payload, setPayload] = useState<RadarPayload | null>(null);
   const [group, setGroup] = useState<RadarGroupId | 'all'>('all');
@@ -43,7 +43,6 @@ export function WeeklyRadarSection({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [translating, setTranslating] = useState(false);
-  const [pickingAi, setPickingAi] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [selectedUrls, setSelectedUrls] = useState<Map<string, string>>(() => new Map());
   const [notice, setNotice] = useState<string | null>(null);
@@ -162,26 +161,6 @@ export function WeeklyRadarSection({
     }
   };
 
-  const handleAiPicks = async () => {
-    setPickingAi(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch('/api/radar/ai-picks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(month ? { month, minMinutes } : { days, minMinutes }),
-      });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(body.error || '生成 AI 精选失败');
-      await reloadRadar();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '生成 AI 精选失败');
-    } finally {
-      setPickingAi(false);
-    }
-  };
-
   const items = useMemo(() => payload?.items ?? [], [payload?.items]);
   const itemById = useMemo(() => new Map(items.map((i) => [i.videoId, i])), [items]);
 
@@ -208,10 +187,10 @@ export function WeeklyRadarSection({
     window.setTimeout(() => void reloadRadar().catch(() => {}), 800);
   };
 
-  const rangeDesc = month ? `${month.replace('-', '年')}月期` : `近 ${days} 天`;
+  const rangeDesc = month ? `${month.replace('-', '年')}月刊` : `近 ${days} 天`;
 
   return (
-    <div className="space-y-4 sm:space-y-6 min-w-0">
+    <div className="w-full flex flex-col gap-4 sm:gap-6 min-w-0">
       <RadarToolbar
         payload={payload}
         itemCount={items.length}
@@ -221,7 +200,6 @@ export function WeeklyRadarSection({
         minMinutes={minMinutes}
         refreshing={refreshing}
         translating={translating}
-        pickingAi={pickingAi}
         onChangeGroup={setGroup}
         onSelectRollingDays={(d) => {
           setMonth(null);
@@ -237,14 +215,10 @@ export function WeeklyRadarSection({
           setEnqueuedJustNow(false);
           void handleBatchTranslate();
         }}
-        onAiPicks={() => {
-          setEnqueuedJustNow(false);
-          void handleAiPicks();
-        }}
         onOpenManage={() => setManageOpen(true)}
       />
 
-      <div className="space-y-4">
+      <div className="flex flex-col gap-4">
         {payload && !payload.hasGeminiKey && payload.untranslatedCount > 0 && (
           <div className="rounded-lg bg-muted/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
@@ -268,57 +242,16 @@ export function WeeklyRadarSection({
         {notice && (
           <div className="rounded-lg border border-emerald-600/30 bg-emerald-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900 dark:text-emerald-200">
             <span>{notice}</span>
-            {enqueuedJustNow && onGoStudio && (
+            {enqueuedJustNow && onGoTasks && (
               <button
                 type="button"
-                onClick={onGoStudio}
+                onClick={onGoTasks}
                 className="inline-flex items-center gap-1 font-medium underline underline-offset-2 shrink-0"
               >
-                前往制作台查看队列
+                前往任务中心查看进度
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
-          </div>
-        )}
-
-        {payload && payload.aiPicks.length > 0 && (
-          <div className="rounded-xl bg-muted/50 border border-border/70 p-3.5 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-              <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
-              <span>AI 精选推荐</span>
-            </div>
-            <div className="divide-y divide-border/60">
-              {payload.aiPicks.map((pick) => {
-                const matched = itemById.get(pick.videoId);
-                const selected = selectedUrls.has(pick.videoId);
-                return (
-                  <div
-                    key={pick.videoId}
-                    className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-xs font-medium text-foreground break-words">
-                        {pick.title}
-                      </p>
-                      <p className="text-xs text-muted-foreground leading-relaxed break-words">
-                        {pick.reason}
-                      </p>
-                    </div>
-                    {matched && (
-                      <Button
-                        type="button"
-                        variant={selected ? 'default' : 'outline'}
-                        size="sm"
-                        onClick={() => toggleSelect(pick.videoId)}
-                        className="h-7 px-2.5 text-xs shrink-0"
-                      >
-                        {selected ? '已选' : '勾选'}
-                      </Button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
           </div>
         )}
 
@@ -349,19 +282,19 @@ export function WeeklyRadarSection({
           <Card className="py-14 text-center">
             <CardContent className="text-xs text-muted-foreground flex items-center justify-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              正在载入频道雷达…
+              正在载入期刊雷达…
             </CardContent>
           </Card>
         ) : items.length === 0 ? (
           <Card className="py-12 text-center">
-            <CardContent className="space-y-2">
+            <CardContent className="flex flex-col gap-2">
               <p className="text-sm font-medium text-foreground">
                 {refreshing ? '正在拉取精选频道最新长视频…' : `${rangeDesc}暂无符合条件的长视频`}
               </p>
               <p className="text-xs text-muted-foreground">
                 {refreshing
                   ? '拉取完成后若已配置 Gemini Key 会自动批量翻译中文标题与简介'
-                  : '可切换往期月份或选择「不限时长」，或点击右上角刷新。'}
+                  : '可切换往期月刊或选择「不限时长」，或点击右上角「拉取本期」。'}
               </p>
             </CardContent>
           </Card>

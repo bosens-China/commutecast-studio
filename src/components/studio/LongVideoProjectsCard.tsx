@@ -45,6 +45,13 @@ export function LongVideoProjectsCard({ projects, onOpenProject }: LongVideoProj
           const done = project.completedChapterCount;
           const pct = total > 0 ? Math.round((done / total) * 100) : 0;
           const showCover = Boolean(project.coverUrl && !failedCovers[project.id]);
+          const metaSummary = [
+            project.author?.trim(),
+            formatDurationCompact(project.durationSec),
+            formatCharCountCompact(project.charCount),
+          ]
+            .filter(Boolean)
+            .join(' · ');
 
           return (
             <div
@@ -91,27 +98,12 @@ export function LongVideoProjectsCard({ projects, onOpenProject }: LongVideoProj
                     </Badge>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                    {project.author && (
-                      <>
-                        <span className="truncate max-w-[140px]">{project.author}</span>
-                        <span aria-hidden="true">·</span>
-                      </>
-                    )}
-                    <span className="tabular-nums">
-                      {formatDurationCompact(project.durationSec)}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
-                      {formatCharCountCompact(project.charCount)}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground min-w-0">
+                    <span className="truncate tabular-nums max-w-full">{metaSummary}</span>
                     {total > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums font-medium text-foreground">
-                          已生成 {done} / {total} 章
-                        </span>
-                      </>
+                      <span className="tabular-nums font-medium text-foreground whitespace-nowrap shrink-0">
+                        已生成 {done} / {total} 章
+                      </span>
                     )}
                   </div>
 

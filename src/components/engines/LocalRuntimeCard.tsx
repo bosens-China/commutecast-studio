@@ -19,12 +19,16 @@ function formatMirrorLabel(mirror: ModelMirror): string {
   return 'HF 官方';
 }
 
-export function LocalRuntimeCard() {
+interface LocalRuntimeCardProps {
+  mirror: ModelMirror;
+  onChangeMirror: (mirror: ModelMirror) => void;
+}
+
+export function LocalRuntimeCard({ mirror, onChangeMirror }: LocalRuntimeCardProps) {
   const [runtime, setRuntime] = useState<LocalRuntimeStatusResponse | null>(null);
   const [logs, setLogs] = useState<RuntimeLogEntry[]>([]);
   const [showLogs, setShowLogs] = useState(false);
   const [busyRole, setBusyRole] = useState<'asr' | 'tts' | null>(null);
-  const [mirror, setMirror] = useState<ModelMirror>('modelscope');
   const [error, setError] = useState<string | null>(null);
 
   const applyRuntime = useCallback((data: LocalRuntimeStatusResponse) => {
@@ -119,7 +123,7 @@ export function LocalRuntimeCard() {
       ];
 
   const cycleMirror = () => {
-    setMirror((cur) => MIRROR_CYCLE[(MIRROR_CYCLE.indexOf(cur) + 1) % MIRROR_CYCLE.length]);
+    onChangeMirror(MIRROR_CYCLE[(MIRROR_CYCLE.indexOf(mirror) + 1) % MIRROR_CYCLE.length]);
   };
 
   return (
@@ -133,7 +137,7 @@ export function LocalRuntimeCard() {
           <CardDescription className="text-xs leading-relaxed">
             {isMlx
               ? '受控启停本机 mlx-audio（mlx_audio.server · 127.0.0.1），主服务退出时自动回收托管子进程。'
-              : '受控启停本机 Qwen3-TTS 本地克隆服务（默认优选 1.7B-Base，兼容 0.6B-Base），主服务退出时自动回收托管子进程。'}
+              : '受控启停本机 Qwen3-TTS 1.7B-Base 本地克隆服务，主服务退出时自动回收托管子进程。'}
           </CardDescription>
         </div>
 

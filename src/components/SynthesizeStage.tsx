@@ -10,6 +10,7 @@ import type {
   LocalTtsCapabilities,
   PodcastEpisode,
   PresetVoiceOption,
+  PronunciationHint,
   ScriptSegment,
   SpeakerVoiceConfig,
   TtsEngine,
@@ -25,8 +26,7 @@ import { requestDesignCustomVoice, requestEpisodeSynthesis } from './synthesize/
 import { VoiceBindingCard } from './synthesize/VoiceBindingCard';
 import {
   buildBindingOptions,
-  FALLBACK_GEMINI_PRESETS,
-  FALLBACK_MIMO_PRESETS,
+  isLocalModelCloningUnsupported,
   resolveAllSpeakerBindings,
   resolveBindingForSpeaker,
 } from './synthesize/voiceBindingUtils';
@@ -42,10 +42,10 @@ interface SynthesizeStageProps {
   videoMeta: VideoMeta | null;
   outline: string[];
   segments: ScriptSegment[];
+  pronunciationHints?: PronunciationHint[];
   speakerVoices: SpeakerVoiceConfig[];
   engineSettings: EngineSettings;
   voiceProfiles: VoiceProfile[];
-  mimoPresets: PresetVoiceOption[];
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
   latestEpisode: PodcastEpisode | null;
@@ -89,13 +89,14 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
     []
   );
 
-  const effectiveMimoPresets =
-    props.mimoPresets.length > 0 ? props.mimoPresets : FALLBACK_MIMO_PRESETS;
-  const effectiveGeminiPresets =
-    props.geminiPresets.length > 0 ? props.geminiPresets : FALLBACK_GEMINI_PRESETS;
   const localPresets = useMemo(
     () => props.localCapabilities?.presetVoices ?? [],
     [props.localCapabilities]
+  );
+  const activeLocalModel = props.localCapabilities?.model || engineSettings.ttsLocalModel;
+  const effectiveLocalVoiceProfiles = useMemo(
+    () => (isLocalModelCloningUnsupported(activeLocalModel) ? [] : voiceProfiles),
+    [activeLocalModel, voiceProfiles]
   );
 
   const bindingOptions = useMemo(
@@ -103,17 +104,11 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
       buildBindingOptions({
         ttsEngine: engineSettings.ttsEngine,
         voiceProfiles,
-        effectiveMimoPresets,
-        effectiveGeminiPresets,
+        geminiPresets: props.geminiPresets,
         localPresets,
+        localModel: activeLocalModel,
       }),
-    [
-      engineSettings.ttsEngine,
-      voiceProfiles,
-      effectiveMimoPresets,
-      effectiveGeminiPresets,
-      localPresets,
-    ]
+    [engineSettings.ttsEngine, voiceProfiles, props.geminiPresets, localPresets, activeLocalModel]
   );
 
   const unresolvedCustomSpeakers = useMemo(
@@ -152,17 +147,19 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
         speakerVoices,
         ttsEngine: engineSettings.ttsEngine,
         bindingOptions,
-        effectiveMimoPresets,
         voiceProfiles,
         localPresets,
+        localModel: activeLocalModel,
+        defaultHostVoiceId: engineSettings.defaultHostVoiceId,
       }),
     [
       speakerVoices,
       engineSettings.ttsEngine,
+      engineSettings.defaultHostVoiceId,
       bindingOptions,
-      effectiveMimoPresets,
       voiceProfiles,
       localPresets,
+      activeLocalModel,
     ]
   );
 
@@ -172,7 +169,7 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
         speakers: speakerVoices.map((s) => s.speaker),
         bindings: resolvedSpeakerBindings,
         ttsEngine: engineSettings.ttsEngine,
-        voiceProfiles,
+        voiceProfiles: effectiveLocalVoiceProfiles,
         localPresetCount: localPresets.length,
         unresolvedCustomSpeakers: unresolvedCustomSpeakers.map((s) => s.speaker),
       }),
@@ -180,7 +177,7 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
       speakerVoices,
       resolvedSpeakerBindings,
       engineSettings.ttsEngine,
-      voiceProfiles,
+      effectiveLocalVoiceProfiles,
       localPresets.length,
       unresolvedCustomSpeakers,
     ]
@@ -237,6 +234,7 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
         segments: validSegments,
         speakerBindings: resolvedSpeakerBindings,
         ttsEngine: engineSettings.ttsEngine,
+        pronunciationHints: props.pronunciationHints,
         allowSingleDefaultFallback: allowDuplicateVoices,
         allowDuplicateVoices,
       });
@@ -381,9 +379,10 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
             idx,
             ttsEngine: engineSettings.ttsEngine,
             bindingOptions,
-            effectiveMimoPresets,
             voiceProfiles,
             localPresets,
+            localModel: activeLocalModel,
+            defaultHostVoiceId: engineSettings.defaultHostVoiceId,
           })
         }
         onSwitchEngine={handleEngineSwitch}

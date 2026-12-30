@@ -136,7 +136,7 @@ export function WindowPreviewList({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant="default"
+            variant="outline"
             size="sm"
             className="h-8"
             onClick={() => void handleCopyAll()}

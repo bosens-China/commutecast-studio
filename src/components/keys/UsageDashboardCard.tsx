@@ -1,43 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, BarChart3, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { UsageRange, UsageSummary } from '../../types';
 import { sharedWsClient } from '../../utils/wsClient';
-
-function formatCny(val: number): string {
-  return `¥${val.toFixed(val < 0.1 && val > 0 ? 4 : 2)}`;
-}
-
-function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-}
-
-const OP_LABEL: Record<string, string> = {
-  asr: '语音转写',
-  rewrite: 'AI 改写',
-  tts: '语音合成',
-  voicedesign: '声线生成',
-  voiceclone: '声音克隆',
-};
+import { UsageChartsPanel } from './UsageChartsPanel';
+import { formatCny, formatTokens, formatUsageModelName, USAGE_OP_LABEL } from './usageFormatters';
 
 export function UsageDashboardCard() {
   const [range, setRange] = useState<UsageRange>('month');
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [showLogs, setShowLogs] = useState(false);
 
   const loadUsage = useCallback(async (targetRange: UsageRange) => {
     setLoading(true);
@@ -82,40 +67,47 @@ export function UsageDashboardCard() {
   const totalCachedTokens = summary?.totalCachedTokens ?? 0;
   const cacheSavedCostCny = summary?.cacheSavedCostCny ?? 0;
   const audioMinutes = (summary?.totalAudioMinutes ?? 0).toFixed(1);
+  const recentRecords = summary?.recentRecords ?? [];
 
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
+      <CardHeader className="flex flex-col gap-3 border-b pb-4">
         <div className="flex flex-col gap-0.5">
           <CardTitle className="text-sm flex items-center gap-1.5">
             <BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            本地用量与费用账本
+            Token 用量与费用看板
           </CardTitle>
           <CardDescription className="text-xs">
-            实时统计免费额度省下金额、上下文缓存命中节约、付费预估费用与自动接力次数（1 USD = 7.25
-            CNY）。
+            实时可视化统计 Token 消耗趋势、上下文缓存命中与费用分布（1 USD = 7.25 CNY）。
           </CardDescription>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
-          <Tabs value={range} onValueChange={(v) => setRange(v as UsageRange)}>
-            <TabsList className="group-data-horizontal/tabs:h-9 sm:group-data-horizontal/tabs:h-8 grid grid-cols-3 w-full sm:w-auto sm:inline-flex">
-              <TabsTrigger value="today" className="text-xs px-2.5">
+        <div className="flex flex-nowrap items-center justify-between gap-2 w-full">
+          <Tabs
+            value={range}
+            onValueChange={(v) => {
+              setRange(v as UsageRange);
+              setShowLogs(false);
+            }}
+          >
+            <TabsList className="group-data-horizontal/tabs:h-8 inline-flex">
+              <TabsTrigger value="today" className="text-xs px-2 sm:px-3">
                 今日
               </TabsTrigger>
-              <TabsTrigger value="month" className="text-xs px-2.5">
+              <TabsTrigger value="month" className="text-xs px-2 sm:px-3">
                 本月
               </TabsTrigger>
-              <TabsTrigger value="all" className="text-xs px-2.5">
+              <TabsTrigger value="all" className="text-xs px-2 sm:px-3">
                 全部
               </TabsTrigger>
             </TabsList>
           </Tabs>
-          <div className="flex items-center gap-2 justify-end">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="h-8 px-2 sm:px-2.5 text-xs whitespace-nowrap"
               disabled={loading}
               onClick={() => void loadUsage(range)}
             >
@@ -128,8 +120,9 @@ export function UsageDashboardCard() {
             </Button>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
+              className="h-8 px-2 sm:px-2.5 text-xs whitespace-nowrap"
               disabled={resetting}
               onClick={() => void handleReset()}
             >
@@ -140,7 +133,7 @@ export function UsageDashboardCard() {
         </div>
       </CardHeader>
 
-      <CardContent className="pt-4 space-y-6">
+      <CardContent className="pt-4 flex flex-col gap-5">
         {summary?.budgetExceeded && (
           <Alert>
             <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
@@ -152,14 +145,15 @@ export function UsageDashboardCard() {
           </Alert>
         )}
 
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {/* Compact 4-KPI Bar */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
             <div className="text-xs text-muted-foreground">免费累计省下</div>
             <div className="text-lg font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
               {formatCny(summary?.savedCostCny ?? 0)}
             </div>
             <div className="text-xs text-muted-foreground tabular-nums">
-              {summary?.freeCalls ?? 0} 免费 / {summary?.localCalls ?? 0} 本地
+              {summary?.freeCalls ?? 0} 免费 · {summary?.localCalls ?? 0} 本地
             </div>
           </div>
 
@@ -169,7 +163,17 @@ export function UsageDashboardCard() {
               {formatCny(summary?.estimatedCostCny ?? 0)}
             </div>
             <div className="text-xs text-muted-foreground tabular-nums">
-              {summary?.paidCalls ?? 0} 次付费调用
+              {summary?.paidCalls ?? 0} 次付费 · 接力 {summary?.failoverCount ?? 0} 次
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
+            <div className="text-xs text-muted-foreground">总 Token / 音频</div>
+            <div className="text-lg font-semibold tabular-nums text-foreground">
+              {formatTokens(totalTokens)}
+            </div>
+            <div className="text-xs text-muted-foreground tabular-nums">
+              {audioMinutes} 分钟音频
             </div>
           </div>
 
@@ -186,104 +190,43 @@ export function UsageDashboardCard() {
               命中 {formatTokens(totalCachedTokens)} Token
             </div>
           </div>
-
-          <div className="rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
-            <div className="text-xs text-muted-foreground">免费→付费接力</div>
-            <div className="text-lg font-semibold tabular-nums text-foreground">
-              {summary?.failoverCount ?? 0} 次
-            </div>
-            <div className="text-xs text-muted-foreground">超限或拥堵自动切</div>
-          </div>
-
-          <div className="col-span-2 lg:col-span-1 rounded-lg bg-muted/45 p-3.5 flex flex-col gap-1">
-            <div className="text-xs text-muted-foreground">Token / 音频时长</div>
-            <div className="text-lg font-semibold tabular-nums text-foreground">
-              {formatTokens(totalTokens)}
-            </div>
-            <div className="text-xs text-muted-foreground tabular-nums">
-              {audioMinutes} 分钟音频
-            </div>
-          </div>
         </div>
 
-        {summary && summary.byModel.length > 0 && (
-          <div className="space-y-2.5">
-            <div className="text-xs font-medium text-muted-foreground">按模型分布</div>
+        {/* Visual Charts: Trend + Breakdown */}
+        <UsageChartsPanel summary={summary} />
 
-            {/* H5 stacked summary rows (zero horizontal swipe) */}
-            <div className="md:hidden divide-y divide-border border-t border-b border-border">
-              {summary.byModel.map((row) => (
-                <div key={`m-${row.provider}-${row.model}`} className="py-3 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="font-mono text-xs font-medium text-foreground truncate">
-                      {row.model}
-                    </span>
-                    <span className="text-xs tabular-nums text-muted-foreground shrink-0">
-                      {row.calls} 次 · {formatTokens(row.inputTokens + row.outputTokens)} Token
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                    <span className="text-emerald-600 dark:text-emerald-400">
-                      省下 {formatCny(row.savedCostCny)}
-                      {(row.cachedTokens ?? 0) > 0
-                        ? ` · 缓存 ${formatTokens(row.cachedTokens ?? 0)}`
-                        : ''}
-                    </span>
-                    <span className="text-foreground">付费 {formatCny(row.estimatedCostCny)}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* PC/Tablet data table */}
-            <div className="hidden md:block border-t border-b border-border overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-2">模型</TableHead>
-                    <TableHead className="text-right">调用</TableHead>
-                    <TableHead className="text-right">Token</TableHead>
-                    <TableHead className="text-right">缓存命中</TableHead>
-                    <TableHead className="text-right">省下</TableHead>
-                    <TableHead className="text-right pr-2">预估费用</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {summary.byModel.map((row) => (
-                    <TableRow key={`${row.provider}-${row.model}`}>
-                      <TableCell className="pl-2 font-mono text-xs">{row.model}</TableCell>
-                      <TableCell className="text-right tabular-nums text-xs">{row.calls}</TableCell>
-                      <TableCell className="text-right tabular-nums text-xs">
-                        {formatTokens(row.inputTokens + row.outputTokens)}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
-                        {(row.cachedTokens ?? 0) > 0 ? formatTokens(row.cachedTokens ?? 0) : '—'}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums text-xs text-emerald-600 dark:text-emerald-400">
-                        {formatCny(row.savedCostCny)}
-                      </TableCell>
-                      <TableCell className="text-right pr-2 tabular-nums text-xs">
-                        {formatCny(row.estimatedCostCny)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+        {/* Collapsible Raw Call Logs (collapsed by default) */}
+        <div className="border-t border-border pt-3 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground tabular-nums">
+              原始调用明细（共 {recentRecords.length} 条）
+            </span>
+            {recentRecords.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => setShowLogs((prev) => !prev)}
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                {showLogs ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    收起明细
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    展开明细
+                  </>
+                )}
+              </Button>
+            )}
           </div>
-        )}
 
-        <div className="space-y-2.5">
-          <div className="text-xs font-medium text-muted-foreground tabular-nums">
-            最近调用明细（共 {summary?.recentRecords.length ?? 0} 条）
-          </div>
-          {!summary || summary.recentRecords.length === 0 ? (
-            <div className="rounded-lg bg-muted/35 py-8 text-center text-xs text-muted-foreground">
-              当前时间范围内暂无调用记录。
-            </div>
-          ) : (
-            <div className="border-t border-b border-border divide-y divide-border max-h-64 overflow-y-auto">
-              {summary.recentRecords.slice(0, 50).map((rec) => (
+          {showLogs && recentRecords.length > 0 && (
+            <div className="border-t border-b border-border divide-y divide-border max-h-80 overflow-y-auto">
+              {recentRecords.map((rec) => (
                 <div
                   key={rec.id}
                   className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
@@ -309,10 +252,10 @@ export function UsageDashboardCard() {
                             : '本地'}
                     </span>
                     <span className="font-medium text-foreground">
-                      {OP_LABEL[rec.operation] || rec.operation}
+                      {USAGE_OP_LABEL[rec.operation] || rec.operation}
                     </span>
-                    <span className="font-mono text-xs text-muted-foreground truncate">
-                      {rec.model}
+                    <span className="text-xs text-muted-foreground truncate" title={rec.model}>
+                      {formatUsageModelName(rec.model)}
                     </span>
                     {rec.searchUsed && (
                       <span className="text-xs text-blue-600 dark:text-blue-400">+搜索</span>

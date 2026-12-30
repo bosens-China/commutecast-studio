@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BUILTIN_PROMPT_PRESETS,
   DEFAULT_VOICE_SPEAKER,
-  buildOptimizationPrompt,
   buildSkillPromptPackage,
   chunkScriptForTts,
   createWavFromPcm,
@@ -101,7 +99,7 @@ test('buildSkillPromptPackage injects dynamic context and switches to 2-step flo
   assert.ok(shortPkg.includes('保留内存对比数据'));
   assert.ok(shortPkg.includes('可用音色数量：2'));
   assert.ok(shortPkg.includes('主播（沉稳清晰）'));
-  assert.ok(shortPkg.includes('直接按 Skill v2 协议生成约 30–60 分钟'));
+  assert.ok(shortPkg.includes('直接按 Skill v2 协议生成约 30–45 分钟'));
   assert.ok(!shortPkg.includes('先输出章节规划菜单'));
 
   const longPkg = buildSkillPromptPackage({
@@ -258,41 +256,25 @@ test('extractShortDescriptionFromHtml decodes escaped YouTube description string
   assert.equal(extractShortDescriptionFromHtml('<html>no description</html>'), undefined);
 });
 
-test('buildOptimizationPrompt includes preset instructions, custom note, title, description, and transcript', () => {
-  const out = buildOptimizationPrompt(
-    BUILTIN_PROMPT_PRESETS[0],
-    '原始字幕文本示例',
-    '多讲一点显卡显存细节',
-    '测试视频标题',
-    '这是视频简介章节：00:00 开场与 Qwen3-ASR 实测'
-  );
-  assert.ok(out.includes('〔主播〕'));
-  assert.ok(out.includes('代码/架构图/对比图听觉转译'));
-  assert.ok(out.includes('多讲一点显卡显存细节'));
-  assert.ok(out.includes('测试视频标题'));
-  assert.ok(out.includes('00:00 开场与 Qwen3-ASR 实测'));
-  assert.ok(out.includes('原始字幕文本示例'));
-});
-
 test('estimateSpeechMinutes calculates realistic durations for Chinese, English, and bilingual transcripts', () => {
   assert.equal(estimateSpeechMinutes(''), 0);
   assert.equal(estimateSpeechMinutes('   '), 0);
 
-  // 240 Chinese chars -> ~1 min; 480 Chinese chars -> ~2 min
-  assert.equal(estimateSpeechMinutes('今天早上开车听播客非常轻松。'.repeat(18)), 1);
-  assert.equal(estimateSpeechMinutes('今天早上开车听播客非常轻松。'.repeat(37)), 2);
+  // 310 Chinese chars -> ~1 min; 620 Chinese chars -> ~2 min
+  assert.equal(estimateSpeechMinutes('今天早上开车听播客非常轻松。'.repeat(24)), 1);
+  assert.equal(estimateSpeechMinutes('今天早上开车听播客非常轻松。'.repeat(48)), 2);
 
-  // 1500 English words (~8k-9k chars) -> ~10 min (NOT 35+ min from dividing chars by 240)
+  // 1500 English words (~8k-9k chars) -> ~10 min
   const englishTranscript = 'hello world testing speech duration words '.repeat(250); // 1500 words
   assert.equal(estimateSpeechMinutes(englishTranscript), 10);
 
-  // Mixed: 240 CJK chars (1 min) + 300 English words (2 min) -> 3 min
-  const mixed = `${'晨途播客测试文字'.repeat(30)} ${'word '.repeat(300)}`;
+  // Mixed: 310 CJK chars (1 min) + 300 English words (2 min) -> 3 min
+  const mixed = `${'晨途播客测试文字'.repeat(39)} ${'word '.repeat(300)}`;
   assert.equal(estimateSpeechMinutes(mixed), 3);
 
   // Backwards compatibility for estimateReadingMinutes
   assert.equal(estimateReadingMinutes(0), 0);
-  assert.equal(estimateReadingMinutes(480), 2);
+  assert.equal(estimateReadingMinutes(620), 2);
 });
 
 test('parseChapterPodcastScript strips accidental AI thinking preamble before canonical headings', () => {
@@ -323,21 +305,21 @@ I should keep the tone conversational and remove visual references.
   );
 });
 
-test('buildSkillPromptPackage injects chapter target duration budget and 30-60 min continuation guidance', () => {
+test('buildSkillPromptPackage injects chapter target duration budget and 30-45 min continuation guidance', () => {
   const pkg10 = buildSkillPromptPackage({
     transcript: '测试素材内容',
     targetChapterMinutes: 10,
   });
-  assert.ok(pkg10.includes('2,800 字'));
+  assert.ok(pkg10.includes('3,100 字'));
   assert.ok(pkg10.includes('切勿硬拆'));
-  assert.ok(!pkg10.includes('30–60 分钟长章防截断策略'));
+  assert.ok(!pkg10.includes('30–45 分钟长章防截断策略'));
 
   const pkg30 = buildSkillPromptPackage({
     transcript: '测试素材内容',
     targetChapterMinutes: 30,
   });
-  assert.ok(pkg30.includes('8,400 字'));
-  assert.ok(pkg30.includes('30–60 分钟长章防截断策略'));
+  assert.ok(pkg30.includes('9,300 字'));
+  assert.ok(pkg30.includes('30–45 分钟长章防截断策略'));
   assert.ok(pkg30.includes('上半'));
   assert.ok(pkg30.includes('下半'));
 });
@@ -381,11 +363,11 @@ protocol: commutecast-v2
 title: ViteConf 2026 核心精华
 mode: dual
 mode_reason: 原演讲概念密集，双人追问更适合开车理解
-engine_hint: mimo
+engine_hint: local
 target_minutes: 20
 cast:
   - role: 主播
-    voice_id: 白桦
+    voice_id: Vivian
     persona: 沉稳清晰，擅长搭结构
   - role: 搭档
     voice_id: custom:curious_engineer
@@ -406,10 +388,10 @@ cast:
   assert.equal(doc.podcastTitle, 'ViteConf 2026 核心精华');
   assert.equal(doc.mode, 'dual');
   assert.equal(doc.modeReason, '原演讲概念密集，双人追问更适合开车理解');
-  assert.equal(doc.engineHint, 'mimo');
+  assert.equal(doc.engineHint, 'local');
   assert.equal(doc.targetMinutes, 20);
   assert.equal(doc.cast?.length, 2);
-  assert.equal(doc.cast?.[0].voiceId, '白桦');
+  assert.equal(doc.cast?.[0].voiceId, 'Vivian');
   assert.equal(doc.cast?.[1].voiceId, 'custom:curious_engineer');
   assert.equal(doc.cast?.[1].voiceDesignPrompt, '二十多岁明快女声，语速略快，充满好奇心');
 
@@ -420,16 +402,16 @@ cast:
 });
 
 test('buildSkillPromptPackage v2 injects voice catalog and allowCustomVoiceProposal rules', () => {
-  const mimoPkg = buildSkillPromptPackage({
+  const localPkg = buildSkillPromptPackage({
     transcript: '测试单人演讲',
-    engineHint: 'mimo',
+    engineHint: 'local',
     allowCustomVoiceProposal: true,
-    voicePersonas: [{ name: '白桦', voiceId: '白桦', description: '沉稳男声' }],
+    voicePersonas: [{ name: 'Vivian', voiceId: 'Vivian', description: '沉稳男声' }],
   });
-  assert.ok(mimoPkg.includes('protocol: commutecast-v2'));
-  assert.ok(mimoPkg.includes('voice_id="白桦"'));
-  assert.ok(mimoPkg.includes('自定义声线提案：允许'));
-  assert.ok(mimoPkg.includes('严禁在单人素材中擅自使用 `multi`'));
+  assert.ok(localPkg.includes('protocol: commutecast-v2'));
+  assert.ok(localPkg.includes('voice_id="Vivian"'));
+  assert.ok(localPkg.includes('自定义声线提案：允许'));
+  assert.ok(localPkg.includes('严禁在单人素材中擅自使用 `multi`'));
 
   const geminiPkg = buildSkillPromptPackage({
     transcript: '测试单人演讲',

@@ -25,6 +25,8 @@ import { sharedWsClient } from '../../utils/wsClient';
 
 interface ModelDownloadCardProps {
   hardware: HardwareProfile;
+  mirror: ModelMirror;
+  onChangeMirror: (mirror: ModelMirror) => void;
   activeTtsModel: string;
   activeAsrModel: string;
   onSelectModel: (role: 'tts' | 'asr', modelId: string) => void;
@@ -39,12 +41,13 @@ function formatSpeed(bytesPerSec: number): string {
 
 export function ModelDownloadCard({
   hardware,
+  mirror,
+  onChangeMirror,
   activeTtsModel,
   activeAsrModel,
   onSelectModel,
 }: ModelDownloadCardProps) {
   const [models, setModels] = useState<RecommendedModel[]>([]);
-  const [mirror, setMirror] = useState<ModelMirror>('modelscope');
   const [downloadState, setDownloadState] = useState<DownloadProgressPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -160,7 +163,7 @@ export function ModelDownloadCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={mirror} onValueChange={(v) => setMirror(v as ModelMirror)}>
+          <Tabs value={mirror} onValueChange={(v) => onChangeMirror(v as ModelMirror)}>
             <TabsList className="h-8 grid grid-cols-3">
               <TabsTrigger value="modelscope" className="text-xs px-2">
                 ModelScope

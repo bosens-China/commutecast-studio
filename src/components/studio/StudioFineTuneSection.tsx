@@ -8,6 +8,7 @@ import type {
   PodcastChapter,
   PodcastEpisode,
   PresetVoiceOption,
+  PronunciationHint,
   RewriteQualityReport,
   ScriptSegment,
   SettingsTab,
@@ -37,7 +38,6 @@ interface StudioFineTuneSectionProps {
   readiness: ReadinessSummary;
   voiceProfiles: VoiceProfile[];
   voiceNames: string[];
-  mimoPresets: PresetVoiceOption[];
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
   hasGeminiPaidKey: boolean;
@@ -55,6 +55,7 @@ interface StudioFineTuneSectionProps {
       modeReason?: string;
       qualityReport?: RewriteQualityReport | null;
       cast?: PodcastCastMember[];
+      pronunciationHints?: PronunciationHint[];
     }
   ) => void;
   onSelectChapter: (chapterId: string) => void;
@@ -79,7 +80,6 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
     readiness,
     voiceProfiles,
     voiceNames,
-    mimoPresets,
     geminiPresets,
     localCapabilities,
     hasGeminiPaidKey,
@@ -238,10 +238,10 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
           videoMeta={session.videoMeta}
           outline={session.outline}
           segments={session.segments}
+          pronunciationHints={session.pronunciationHints}
           speakerVoices={session.speakerVoices}
           engineSettings={engineSettings}
           voiceProfiles={voiceProfiles}
-          mimoPresets={mimoPresets}
           geminiPresets={geminiPresets}
           localCapabilities={localCapabilities}
           latestEpisode={latestEpisode}

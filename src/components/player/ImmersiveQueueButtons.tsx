@@ -1,5 +1,7 @@
 import {
   ArrowRight,
+  FileText,
+  ListChecks,
   ListMusic,
   Pause,
   Play,
@@ -18,12 +20,14 @@ import { formatTimestamp } from '../../utils/podcastPipeline';
 interface ImmersivePlayModeButtonProps {
   playMode: PlayMode;
   onCyclePlayMode: () => void;
+  iconOnly?: boolean;
   className?: string;
 }
 
 export function ImmersivePlayModeButton({
   playMode,
   onCyclePlayMode,
+  iconOnly = false,
   className,
 }: ImmersivePlayModeButtonProps) {
   const info = PLAY_MODE_LABELS[playMode];
@@ -33,14 +37,14 @@ export function ImmersivePlayModeButton({
     <Button
       type="button"
       variant="ghost"
-      size="sm"
+      size={iconOnly ? 'icon-sm' : 'sm'}
       onClick={onCyclePlayMode}
       aria-label={`播放模式：${info.label}，点击切换`}
-      title={info.label}
+      title={`播放模式：${info.label}`}
       className={className}
     >
-      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-      <span>{info.shortLabel}</span>
+      <Icon className={iconOnly ? 'h-4 w-4' : 'h-3.5 w-3.5'} aria-hidden="true" />
+      {!iconOnly && <span>{info.shortLabel}</span>}
     </Button>
   );
 }
@@ -154,7 +158,7 @@ export function ImmersiveMobileDock({
           className={ghostTextClassName}
         >
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          15 秒
+          <span>-15s</span>
         </Button>
         <Button
           type="button"
@@ -177,7 +181,7 @@ export function ImmersiveMobileDock({
           aria-label="前进 15 秒"
           className={ghostTextClassName}
         >
-          15 秒
+          <span>+15s</span>
           <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
         <Button
@@ -215,9 +219,19 @@ export function ImmersiveMobileDock({
           size="sm"
           onClick={() => onRightTabChange(rightTab === 'lyrics' ? 'outline' : 'lyrics')}
           aria-label={rightTab === 'lyrics' ? '切换至核心提纲' : '切换至同步台词'}
-          className="h-8 px-2.5 text-xs font-medium rounded-full bg-foreground/[0.07] text-foreground/80 hover:text-foreground hover:bg-foreground/12 shrink-0"
+          className="h-8 px-2.5 text-xs font-normal rounded-full border border-foreground/15 bg-transparent text-foreground/75 hover:text-foreground hover:bg-foreground/[0.06] shrink-0"
         >
-          {rightTab === 'lyrics' ? '台词' : '提纲'}
+          {rightTab === 'lyrics' ? (
+            <>
+              <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>看提纲</span>
+            </>
+          ) : (
+            <>
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>看台词</span>
+            </>
+          )}
         </Button>
         <ImmersiveQueueButton
           count={playQueueCount}

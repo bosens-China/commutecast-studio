@@ -66,8 +66,8 @@ export function useAppWorkspace() {
     if (sync.voiceProfiles.length > 0) {
       return sync.voiceProfiles.map((v) => `${v.name}（${v.persona}）`);
     }
-    if (engineSettings.ttsEngine === 'mimo' && sync.mimoPresets.length > 0) {
-      return sync.mimoPresets.slice(0, 4).map((p) => p.label);
+    if (engineSettings.ttsEngine === 'gemini' && sync.geminiPresets.length > 0) {
+      return sync.geminiPresets.slice(0, 4).map((p) => p.label);
     }
     if (engineSettings.ttsEngine === 'local' && sync.localCapabilities?.presetVoices.length) {
       return sync.localCapabilities.presetVoices.map((p) => p.label);
@@ -78,7 +78,7 @@ export function useAppWorkspace() {
   }, [
     sync.voiceProfiles,
     engineSettings.ttsEngine,
-    sync.mimoPresets,
+    sync.geminiPresets,
     sync.localCapabilities,
     session.speakerVoices,
   ]);
@@ -119,7 +119,6 @@ export function useAppWorkspace() {
     setProjects: sync.setProjects,
     refreshProjects: sync.refreshProjects,
     voiceProfiles: sync.voiceProfiles,
-    mimoPresets: sync.mimoPresets,
     geminiPresets: sync.geminiPresets,
     localCapabilities: sync.localCapabilities,
     queueState: sync.queueState,

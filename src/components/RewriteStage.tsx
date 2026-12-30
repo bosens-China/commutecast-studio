@@ -9,6 +9,7 @@ import type {
   PodcastCastMember,
   PodcastChapter,
   PodcastMode,
+  PronunciationHint,
   RewriteModel,
   RewriteQualityReport,
   ScriptSegment,
@@ -68,6 +69,7 @@ interface RewriteStageProps {
       modeReason?: string;
       qualityReport?: RewriteQualityReport | null;
       cast?: PodcastCastMember[];
+      pronunciationHints?: PronunciationHint[];
     }
   ) => void;
   onSelectChapter: (chapterId: string) => void;
@@ -150,7 +152,7 @@ export function RewriteStage(props: RewriteStageProps) {
     }
     const first = doc.chapters[0];
     const resolvedTitle =
-      doc.podcastTitle || podcastTitle.trim() || videoTitle.trim() || '晨途精选播客';
+      doc.podcastTitle || podcastTitle.trim() || videoTitle.trim() || '耳畔精选播客';
     setSearchInfo(null);
     setGenerateError(null);
     props.onApplyChapters(resolvedTitle, doc.chapters, first.id, {

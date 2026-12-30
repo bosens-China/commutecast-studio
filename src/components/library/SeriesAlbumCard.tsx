@@ -133,39 +133,11 @@ export function SeriesAlbumCard({
                   </div>
                 )}
 
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/55 to-transparent" />
 
-                <div
-                  className={cn(
-                    'absolute top-2.5 right-2.5 flex items-center justify-between gap-2 min-w-0',
-                    selectionMode ? 'left-11' : 'left-2.5'
-                  )}
-                >
-                  <Badge
-                    variant="secondary"
-                    className="min-w-0 shrink max-w-[90%] bg-black/70 text-white border border-white/15 backdrop-blur-xs gap-1"
-                  >
-                    <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate tabular-nums">{badgeText}</span>
-                  </Badge>
-                </div>
-
-                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                  <span className="rounded-md bg-black/70 px-1.5 py-0.5 text-xs text-white/95 tabular-nums backdrop-blur-xs">
-                    共 {formatTimestamp(series.totalDurationSec)}
-                  </span>
-                  {selectionMode && selectedCount > 0 ? (
-                    <span className="rounded-md bg-primary/90 px-1.5 py-0.5 text-xs font-medium text-primary-foreground tabular-nums">
-                      {partiallySelected
-                        ? `已选 ${selectedCount} / ${series.episodeCount} 期`
-                        : `已选 ${series.episodeCount} 期`}
-                    </span>
-                  ) : isSeriesPlaying ? (
-                    <span className="rounded-md bg-primary/90 px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
-                      连播中
-                    </span>
-                  ) : null}
-                </div>
+                <span className="absolute bottom-2.5 right-2.5 z-10 rounded-md bg-black/65 px-1.5 py-0.5 text-xs text-white tabular-nums backdrop-blur-sm">
+                  共 {formatTimestamp(series.totalDurationSec)}
+                </span>
               </button>
             </div>
 
@@ -174,6 +146,23 @@ export function SeriesAlbumCard({
               onClick={selectionMode ? undefined : () => onOpenDrawer(series)}
               className="p-4 flex-1 flex flex-col gap-1.5 min-w-0 text-left hover:bg-muted/20 transition-colors"
             >
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <Badge variant="secondary" className="min-w-0 shrink max-w-full gap-1 text-xs">
+                  <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate tabular-nums">{badgeText}</span>
+                </Badge>
+                {selectionMode && selectedCount > 0 ? (
+                  <Badge variant="default" className="tabular-nums text-xs shrink-0">
+                    {partiallySelected
+                      ? `已选 ${selectedCount} / ${series.episodeCount} 期`
+                      : `已选 ${series.episodeCount} 期`}
+                  </Badge>
+                ) : isSeriesPlaying ? (
+                  <Badge variant="default" className="text-xs shrink-0">
+                    连播中
+                  </Badge>
+                ) : null}
+              </div>
               <h2 className="text-sm font-semibold leading-snug text-foreground line-clamp-2">
                 {series.title}
               </h2>
@@ -194,75 +183,77 @@ export function SeriesAlbumCard({
 
             <div
               className={cn(
-                'px-2.5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-nowrap items-center justify-between gap-2',
+                'px-3 py-2.5 border-t border-border/70 bg-muted/20 flex flex-nowrap items-center justify-between gap-2',
                 selectionMode && 'pointer-events-none opacity-50'
               )}
             >
-              <div className="flex items-center gap-1.5 shrink-0">
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                className="h-8 px-3.5 text-xs"
+                onClick={() => onPlaySeries(series)}
+              >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                播放
+              </Button>
+
+              <div className="flex items-center gap-1 shrink-0">
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="ghost"
                   size="sm"
-                  className="h-8 px-2.5 text-xs"
+                  className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                   onClick={() => onOpenDrawer(series)}
                 >
                   <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                   展开章节
                 </Button>
-                <Button
-                  type="button"
-                  variant={isSeriesPlaying ? 'default' : 'outline'}
-                  size="sm"
-                  className="h-8 px-2.5 text-xs"
-                  onClick={() => onPlaySeries(series)}
-                >
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  连播
-                </Button>
-              </div>
 
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`更多系列操作「${series.title}」`}
-                      title="更多操作"
-                    />
-                  }
-                >
-                  <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" side="top" className="w-auto min-w-48">
-                  <DropdownMenuItem onClick={() => onPlaySeries(series)}>
-                    <Play aria-hidden="true" />
-                    从头连播本系列
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => onOpenDrawer(series)}>
-                    <Layers aria-hidden="true" />
-                    展开全部章节
-                  </DropdownMenuItem>
-                  {onOpenProject && (
-                    <DropdownMenuItem onClick={() => onOpenProject(series.projectId)}>
-                      <BookOpen aria-hidden="true" />
-                      查看所属章节本
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="h-8 w-8"
+                        aria-label={`更多系列操作「${series.title}」`}
+                        title="更多操作"
+                      />
+                    }
+                  >
+                    <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" side="top" className="w-auto min-w-48">
+                    <DropdownMenuItem onClick={() => onPlaySeries(series)}>
+                      <Play aria-hidden="true" />
+                      从头连播本系列
                     </DropdownMenuItem>
-                  )}
-                  {hasSourceUrl && (
-                    <DropdownMenuItem onClick={() => openSafeExternalUrl(series.sourceUrl)}>
-                      <ExternalLink aria-hidden="true" />
-                      打开原网页
+                    <DropdownMenuItem onClick={() => onOpenDrawer(series)}>
+                      <Layers aria-hidden="true" />
+                      展开全部章节
                     </DropdownMenuItem>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onClick={() => onDeleteSeries(series)}>
-                    <Trash2 aria-hidden="true" />
-                    删除整套系列音频（共 {series.episodeCount} 期）
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                    {onOpenProject && (
+                      <DropdownMenuItem onClick={() => onOpenProject(series.projectId)}>
+                        <BookOpen aria-hidden="true" />
+                        查看所属章节本
+                      </DropdownMenuItem>
+                    )}
+                    {hasSourceUrl && (
+                      <DropdownMenuItem onClick={() => openSafeExternalUrl(series.sourceUrl)}>
+                        <ExternalLink aria-hidden="true" />
+                        打开原网页
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onClick={() => onDeleteSeries(series)}>
+                      <Trash2 aria-hidden="true" />
+                      删除整套系列音频（共 {series.episodeCount} 期）
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
           </Card>
         </div>

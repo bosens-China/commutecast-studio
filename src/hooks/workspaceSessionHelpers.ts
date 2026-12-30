@@ -7,7 +7,6 @@ import type {
   WorkflowSession,
 } from '../types';
 import {
-  BUILTIN_PROMPT_PRESETS,
   extractUniqueSpeakers,
   formatScriptAsTaggedText,
   syncSpeakerVoiceConfigs,
@@ -22,12 +21,13 @@ export function createInitialSession(): WorkflowSession {
     experimentB: null,
     directText: null,
     activeSource: null,
-    selectedPresetId: BUILTIN_PROMPT_PRESETS[0].id,
+    selectedPresetId: 'default',
     podcastMode: 'auto',
     chapterTargetMinutes: 45,
     rewriteModel: 'gemini-3.5-flash-lite',
     enableSearch: false,
     customPromptNote: '',
+    dualTtsCompare: false,
     windowMinutes: 45,
     cookiesBrowser: 'none',
     activeJobId: null,
@@ -131,7 +131,7 @@ export function applyCastAndHintsToVoices(
         proposedVoiceId: undefined,
       };
     }
-    return { ...v, style, mimoVoice: voiceId, localVoice: voiceId, proposedVoiceId: undefined };
+    return { ...v, style, localVoice: voiceId, proposedVoiceId: undefined };
   });
 }
 
@@ -143,11 +143,17 @@ export function buildSessionFromEpisode(
   const syncedVoices = syncSpeakerVoiceConfigs(extractUniqueSpeakers(ep.segments), []).map((v) => {
     const b = ep.speakerBindings?.find((item) => item.speaker === v.speaker);
     if (!b) return v;
+    const validBindingSource =
+      b.source === 'voice-library' ||
+      b.source === 'gemini-preset' ||
+      b.source === 'local-preset' ||
+      b.source === 'local-default'
+        ? b.source
+        : undefined;
     return {
       ...v,
-      bindingSource: b.source,
+      bindingSource: validBindingSource,
       voiceProfileId: b.source === 'voice-library' ? b.voiceId : undefined,
-      mimoVoice: b.source === 'mimo-preset' ? b.voiceId : v.mimoVoice,
       localVoice: b.source === 'local-preset' ? b.voiceId : v.localVoice,
       cloudVoice:
         b.source === 'gemini-preset'

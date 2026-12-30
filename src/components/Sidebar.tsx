@@ -1,14 +1,12 @@
 import { useId } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Headphones, Radar, Settings, Sparkles, Users } from 'lucide-react';
+import { Headphones, ListTodo, Radar, Settings, Sparkles } from 'lucide-react';
 import { cn } from 'cn';
 import type { AppView, EngineSettings } from '../types';
 
 export interface SidebarProps {
   activeView: AppView;
   episodeCount: number;
-  episodeGroupCount?: number;
-  voiceCount: number;
   queuePendingCount: number;
   queueRunning: boolean;
   readinessLoading: boolean;
@@ -51,13 +49,11 @@ export function BrandWaveformIcon({ className }: { className?: string }) {
   );
 }
 
-type NavRoutePath = '/studio' | '/radar' | '/library' | '/voices' | '/settings';
+type NavRoutePath = '/radar' | '/studio' | '/tasks' | '/library' | '/settings';
 
 export function Sidebar({
   activeView,
   episodeCount,
-  episodeGroupCount,
-  voiceCount,
   queuePendingCount,
   queueRunning,
   readinessLoading,
@@ -65,11 +61,6 @@ export function Sidebar({
   engineSettings,
   onOpenQuickSetup,
 }: SidebarProps) {
-  const libraryBadge =
-    episodeGroupCount !== undefined && episodeGroupCount !== episodeCount
-      ? `${episodeGroupCount}/${episodeCount}`
-      : String(episodeGroupCount ?? episodeCount);
-
   const navItems: Array<{
     view: AppView;
     to: NavRoutePath;
@@ -81,7 +72,7 @@ export function Sidebar({
     {
       view: 'radar',
       to: '/radar',
-      label: '精选雷达',
+      label: '期刊雷达',
       icon: Radar,
     },
     {
@@ -89,6 +80,12 @@ export function Sidebar({
       to: '/studio',
       label: '制作台',
       icon: Sparkles,
+    },
+    {
+      view: 'tasks',
+      to: '/tasks',
+      label: '任务中心',
+      icon: ListTodo,
       badge:
         queueRunning || queuePendingCount > 0
           ? queueRunning
@@ -102,43 +99,39 @@ export function Sidebar({
       to: '/library',
       label: '播客库',
       icon: Headphones,
-      badge: libraryBadge,
-    },
-    {
-      view: 'voices',
-      to: '/voices',
-      label: '音色库',
-      icon: Users,
-      badge: String(voiceCount),
+      badge: String(episodeCount),
     },
   ];
 
   const isSettingsActive = activeView === 'settings';
-  const ttsShort =
-    engineSettings.ttsEngine === 'mimo'
-      ? 'MiMo'
-      : engineSettings.ttsEngine === 'local'
-        ? '本地'
-        : 'Gemini';
+  const ttsShort = engineSettings.ttsEngine === 'local' ? '本地' : 'Gemini';
   const asrShort = engineSettings.asrMode === 'local' ? '本地' : '云端';
   const engineSummary = ttsShort === asrShort ? ttsShort : `${ttsShort} · ${asrShort}`;
 
   return (
     <aside className="hidden lg:block w-60 shrink-0 h-screen sticky top-0 border-r border-sidebar-border">
-      <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+      <div className="flex h-full flex-col bg-sidebar backdrop-blur-xl text-sidebar-foreground">
         {/* Brand */}
         <Link
           to="/radar"
-          className="flex h-14 items-center gap-2.5 px-4 border-b border-sidebar-border hover:bg-sidebar-accent/40 transition-colors"
+          className="flex h-14 items-center gap-2.5 px-4 border-b border-sidebar-border/80 hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors"
         >
           <BrandWaveformIcon />
-          <span className="font-semibold text-sm tracking-tight whitespace-nowrap truncate">
-            晨途播客工坊
-          </span>
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <span className="font-semibold text-sm tracking-tight whitespace-nowrap truncate">
+              耳畔播客
+            </span>
+            <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0">
+              EarFlow
+            </span>
+          </div>
         </Link>
 
         {/* Primary Navigation */}
-        <nav aria-label="主工作台导航" className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        <nav
+          aria-label="主工作台导航"
+          className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1"
+        >
           {navItems.map(({ view, to, label, icon: Icon, badge, highlightBadge }) => {
             const isActive = activeView === view;
             return (
@@ -146,10 +139,10 @@ export function Sidebar({
                 key={view}
                 to={to}
                 className={cn(
-                  'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
+                  'w-full flex items-center justify-between gap-2 px-3 h-9 rounded-[10px] text-sm transition-colors',
                   isActive
                     ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                    : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
+                    : 'text-muted-foreground hover:bg-black/[0.04] dark:hover:bg-white/[0.06] hover:text-sidebar-foreground'
                 )}
               >
                 <span className="flex items-center gap-2.5 whitespace-nowrap min-w-0">
@@ -174,14 +167,14 @@ export function Sidebar({
         </nav>
 
         {/* Footer: Unified Settings + Environment Status */}
-        <div className="p-3 border-t border-sidebar-border space-y-1.5">
+        <div className="p-3 border-t border-sidebar-border flex flex-col gap-1.5">
           <Link
             to="/settings"
             className={cn(
-              'w-full flex items-center justify-between gap-2 px-2.5 h-9 rounded-md text-sm transition-colors',
+              'w-full flex items-center justify-between gap-2 px-3 h-9 rounded-[10px] text-sm transition-colors',
               isSettingsActive
                 ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
+                : 'text-muted-foreground hover:bg-black/[0.04] dark:hover:bg-white/[0.06] hover:text-sidebar-foreground'
             )}
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap min-w-0">

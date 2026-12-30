@@ -47,15 +47,20 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
         setConfig(data);
         setOutputDir(data.outputDir || '');
         setWindowMinutes(data.defaultWindowMinutes || 45);
+        const resolvedTtsEngine =
+          data.ttsEngine === 'local' || data.ttsEngine === 'gemini'
+            ? data.ttsEngine
+            : data.ttsMode === 'local'
+              ? 'local'
+              : 'gemini';
         onSyncedFromServer?.({
           asrMode: data.asrMode,
           asrLocalBaseUrl: data.asrLocalBaseUrl,
           asrLocalModel: data.asrLocalModel,
-          ttsEngine: data.ttsEngine ?? (data.ttsMode === 'local' ? 'local' : 'mimo'),
-          ttsMode: data.ttsMode,
+          ttsEngine: resolvedTtsEngine,
+          ttsMode: resolvedTtsEngine === 'local' ? 'local' : 'cloud',
           ttsLocalBaseUrl: data.ttsLocalBaseUrl,
           ttsLocalModel: data.ttsLocalModel,
-          mimoModel: data.mimoModel ?? 'mimo-v2.5-tts',
           preferredHardware: data.preferredHardware,
         });
       })
@@ -129,10 +134,10 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
       <CardHeader className="border-b pb-4">
         <CardTitle className="text-sm flex items-center gap-1.5">
           <FolderCog className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          输出目录与密钥状态概览
+          输出目录与基础配置
         </CardTitle>
         <CardDescription className="text-xs">
-          所有 API Key 已统一收口到「密钥与用量」页面管理（支持免费/付费双 Key 无缝接力）。
+          配置成品 MP3 输出目录与外部 AI 长字幕分窗时长。
         </CardDescription>
       </CardHeader>
 
@@ -166,7 +171,7 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
         <div className="rounded-lg bg-muted/45 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
           <span className="font-medium text-foreground">单章成片时长策略</span>
           <span className="text-muted-foreground">
-            30–60 分钟深度播客 · AI 依内容密度自适应（后台分节精写，短素材按原长不注水）
+            短片按原长不注水 · 超长视频自动拆为 30–45 分钟深度系列章节
           </span>
         </div>
 
@@ -174,7 +179,7 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
           <div className="space-y-0.5 min-w-0">
             <div className="text-xs font-medium text-foreground">默认输入分窗时长</div>
             <p className="text-xs text-muted-foreground">
-              仅用于外部 AI 分窗导出长字幕的切片大小（不影响站内 30–60 分钟自适应成片）。
+              仅用于外部 AI 分窗导出长字幕的切片大小（不影响站内 30–45 分钟自适应成片）。
             </p>
           </div>
           <Tabs
@@ -222,18 +227,6 @@ export function BackendConfigCard({ onSyncedFromServer, onOpenKeysView }: Backen
                 }
               >
                 {config?.hasGeminiPaidKey ? '已配置' : '未配置'}
-              </strong>
-            </span>
-            <span className="text-muted-foreground">
-              小米 MiMo：
-              <strong
-                className={
-                  config?.hasMimoApiKey
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-foreground'
-                }
-              >
-                {config?.hasMimoApiKey ? '已配置' : '未配置'}
               </strong>
             </span>
           </div>

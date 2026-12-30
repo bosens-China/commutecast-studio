@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Headphones,
   Loader2,
@@ -31,6 +34,8 @@ export function ProjectChapterRow({
   onPlayEpisode,
   onOpenImmersive,
 }: ProjectChapterRowProps) {
+  const [expanded, setExpanded] = useState(false);
+
   const isBusy = chapter.status === 'queued' || chapter.status === 'running';
   const isCompleted = chapter.status === 'completed';
   const isFailed = chapter.status === 'failed';
@@ -46,11 +51,25 @@ export function ProjectChapterRow({
   );
   const aiEstMinutes = chapter.recommendedMinutes ?? chapter.estimatedMinutes;
   const checkboxId = `chapter-check-${chapter.id}`;
+  const hasDetails = Boolean(
+    chapter.summary || chapter.densityReason || chapter.outline.length > 0
+  );
+  const showExpandButton = hasDetails || isCompleted;
+
+  const metaParts = [
+    timeRangeLabel,
+    typeof aiEstMinutes === 'number' && aiEstMinutes > 0
+      ? `约 ${Math.round(aiEstMinutes)} 分钟`
+      : null,
+    modeLabel,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div
       className={cn(
-        'p-4 sm:px-5 flex flex-col gap-3 transition-colors',
+        'px-4 sm:px-5 py-3 flex flex-col gap-2 transition-colors',
         selected && 'bg-primary/[0.04]',
         isBusy && 'bg-muted/25'
       )}
@@ -66,31 +85,30 @@ export function ProjectChapterRow({
           />
         </div>
 
-        <div className="flex flex-col gap-1.5 min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span className="text-xs font-medium text-muted-foreground tabular-nums shrink-0">
+        <div className="flex flex-col gap-1 min-w-0 flex-1">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="text-xs font-medium text-muted-foreground tabular-nums whitespace-nowrap shrink-0">
               第 {chapter.chapterIndex} 章
             </span>
-            <span className="text-xs text-muted-foreground tabular-nums shrink-0">
-              {timeRangeLabel}
-            </span>
-            {typeof aiEstMinutes === 'number' && aiEstMinutes > 0 && (
-              <Badge
-                variant="outline"
-                title={
-                  chapter.densityReason || `AI 依内容密度建议约 ${Math.round(aiEstMinutes)} 分钟`
-                }
-                className="min-w-0 shrink font-normal tabular-nums text-muted-foreground"
-              >
-                <span className="truncate">预计约 {Math.round(aiEstMinutes)} 分钟</span>
-              </Badge>
-            )}
-            {modeLabel && (
-              <Badge variant="secondary" className="min-w-0 shrink font-normal">
-                <span className="truncate">{modeLabel}</span>
-              </Badge>
-            )}
-            <Badge variant="outline" className={cn('min-w-0 shrink gap-1', statusMeta.badgeClass)}>
+            <label
+              htmlFor={checkboxId}
+              title={chapter.title}
+              className={cn(
+                'text-sm font-medium leading-snug text-foreground min-w-0',
+                expanded ? 'break-words' : 'truncate',
+                !isBusy && 'cursor-pointer'
+              )}
+            >
+              {chapter.title}
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground min-w-0">
+            <span className="tabular-nums truncate max-w-full">{metaParts}</span>
+            <Badge
+              variant="outline"
+              className={cn('min-w-0 shrink gap-1 py-0 h-5', statusMeta.badgeClass)}
+            >
               {chapter.status === 'completed' && (
                 <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
               )}
@@ -107,102 +125,18 @@ export function ProjectChapterRow({
             </Badge>
           </div>
 
-          <label
-            htmlFor={checkboxId}
-            className={cn(
-              'text-sm font-semibold leading-snug text-foreground break-words',
-              !isBusy && 'cursor-pointer'
-            )}
-          >
-            {chapter.title}
-          </label>
-
-          {chapter.summary && (
-            <p className="text-xs leading-relaxed text-muted-foreground">{chapter.summary}</p>
-          )}
-
-          {chapter.densityReason && (
-            <p className="text-xs leading-relaxed text-muted-foreground/80">
-              时长依据：{chapter.densityReason}
-            </p>
-          )}
-
-          {chapter.outline.length > 0 && (
-            <ul className="flex flex-col gap-1 pl-4 list-disc text-xs text-muted-foreground">
-              {chapter.outline.slice(0, 4).map((item, idx) => (
-                <li key={`${chapter.id}-o-${idx}`} className="leading-relaxed">
-                  {item}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {isFailed && chapter.errorMessage && (
-            <div className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive flex items-start gap-1.5">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-              <span className="break-words">{chapter.errorMessage}</span>
-            </div>
+          {!expanded && isFailed && chapter.errorMessage && (
+            <p className="text-xs text-destructive line-clamp-1">{chapter.errorMessage}</p>
           )}
         </div>
 
-        {(isCompleted || isFailed) && (
-          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-            {isCompleted && linkedEpisode && onPlayEpisode && (
-              <Button
-                type="button"
-                size="sm"
-                variant="default"
-                onClick={() => onPlayEpisode(linkedEpisode)}
-              >
-                <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
-                试听
-              </Button>
-            )}
-            {isCompleted && linkedEpisode && onOpenImmersive && (
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label={`沉浸播放「${chapter.title}」`}
-                title="沉浸播放"
-                onClick={() => onOpenImmersive(linkedEpisode)}
-              >
-                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            )}
-            {isCompleted && (
-              <Button
-                type="button"
-                size="sm"
-                variant={selected ? 'secondary' : 'outline'}
-                onClick={() => onToggleSelect(chapter.id, !selected)}
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                {selected ? '已选重做' : '重新生成'}
-              </Button>
-            )}
-            {isFailed && (
-              <Button
-                type="button"
-                size="sm"
-                variant={selected ? 'secondary' : 'outline'}
-                onClick={() => onToggleSelect(chapter.id, !selected)}
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                {selected ? '已选重试' : '勾选重试'}
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {(isCompleted || isFailed) && (
-        <div className="flex sm:hidden flex-wrap items-center gap-2 pl-7">
+        <div className="flex items-center gap-1 shrink-0">
           {isCompleted && linkedEpisode && onPlayEpisode && (
             <Button
               type="button"
               size="sm"
               variant="default"
+              className="h-8 px-2.5 whitespace-nowrap"
               onClick={() => onPlayEpisode(linkedEpisode)}
             >
               <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
@@ -212,12 +146,14 @@ export function ProjectChapterRow({
           {isCompleted && linkedEpisode && onOpenImmersive && (
             <Button
               type="button"
-              size="sm"
-              variant="outline"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`沉浸播放「${chapter.title}」`}
+              title="沉浸播放"
+              className="hidden sm:inline-flex"
               onClick={() => onOpenImmersive(linkedEpisode)}
             >
               <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              沉浸播放
             </Button>
           )}
           {isCompleted && (
@@ -225,10 +161,11 @@ export function ProjectChapterRow({
               type="button"
               size="sm"
               variant={selected ? 'secondary' : 'outline'}
+              className="hidden sm:inline-flex h-8 whitespace-nowrap"
               onClick={() => onToggleSelect(chapter.id, !selected)}
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              {selected ? '已选重做' : '重新生成'}
+              {selected ? '已选重做' : '重做'}
             </Button>
           )}
           {isFailed && (
@@ -236,11 +173,84 @@ export function ProjectChapterRow({
               type="button"
               size="sm"
               variant={selected ? 'secondary' : 'outline'}
+              className="h-8 px-2.5 whitespace-nowrap"
               onClick={() => onToggleSelect(chapter.id, !selected)}
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              {selected ? '已选重试' : '勾选重试'}
+              {selected ? '已选重试' : '重试'}
             </Button>
+          )}
+          {showExpandButton && (
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-expanded={expanded}
+              aria-label={expanded ? '收起章节详情' : '展开章节详情'}
+              title={expanded ? '收起章节详情' : '展开章节详情'}
+              className="h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
+              onClick={() => setExpanded((prev) => !prev)}
+            >
+              {expanded ? (
+                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              )}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="pl-7 flex flex-col gap-2 pt-1 border-t border-border/50 text-xs text-muted-foreground">
+          {chapter.summary && <p className="leading-relaxed">{chapter.summary}</p>}
+
+          {chapter.outline.length > 0 && (
+            <ul className="flex flex-col gap-1 pl-4 list-disc">
+              {chapter.outline.slice(0, 6).map((item, idx) => (
+                <li key={`${chapter.id}-o-${idx}`} className="leading-relaxed">
+                  {item}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {chapter.densityReason && (
+            <p className="leading-relaxed text-muted-foreground/80">
+              时长依据：{chapter.densityReason}
+            </p>
+          )}
+
+          {isFailed && chapter.errorMessage && (
+            <div className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive flex items-start gap-1.5">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="break-words">{chapter.errorMessage}</span>
+            </div>
+          )}
+
+          {isCompleted && (
+            <div className="flex sm:hidden flex-wrap items-center gap-2 pt-1">
+              {linkedEpisode && onOpenImmersive && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onOpenImmersive(linkedEpisode)}
+                >
+                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  沉浸播放
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant={selected ? 'secondary' : 'outline'}
+                onClick={() => onToggleSelect(chapter.id, !selected)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                {selected ? '已选重做' : '重新生成'}
+              </Button>
+            </div>
           )}
         </div>
       )}

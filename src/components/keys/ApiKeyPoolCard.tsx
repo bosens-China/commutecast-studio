@@ -49,7 +49,6 @@ const POLICY_OPTIONS: Array<{ value: GeminiKeyPolicy; label: string; desc: strin
 export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps) {
   const [freeInput, setFreeInput] = useState('');
   const [paidInput, setPaidInput] = useState('');
-  const [mimoInput, setMimoInput] = useState('');
   const [budgetInput, setBudgetInput] = useState<string>(String(config?.monthlyBudgetCny ?? 0));
   const [policy, setPolicy] = useState<GeminiKeyPolicy>(
     config?.geminiKeyPolicy ?? 'free-first-fallback-paid'
@@ -72,7 +71,6 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
   const [testing, setTesting] = useState<Record<TestProvider, boolean>>({
     'gemini-free': false,
     'gemini-paid': false,
-    mimo: false,
   });
   const [testResults, setTestResults] = useState<Partial<Record<TestProvider, TestResultState>>>(
     {}
@@ -115,15 +113,13 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
     };
     if (freeInput.trim()) payload.geminiFreeApiKey = freeInput.trim();
     if (paidInput.trim()) payload.geminiPaidApiKey = paidInput.trim();
-    if (mimoInput.trim()) payload.mimoApiKey = mimoInput.trim();
     if (!(await submitPatch(payload, '密钥池与接力策略已安全保存至 ~/.commutecast/config.json。')))
       return;
     setFreeInput('');
     setPaidInput('');
-    setMimoInput('');
   };
 
-  const handleClearKey = async (field: 'geminiFreeApiKey' | 'geminiPaidApiKey' | 'mimoApiKey') => {
+  const handleClearKey = async (field: 'geminiFreeApiKey' | 'geminiPaidApiKey') => {
     await submitPatch({ [field]: '' }, '已清除配置文件中的对应密钥（环境变量若存在仍会生效）。');
   };
 
@@ -173,10 +169,11 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
       <CardHeader className="border-b pb-4">
         <CardTitle className="text-sm flex items-center gap-1.5">
           <KeyRound className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          API 密钥池与接力策略（仅保存在本机 ~/.commutecast/config.json）
+          API 密钥池与接力策略
         </CardTitle>
         <CardDescription className="text-xs">
-          接口永不回传明文密钥；环境变量优先级高于配置文件。留空保存不会覆盖现有 Key。
+          密钥仅保存在本机配置且接口永不回传明文；环境变量优先级高于配置文件，留空保存不覆盖现有
+          Key。
         </CardDescription>
       </CardHeader>
 
@@ -227,23 +224,6 @@ export function ApiKeyPoolCard({ config, onConfigUpdated }: ApiKeyPoolCardProps)
             onChange={setPaidInput}
             onTest={() => void handleTestKey('gemini-paid', paidInput)}
             onClear={() => void handleClearKey('geminiPaidApiKey')}
-          />
-
-          <ApiKeyRow
-            id="mimo-key-pool"
-            title="小米 MiMo API Key"
-            badge="限免 ¥0"
-            badgeClass="border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
-            configured={Boolean(config?.hasMimoApiKey)}
-            source={config?.mimoKeySource ?? 'none'}
-            masked={config?.mimoApiKeyMasked ?? ''}
-            value={mimoInput}
-            placeholder="粘贴 MiMo Key（留空不变）"
-            testing={testing.mimo}
-            testResult={testResults.mimo}
-            onChange={setMimoInput}
-            onTest={() => void handleTestKey('mimo', mimoInput)}
-            onClear={() => void handleClearKey('mimoApiKey')}
           />
         </div>
 

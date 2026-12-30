@@ -16,7 +16,7 @@ function makeEpisode(
     sourceAuthor: 'Tester',
     createdAt: 1000,
     durationSec: 120,
-    engineLabel: 'MiMo',
+    engineLabel: 'Gemini TTS',
     speakers: ['主播'],
     outline: [],
     segments: [],

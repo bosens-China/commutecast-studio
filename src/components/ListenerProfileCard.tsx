@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, RotateCcw, Sparkles, UserRound } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Pencil,
+  RotateCcw,
+  Sparkles,
+  UserRound,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
@@ -38,6 +46,7 @@ export function ListenerProfileCard({ config, onConfigUpdated }: ListenerProfile
   const savedProfile = config?.listenerProfile ?? '';
   const [draft, setDraft] = useState(savedProfile);
   const [prevSavedProfile, setPrevSavedProfile] = useState(savedProfile);
+  const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -48,7 +57,8 @@ export function ListenerProfileCard({ config, onConfigUpdated }: ListenerProfile
   }
 
   const trimmedDraft = draft.trim();
-  const isDirty = trimmedDraft !== savedProfile.trim();
+  const savedTrimmed = savedProfile.trim();
+  const isDirty = trimmedDraft !== savedTrimmed;
 
   const persistProfile = async (nextValue: string) => {
     if (saving) return;
@@ -73,6 +83,7 @@ export function ListenerProfileCard({ config, onConfigUpdated }: ListenerProfile
       }
       setDraft(nextValue.trim());
       setSavedNotice(true);
+      setEditing(false);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : '网络异常，保存失败。');
     } finally {
@@ -80,113 +91,163 @@ export function ListenerProfileCard({ config, onConfigUpdated }: ListenerProfile
     }
   };
 
+  const handleCancelEdit = () => {
+    setDraft(savedProfile);
+    setErrorText(null);
+    setEditing(false);
+  };
+
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <UserRound className="h-4 w-4 text-foreground shrink-0" aria-hidden="true" />
             <CardTitle className="text-base">听众背景与讲解偏好</CardTitle>
           </div>
-          {saving ? (
-            <span
-              role="status"
-              aria-live="polite"
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0"
-            >
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              保存中…
-            </span>
-          ) : savedNotice && !isDirty ? (
-            <span
-              role="status"
-              aria-live="polite"
-              className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 shrink-0"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              已生效
-            </span>
-          ) : null}
+          <div className="flex items-center gap-2 shrink-0">
+            {saving ? (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                保存中…
+              </span>
+            ) : savedNotice && !isDirty ? (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                已生效
+              </span>
+            ) : null}
+            {!editing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8"
+                onClick={() => {
+                  setDraft(savedProfile);
+                  setErrorText(null);
+                  setEditing(true);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                编辑画像
+              </Button>
+            )}
+          </div>
         </div>
         <CardDescription>
-          写下你的知识背景与喜欢的讲解尺度（如哪些常识不用科普、哪些底层/跨界概念需要先铺垫）。保存后自动注入内置改写与外部
-          Gemini / AI Studio 协作提示词，仅存于本机配置。
+          写下你的知识背景与讲解尺度，保存后自动注入内置改写与外部 AI 提示词。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground mr-1">
-            <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-            一键填入示例：
-          </span>
-          {LISTENER_PROFILE_TEMPLATES.map((tpl) => (
-            <Button
-              key={tpl.id}
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={saving}
-              onClick={() => {
-                setDraft(tpl.text);
+        {!editing ? (
+          savedTrimmed ? (
+            <div className="rounded-lg bg-muted/45 px-3.5 py-2.5 flex flex-col gap-1.5">
+              <p className="text-sm text-foreground/90 leading-relaxed line-clamp-3">
+                {savedTrimmed}
+              </p>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                已全局启用 · {savedTrimmed.length} 字
+              </span>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              当前未自定义听众画像，默认使用通用讲解尺度。点击右上角「编辑画像」可一键套用模板或自定义。
+            </p>
+          )
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground mr-1">
+                <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                一键填入示例：
+              </span>
+              {LISTENER_PROFILE_TEMPLATES.map((tpl) => (
+                <Button
+                  key={tpl.id}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => {
+                    setDraft(tpl.text);
+                    setSavedNotice(false);
+                    setErrorText(null);
+                  }}
+                >
+                  {tpl.label}
+                </Button>
+              ))}
+            </div>
+
+            <Textarea
+              aria-label="听众背景与讲解偏好"
+              value={draft}
+              maxLength={MAX_LISTENER_PROFILE_CHARS}
+              onChange={(e) => {
+                setDraft(e.target.value);
                 setSavedNotice(false);
                 setErrorText(null);
               }}
-            >
-              {tpl.label}
-            </Button>
-          ))}
-        </div>
+              rows={4}
+              placeholder="例如：我是前端开发者，懂应用层后端与 AI。常规开发概念不用科普，但涉及底层原理或财经/医学等跨领域话题时，请先用 15 秒拆清关键名词并用生活类比铺垫，拒绝无铺垫术语轰炸。"
+              className="min-h-24 text-sm leading-relaxed"
+            />
 
-        <Textarea
-          aria-label="听众背景与讲解偏好"
-          value={draft}
-          maxLength={MAX_LISTENER_PROFILE_CHARS}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setSavedNotice(false);
-            setErrorText(null);
-          }}
-          rows={4}
-          placeholder="例如：我是前端开发者，懂应用层后端与 AI。常规开发概念不用科普，但涉及底层原理或财经/医学等跨领域话题时，请先用 15 秒拆清关键名词并用生活类比铺垫，拒绝无铺垫术语轰炸。"
-          className="min-h-24 text-sm leading-relaxed"
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {trimmedDraft.length} / {MAX_LISTENER_PROFILE_CHARS} 字
-            {savedProfile.trim() ? ' · 已全局启用' : ' · 留空则使用通用默认讲解尺度'}
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            {(draft.trim() || savedProfile.trim()) && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={saving}
-                onClick={() => {
-                  if (!savedProfile.trim()) {
-                    setDraft('');
-                    setSavedNotice(false);
-                    setErrorText(null);
-                    return;
-                  }
-                  void persistProfile('');
-                }}
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                清空恢复默认
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              disabled={saving || !isDirty}
-              onClick={() => void persistProfile(draft)}
-            >
-              保存画像
-            </Button>
-          </div>
-        </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {trimmedDraft.length} / {MAX_LISTENER_PROFILE_CHARS} 字
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {(trimmedDraft || savedTrimmed) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => {
+                      if (!savedTrimmed) {
+                        setDraft('');
+                        setSavedNotice(false);
+                        setErrorText(null);
+                        return;
+                      }
+                      void persistProfile('');
+                    }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    清空恢复默认
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={handleCancelEdit}
+                >
+                  取消
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={saving || !isDirty}
+                  onClick={() => void persistProfile(draft)}
+                >
+                  保存画像
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
 
         {errorText && (
           <p role="alert" className="flex items-center gap-1.5 text-xs text-destructive">

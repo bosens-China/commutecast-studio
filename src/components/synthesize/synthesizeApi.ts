@@ -1,5 +1,6 @@
 import type {
   PodcastEpisode,
+  PronunciationHint,
   ScriptSegment,
   SpeakerBinding,
   SpeakerVoiceConfig,
@@ -47,6 +48,7 @@ export async function requestEpisodeSynthesis(params: {
   segments: ScriptSegment[];
   speakerBindings: SpeakerBinding[];
   ttsEngine: TtsEngine;
+  pronunciationHints?: PronunciationHint[];
   allowSingleDefaultFallback: boolean;
   allowDuplicateVoices?: boolean;
 }): Promise<PodcastEpisode> {
@@ -54,7 +56,7 @@ export async function requestEpisodeSynthesis(params: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      title: params.title.trim() || params.videoMeta?.title || '晨途播客单集',
+      title: params.title.trim() || params.videoMeta?.title || '耳畔播客单集',
       originalTitle: params.videoMeta?.originalTitle,
       coverPath: params.videoMeta?.coverPath,
       coverUrl: params.videoMeta?.coverUrl,
@@ -64,6 +66,9 @@ export async function requestEpisodeSynthesis(params: {
       segments: params.segments,
       speakerBindings: params.speakerBindings,
       ttsEngine: params.ttsEngine,
+      ...(params.pronunciationHints?.length
+        ? { pronunciationHints: params.pronunciationHints }
+        : {}),
       allowSingleDefaultFallback: params.allowSingleDefaultFallback,
       allowDuplicateVoices: params.allowDuplicateVoices,
     }),

@@ -21,6 +21,16 @@ interface SourceComparisonAndPreviewProps {
   onProceedToRewrite: () => void;
 }
 
+function formatDisplaySourceNote(note?: string): string {
+  if (!note) return '';
+  return note
+    .replace(/已从任务\s+[a-z0-9_-]+\s+自动恢复完整原文/i, '已从本机任务自动恢复完整原文')
+    .replace(/\s*[·•]\s*(?:任务\s*)?(?:yt|asr|job)-[a-z0-9_-]+/gi, '')
+    .replace(/\b(?:yt|asr|job)-[a-z0-9_-]{4,}\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function SourceComparisonAndPreview({
   availableSources,
   activeSource,
@@ -90,13 +100,17 @@ export function SourceComparisonAndPreview({
       {activeResult && (
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
-            <div className="space-y-1">
+            <div className="flex flex-col gap-1">
               <CardTitle className="text-sm">当前选定原文预览</CardTitle>
               <CardDescription className="text-xs flex flex-wrap items-center gap-1.5">
-                <span>{activeResult.sourceNote}</span>
-                <span>·</span>
+                {formatDisplaySourceNote(activeResult.sourceNote) && (
+                  <>
+                    <span>{formatDisplaySourceNote(activeResult.sourceNote)}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
                 <span className="tabular-nums">{activeResult.charCount.toLocaleString()} 字</span>
-                <span>·</span>
+                <span aria-hidden="true">·</span>
                 <span className="tabular-nums">
                   {activeResult.durationSec && activeResult.durationSec > 0
                     ? `时长 ${formatTimestamp(activeResult.durationSec)}`

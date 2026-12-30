@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronUp, Users } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import type { EngineSettings } from '../types';
+import type { EngineSettings, ModelMirror } from '../types';
 import { BackendConfigCard } from './engines/BackendConfigCard';
 import { DoctorCard } from './engines/DoctorCard';
 import { EngineSwitcherCards } from './engines/EngineSwitcherCards';
@@ -27,6 +27,10 @@ export function EngineSettingsView({
   const [showLocalCards, setShowLocalCards] = useState(
     settings.asrMode === 'local' || settings.ttsEngine === 'local'
   );
+  const [manualMirror, setManualMirror] = useState<ModelMirror | null>(null);
+  const defaultMirror: ModelMirror =
+    settings.preferredHardware === 'm1-pro' ? 'hf-mirror' : 'modelscope';
+  const mirror = manualMirror ?? defaultMirror;
   const isCloudOnly = settings.asrMode === 'cloud' && settings.ttsEngine !== 'local';
 
   const syncEnginePatch = useCallback(
@@ -44,7 +48,6 @@ export function EngineSettingsView({
       }
       if (patch.ttsLocalBaseUrl !== undefined) persistable.ttsLocalBaseUrl = patch.ttsLocalBaseUrl;
       if (patch.ttsLocalModel !== undefined) persistable.ttsLocalModel = patch.ttsLocalModel;
-      if (patch.mimoModel !== undefined) persistable.mimoModel = patch.mimoModel;
       if (patch.preferredHardware !== undefined)
         persistable.preferredHardware = patch.preferredHardware;
       if (Object.keys(persistable).length > 0) {
@@ -67,9 +70,11 @@ export function EngineSettingsView({
 
   const localRuntimeContent = (
     <div className="space-y-6">
-      <LocalRuntimeCard />
+      <LocalRuntimeCard mirror={mirror} onChangeMirror={setManualMirror} />
       <ModelDownloadCard
         hardware={settings.preferredHardware}
+        mirror={mirror}
+        onChangeMirror={setManualMirror}
         activeTtsModel={settings.ttsLocalModel}
         activeAsrModel={settings.asrLocalModel}
         onSelectModel={(role, modelId) =>
@@ -80,16 +85,21 @@ export function EngineSettingsView({
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold tracking-tight">引擎切换与本机硬件部署</h2>
           <p className="text-sm text-muted-foreground">
-            支持小米 MiMo-V2.5（限免默认）、本地代理 TTS 与 Gemini TTS 三引擎自由切换，配置落盘于
-            ~/.commutecast/config.json。
+            支持 Gemini 云端与本地语音引擎切换，修改后自动保存。
           </p>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={onOpenVoiceLibrary}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start sm:self-center shrink-0"
+          onClick={onOpenVoiceLibrary}
+        >
           <Users className="h-3.5 w-3.5" aria-hidden="true" />
           前往音色库管理
         </Button>
@@ -98,6 +108,7 @@ export function EngineSettingsView({
       <DoctorCard
         asrBaseUrl={settings.asrLocalBaseUrl}
         ttsBaseUrl={settings.ttsLocalBaseUrl}
+        mirror={mirror}
         isCloudOnly={isCloudOnly}
       />
 

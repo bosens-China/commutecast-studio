@@ -1,23 +1,17 @@
-import type { PresetVoiceOption, SpeakerVoiceConfig, TtsEngine, VoiceProfile } from '../../types';
+import type {
+  PresetVoiceOption,
+  SpeakerBinding,
+  SpeakerVoiceConfig,
+  TtsEngine,
+  VoiceProfile,
+} from '../../types';
 
 export type BindingOption = {
   value: string;
-  source: 'voice-library' | 'mimo-preset' | 'gemini-preset' | 'local-preset' | 'local-default';
+  source: SpeakerBinding['source'];
   voiceId: string;
   label: string;
 };
-
-export const FALLBACK_MIMO_PRESETS: PresetVoiceOption[] = [
-  { id: 'mimo_default', label: 'mimo_default · 默认', engine: 'mimo', tone: '自然平衡' },
-  { id: '冰糖', label: '冰糖', engine: 'mimo', tone: '清亮活泼' },
-  { id: '茉莉', label: '茉莉', engine: 'mimo', tone: '温柔知性' },
-  { id: '苏打', label: '苏打', engine: 'mimo', tone: '轻快少年' },
-  { id: '白桦', label: '白桦', engine: 'mimo', tone: '沉稳男声' },
-  { id: 'Mia', label: 'Mia', engine: 'mimo', tone: '英文自然女声' },
-  { id: 'Chloe', label: 'Chloe', engine: 'mimo', tone: '英文活力女声' },
-  { id: 'Milo', label: 'Milo', engine: 'mimo', tone: '英文沉稳男声' },
-  { id: 'Dean', label: 'Dean', engine: 'mimo', tone: '英文低沉男声' },
-];
 
 export const FALLBACK_GEMINI_PRESETS: PresetVoiceOption[] = [
   { id: 'Kore', label: 'Kore · 知性主播', engine: 'gemini', tone: '清晰沉稳' },
@@ -27,35 +21,36 @@ export const FALLBACK_GEMINI_PRESETS: PresetVoiceOption[] = [
   { id: 'Zephyr', label: 'Zephyr · 温和讲述', engine: 'gemini', tone: '柔和舒缓' },
 ];
 
+export function isLocalModelCloningUnsupported(model?: string): boolean {
+  const lower = (model ?? '').toLowerCase();
+  return (
+    lower.includes('customvoice') ||
+    lower.includes('custom-voice') ||
+    lower.includes('voicedesign') ||
+    lower.includes('voice-design')
+  );
+}
+
 export function buildBindingOptions(params: {
   ttsEngine: TtsEngine;
   voiceProfiles: VoiceProfile[];
-  effectiveMimoPresets: PresetVoiceOption[];
-  effectiveGeminiPresets: PresetVoiceOption[];
+  geminiPresets?: PresetVoiceOption[];
   localPresets: PresetVoiceOption[];
+  localModel?: string;
 }): BindingOption[] {
-  const { ttsEngine, voiceProfiles, effectiveMimoPresets, effectiveGeminiPresets, localPresets } =
-    params;
-  const opts: BindingOption[] =
-    ttsEngine === 'gemini'
-      ? []
-      : voiceProfiles.map((vp) => ({
-          value: `voice-library:${vp.id}`,
-          source: 'voice-library',
-          voiceId: vp.id,
-          label: `音色库 · ${vp.name}`,
-        }));
+  const { ttsEngine, voiceProfiles, geminiPresets = [], localPresets, localModel } = params;
+  const effectiveGeminiPresets = geminiPresets.length > 0 ? geminiPresets : FALLBACK_GEMINI_PRESETS;
+  const allowVoiceLibrary = ttsEngine !== 'gemini' && !isLocalModelCloningUnsupported(localModel);
+  const opts: BindingOption[] = allowVoiceLibrary
+    ? voiceProfiles.map((vp) => ({
+        value: `voice-library:${vp.id}`,
+        source: 'voice-library',
+        voiceId: vp.id,
+        label: `音色库 · ${vp.name}`,
+      }))
+    : [];
 
-  if (ttsEngine === 'mimo') {
-    for (const p of effectiveMimoPresets) {
-      opts.push({
-        value: `mimo-preset:${p.id}`,
-        source: 'mimo-preset',
-        voiceId: p.id,
-        label: `MiMo · ${p.label}`,
-      });
-    }
-  } else if (ttsEngine === 'gemini') {
+  if (ttsEngine === 'gemini') {
     for (const p of effectiveGeminiPresets) {
       opts.push({
         value: `gemini-preset:${p.id}`,
@@ -88,27 +83,31 @@ export function resolveBindingForSpeaker(params: {
   idx: number;
   ttsEngine: TtsEngine;
   bindingOptions: BindingOption[];
-  effectiveMimoPresets: PresetVoiceOption[];
   voiceProfiles: VoiceProfile[];
   localPresets: PresetVoiceOption[];
+  localModel?: string;
+  defaultHostVoiceId?: string;
 }): BindingOption {
-  const { cfg, idx, ttsEngine, bindingOptions, effectiveMimoPresets, voiceProfiles, localPresets } =
-    params;
+  const {
+    cfg,
+    idx,
+    ttsEngine,
+    bindingOptions,
+    voiceProfiles,
+    localPresets,
+    localModel,
+    defaultHostVoiceId,
+  } = params;
+  const cloningUnsupported = ttsEngine === 'local' && isLocalModelCloningUnsupported(localModel);
 
-  if (ttsEngine !== 'gemini' && cfg.bindingSource === 'voice-library' && cfg.voiceProfileId) {
+  if (
+    ttsEngine !== 'gemini' &&
+    !cloningUnsupported &&
+    cfg.bindingSource === 'voice-library' &&
+    cfg.voiceProfileId
+  ) {
     const found = bindingOptions.find((o) => o.value === `voice-library:${cfg.voiceProfileId}`);
     if (found) return found;
-  }
-  if (ttsEngine === 'mimo') {
-    const target =
-      cfg.mimoVoice ||
-      effectiveMimoPresets[idx % effectiveMimoPresets.length]?.id ||
-      'mimo_default';
-    return (
-      bindingOptions.find((o) => o.value === `mimo-preset:${target}`) ??
-      bindingOptions.find((o) => o.source === 'mimo-preset') ??
-      bindingOptions[0]
-    );
   }
   if (ttsEngine === 'gemini') {
     return (
@@ -125,8 +124,18 @@ export function resolveBindingForSpeaker(params: {
     const foundDef = bindingOptions.find((o) => o.source === 'local-default');
     if (foundDef) return foundDef;
   }
-  if (voiceProfiles.length > 0) {
-    const vp = voiceProfiles[idx % voiceProfiles.length];
+  if (!cloningUnsupported && voiceProfiles.length > 0) {
+    const pinnedId = defaultHostVoiceId?.trim().replace(/^library:/, '');
+    const hasPinned = Boolean(pinnedId && voiceProfiles.some((v) => v.id === pinnedId));
+    if (idx === 0 && hasPinned) {
+      const pinned = bindingOptions.find((o) => o.value === `voice-library:${pinnedId}`);
+      if (pinned) return pinned;
+    }
+    const pool =
+      idx > 0 && hasPinned && voiceProfiles.length > 1
+        ? voiceProfiles.filter((v) => v.id !== pinnedId)
+        : voiceProfiles;
+    const vp = pool[(idx > 0 && hasPinned ? idx - 1 : idx) % pool.length];
     const match = bindingOptions.find((o) => o.value === `voice-library:${vp.id}`);
     if (match) return match;
   }
@@ -142,9 +151,10 @@ export function resolveAllSpeakerBindings(params: {
   speakerVoices: SpeakerVoiceConfig[];
   ttsEngine: TtsEngine;
   bindingOptions: BindingOption[];
-  effectiveMimoPresets: PresetVoiceOption[];
   voiceProfiles: VoiceProfile[];
   localPresets: PresetVoiceOption[];
+  localModel?: string;
+  defaultHostVoiceId?: string;
 }) {
   return params.speakerVoices.map((cfg, idx) => {
     const b = resolveBindingForSpeaker({
@@ -152,9 +162,10 @@ export function resolveAllSpeakerBindings(params: {
       idx,
       ttsEngine: params.ttsEngine,
       bindingOptions: params.bindingOptions,
-      effectiveMimoPresets: params.effectiveMimoPresets,
       voiceProfiles: params.voiceProfiles,
       localPresets: params.localPresets,
+      localModel: params.localModel,
+      defaultHostVoiceId: params.defaultHostVoiceId,
     });
     return { speaker: cfg.speaker, source: b.source, voiceId: b.voiceId, style: cfg.style };
   });

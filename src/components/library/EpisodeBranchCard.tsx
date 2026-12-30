@@ -6,7 +6,6 @@ import {
   FolderOpen,
   ListPlus,
   Maximize2,
-  MoreHorizontal,
   Pause,
   Pencil,
   PenLine,
@@ -25,18 +24,17 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import type { PodcastEpisode } from '../../types';
 import { getEpisodeCoverSrc } from '../../hooks/useAudioPlayer';
 import { formatFileSize } from '../../utils/podcastPipeline';
+import { BranchVersionStepper, EpisodeActionsDropdown } from './EpisodeBranchControls';
 import { EpisodeBranchCardCover } from './EpisodeBranchCardCover';
-import { formatShortEpisodeDate, isSafeHttpUrl, openSafeExternalUrl } from './libraryGrouping';
+import {
+  formatBranchLabel,
+  formatShortEpisodeDate,
+  isSafeHttpUrl,
+  openSafeExternalUrl,
+} from './libraryGrouping';
 
 interface EpisodeBranchCardProps {
   branches: PodcastEpisode[];
@@ -96,6 +94,7 @@ export function EpisodeBranchCard({
   const partiallySelected = selectedCount > 0 && selectedCount < branches.length;
   const PlayStateIcon = isCurrentPlaying ? Pause : Play;
   const playLabel = isCurrentPlaying ? '暂停' : '播放';
+  const branchText = formatBranchLabel(current.branchLabel, current.engineLabel);
 
   const handleStep = (delta: number) => {
     setBranchIdx((safeIdx + delta + branches.length) % branches.length);
@@ -116,6 +115,7 @@ export function EpisodeBranchCard({
           onClick={selectionMode ? onToggleSelect : undefined}
           className={cn(
             'h-full overflow-hidden py-0 gap-0 flex flex-col transition-colors hover:border-foreground/25',
+            isCurrentActive && !selectionMode && 'border-primary/45 ring-1 ring-primary/20',
             selectionMode && 'cursor-pointer select-none',
             selectionMode &&
               (allSelected || partiallySelected) &&
@@ -140,17 +140,12 @@ export function EpisodeBranchCard({
               episode={current}
               coverSrc={coverSrc}
               showCover={showCover}
-              safeIdx={safeIdx}
-              branchCount={selectionMode ? 1 : branches.length}
-              isCurrentActive={isCurrentActive}
-              isCurrentPlaying={isCurrentPlaying}
               onCoverError={() => setFailedCoverIds((prev) => ({ ...prev, [current.id]: true }))}
-              onStepBranch={handleStep}
             />
           </div>
 
           {/* Metadata Body */}
-          <div className="p-4 flex-1 flex flex-col gap-1.5 min-w-0">
+          <div className="p-4 flex-1 flex flex-col gap-2 min-w-0">
             <h2 className="text-sm font-semibold leading-snug text-foreground line-clamp-2">
               {current.title}
             </h2>
@@ -162,8 +157,31 @@ export function EpisodeBranchCard({
                 {current.originalTitle}
               </p>
             )}
-            <div className="mt-auto pt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+
+            {hasMultipleBranches && !selectionMode && (
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/45 px-2 py-0.5 min-w-0">
+                <span
+                  className="text-xs text-muted-foreground truncate min-w-0 pl-1"
+                  title={current.branchLabel || current.engineLabel}
+                >
+                  {branchText}
+                </span>
+                <BranchVersionStepper
+                  currentIndex={safeIdx}
+                  totalCount={branches.length}
+                  onStep={handleStep}
+                />
+              </div>
+            )}
+
+            <div className="mt-auto pt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
               <span className="truncate max-w-[140px]">{current.sourceAuthor || '自定义来源'}</span>
+              {!hasMultipleBranches && branchText && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="truncate max-w-[110px]">{branchText}</span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">{formatFileSize(current.byteSize)}</span>
               <span aria-hidden="true">·</span>
@@ -185,139 +203,45 @@ export function EpisodeBranchCard({
             )}
           </div>
 
-          {/* Single Non-Wrapping Action Footer */}
+          {/* Focused Action Footer: 1 primary Play button + ⋯ menu */}
           <div
             className={cn(
-              'px-2.5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-nowrap items-center justify-between gap-2',
+              'px-3 py-2.5 border-t border-border/70 bg-muted/20 flex flex-nowrap items-center justify-between gap-2',
               selectionMode && 'pointer-events-none opacity-50'
             )}
           >
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Button
-                type="button"
-                variant={isCurrentActive ? 'default' : 'secondary'}
-                size="sm"
-                className="h-8 px-2.5 text-xs"
-                onClick={handlePlayToggle}
-              >
-                <PlayStateIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                {playLabel}
-              </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              className="h-8 px-3.5 text-xs"
+              onClick={handlePlayToggle}
+            >
+              <PlayStateIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              {playLabel}
+            </Button>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 px-2.5 text-xs"
-                title="编辑 / 新建分支"
-                onClick={() => onEditBranch(current)}
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                编辑
-              </Button>
-            </div>
-
-            <div className="flex items-center gap-0.5 shrink-0">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => onDownload(current)}
-                aria-label={`下载 MP3「${current.title}」`}
-                title="下载 MP3 到设备"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => onOpenImmersive(current)}
-                aria-label={`沉浸播放「${current.title}」`}
-                title="沉浸播放"
-              >
-                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`更多操作「${current.title}」`}
-                      title="更多操作"
-                    />
-                  }
-                >
-                  <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" side="top" className="w-auto min-w-44">
-                  {onAddToQueue && (
-                    <DropdownMenuItem onClick={() => onAddToQueue(current)}>
-                      <ListPlus aria-hidden="true" />
-                      加入待播
-                    </DropdownMenuItem>
-                  )}
-                  {current.projectId && onOpenProject && (
-                    <DropdownMenuItem onClick={() => onOpenProject(current.projectId!)}>
-                      <BookOpen aria-hidden="true" />
-                      查看所属章节本
-                    </DropdownMenuItem>
-                  )}
-                  {hasSourceUrl && (
-                    <DropdownMenuItem onClick={() => openSafeExternalUrl(current.sourceUrl)}>
-                      <ExternalLink aria-hidden="true" />
-                      打开原网页
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem onClick={() => onShare(current)}>
-                    <Share2 aria-hidden="true" />
-                    分享播放链接
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => onRequestRename(current)}>
-                    <PenLine aria-hidden="true" />
-                    重命名
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => onReveal(current)}>
-                    <FolderOpen aria-hidden="true" />
-                    在文件夹中打开
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => onDownload(current)}>
-                    <Download aria-hidden="true" />
-                    下载 MP3
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  {hasMultipleBranches ? (
-                    <>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => onDeleteEpisode(current, true)}
-                      >
-                        <Trash2 aria-hidden="true" />
-                        删除当前分支
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => onDeleteAllBranches(branches)}
-                      >
-                        <Trash2 aria-hidden="true" />
-                        删除整组音频（共 {branches.length} 个分支）
-                      </DropdownMenuItem>
-                    </>
-                  ) : (
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => onDeleteEpisode(current, false)}
-                    >
-                      <Trash2 aria-hidden="true" />
-                      删除音频
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+            <EpisodeActionsDropdown
+              episode={current}
+              displayTitle={current.title}
+              branchCount={branches.length}
+              deleteAllLabel={`删除整组音频（共 ${branches.length} 个分支）`}
+              deleteSingleLabel="删除音频"
+              onOpenImmersive={() => onOpenImmersive(current)}
+              onEditBranch={() => onEditBranch(current)}
+              onAddToQueue={onAddToQueue ? () => onAddToQueue(current) : undefined}
+              onOpenProject={
+                current.projectId && onOpenProject
+                  ? () => onOpenProject(current.projectId!)
+                  : undefined
+              }
+              onShare={() => onShare(current)}
+              onRequestRename={() => onRequestRename(current)}
+              onReveal={() => onReveal(current)}
+              onDownload={() => onDownload(current)}
+              onDeleteCurrent={() => onDeleteEpisode(current, hasMultipleBranches)}
+              onDeleteAll={() => onDeleteAllBranches(branches)}
+            />
           </div>
         </Card>
       </ContextMenuTrigger>
@@ -362,7 +286,7 @@ export function EpisodeBranchCard({
           <Pencil aria-hidden="true" />
           编辑 / 新建分支
         </ContextMenuItem>
-        <ContextMenuItem onClick={() => onReveal(current)}>
+        <ContextMenuItem className="hidden lg:flex" onClick={() => onReveal(current)}>
           <FolderOpen aria-hidden="true" />
           在文件夹中打开
         </ContextMenuItem>

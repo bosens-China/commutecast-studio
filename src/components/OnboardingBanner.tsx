@@ -23,17 +23,19 @@ import type {
   EngineSettings,
   LocalTtsCapabilities,
   PresetVoiceOption,
+  RecommendedModel,
   WorkflowProfile,
 } from '../types';
 import { WORKFLOW_PROFILE_META, type ReadinessSummary } from '../utils/readiness';
-import { FALLBACK_MIMO_PRESETS } from './synthesize/voiceBindingUtils';
+import { FALLBACK_GEMINI_PRESETS } from './synthesize/voiceBindingUtils';
+import { LocalDualModelChecklist } from './LocalDualModelChecklist';
 
 interface OnboardingBannerProps {
   open: boolean;
   activeProfile: WorkflowProfile;
   readiness: ReadinessSummary;
   checking?: boolean;
-  mimoPresets: PresetVoiceOption[];
+  geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
   onSelectProfile: (profile: WorkflowProfile, patch: Partial<EngineSettings>) => Promise<void>;
   onCompleteSetup: () => Promise<void>;
@@ -50,7 +52,7 @@ export function OnboardingBanner({
   activeProfile,
   readiness,
   checking = false,
-  mimoPresets,
+  geminiPresets,
   localCapabilities,
   onSelectProfile,
   onCompleteSetup,
@@ -61,6 +63,7 @@ export function OnboardingBanner({
 }: OnboardingBannerProps) {
   const [saving, setSaving] = useState(false);
   const [showAllPresets, setShowAllPresets] = useState(false);
+  const [localModels, setLocalModels] = useState<RecommendedModel[]>([]);
   const preview = useVoicePreview();
   const { stop: stopPreview, clearError: clearPreviewError } = preview;
 
@@ -70,6 +73,20 @@ export function OnboardingBanner({
       clearPreviewError();
     }
   }, [open, stopPreview, clearPreviewError]);
+
+  useEffect(() => {
+    if (!open || activeProfile !== 'local-offline') return;
+    let cancelled = false;
+    void fetch('/api/models/recommended')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { models?: RecommendedModel[] } | null) => {
+        if (!cancelled && Array.isArray(data?.models)) setLocalModels(data.models);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeProfile]);
 
   const handleClose = () => {
     preview.stop();
@@ -110,8 +127,8 @@ export function OnboardingBanner({
         { id: 'default', label: '本地默认音色', engine: 'local', tone: '随本地 TTS 模型决定' },
       ];
     }
-    return mimoPresets.length > 0 ? mimoPresets : FALLBACK_MIMO_PRESETS;
-  }, [activeTtsEngine, localCapabilities, mimoPresets]);
+    return geminiPresets.length > 0 ? geminiPresets : FALLBACK_GEMINI_PRESETS;
+  }, [activeTtsEngine, localCapabilities, geminiPresets]);
 
   const visiblePresets = useMemo(() => {
     if (showAllPresets || routePresets.length <= 5) return routePresets;
@@ -136,8 +153,8 @@ export function OnboardingBanner({
             快速配置与路线选择
           </DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
-            选择偏好的成本与硬件模式，随时可在侧边栏底部重新打开；YouTube 字幕提取、直接文本与外部
-            AI 始终免配置可用。
+            选择偏好的成本与硬件模式，随时可在侧边栏底部重新打开；YouTube 字幕提取与外部 AI
+            始终免配置可用。
           </DialogDescription>
         </DialogHeader>
 
@@ -205,12 +222,23 @@ export function OnboardingBanner({
             )}
           </div>
 
+          {activeProfile === 'local-offline' && (
+            <LocalDualModelChecklist
+              models={localModels}
+              localCapabilities={localCapabilities}
+              onGoEngineSettings={() => {
+                handleClose();
+                onOpenEngineSettings();
+              }}
+            />
+          )}
+
           {/* 3. Default Preset Voices Audition */}
           <div className="rounded-lg bg-muted/40 p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5 min-w-0">
                 <div className="text-xs font-medium text-foreground">
-                  {activeTtsEngine === 'local' ? '本地默认预置音色试听' : '小米 MiMo 默认音色试听'}
+                  {activeTtsEngine === 'local' ? '本地默认预置音色试听' : 'Gemini 默认音色试听'}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {ttsReadyForPreview
@@ -247,7 +275,7 @@ export function OnboardingBanner({
                     ? preset.id === 'default'
                       ? 'local-default'
                       : 'local-preset'
-                    : 'mimo-preset';
+                    : 'gemini-preset';
                 const key = `onboarding:${activeTtsEngine}:${preset.id}`;
                 const isLoading = preview.loadingKey === key;
                 const isPlaying = preview.playingKey === key;
@@ -305,7 +333,7 @@ export function OnboardingBanner({
                 onClick={() => setShowAllPresets(true)}
                 className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
               >
-                展开其余 {hiddenCount} 个英文预置音色
+                展开其余 {hiddenCount} 个预置音色
               </button>
             )}
           </div>

@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-export type TestProvider = 'gemini-free' | 'gemini-paid' | 'mimo';
+export type TestProvider = 'gemini-free' | 'gemini-paid';
 
 export interface TestResultState {
   ok: boolean;
