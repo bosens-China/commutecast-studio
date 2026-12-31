@@ -288,7 +288,7 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
       const el = audioRef.current;
       if (!el || !playingEpisode) return;
       const maxDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
-      const clamped = Math.min(Math.max(0, sec), maxDur || sec);
+      const clamped = maxDur > 0 ? Math.min(Math.max(0, sec), maxDur) : Math.max(0, sec);
       el.currentTime = clamped;
       setCurrentTime(clamped);
     },
@@ -298,9 +298,9 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
   const seekBy = useCallback(
     (delta: number) => {
       const el = audioRef.current;
-      if (el && playingEpisode) seekTo((el.currentTime || currentTime) + delta);
+      if (el && playingEpisode) seekTo((el.currentTime || 0) + delta);
     },
-    [playingEpisode, currentTime, seekTo]
+    [playingEpisode, seekTo]
   );
 
   const cycleSpeed = useCallback(() => {
@@ -334,7 +334,7 @@ export function useAudioPlayer(episodes: PodcastEpisode[]): AudioPlayerControlle
     setDuration(0);
   }, [resetQueueState]);
 
-  useMediaSessionSync(playingEpisode, audioRef, setIsPlaying, seekBy, {
+  useMediaSessionSync(playingEpisode, audioRef, setIsPlaying, seekBy, seekTo, {
     hasMultiple: queue.playQueue.length > 1,
     onPrev: queue.playPrev,
     onNext: queue.playNext,
