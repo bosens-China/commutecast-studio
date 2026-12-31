@@ -634,14 +634,14 @@ describe('Dual-TTS Parallel Synthesis & Partial Failure Handling', () => {
       assert.equal(localPayloads.length, 1);
       assert.equal(localPayloads[0].ref_audio, undefined);
       assert.equal(localPayloads[0].ref_text, undefined);
-      assert.equal(localPayloads[0].voice, 'Vivian');
+      assert.equal(localPayloads[0].voice, 'Serena');
 
       const siblings = (await listEpisodes()).filter((e) => e.groupId === `grp-${task.id}`);
       assert.equal(siblings.length, 2);
       const localEp = siblings.find((e) => e.ttsEngine === 'local');
       assert.ok(localEp);
       assert.equal(localEp.speakerBindings?.[0]?.source, 'local-preset');
-      assert.equal(localEp.speakerBindings?.[0]?.voiceId, 'Vivian');
+      assert.equal(localEp.speakerBindings?.[0]?.voiceId, 'Serena');
     } finally {
       globalThis.fetch = originalFetch;
       db.prepare('DELETE FROM voices WHERE id = ?').run(voiceId);

@@ -13,7 +13,7 @@ const VALID_CACHE_KEY = /^(gemini|local)-[a-f0-9]{16}\.(wav|mp3)$/;
 const SAMPLE_TEXT_ZH = '你好，欢迎收听耳畔播客。今天我们用轻松聊天的方式，把复杂内容讲明白。';
 const SAMPLE_TEXT_EN =
   "Hi there, welcome to EarFlow. Let's turn complex ideas into an easy listen.";
-const PREVIEW_CACHE_VERSION = 'v2';
+const PREVIEW_CACHE_VERSION = 'v3';
 
 export class VoicePreviewValidationError extends Error {
   constructor(message: string) {

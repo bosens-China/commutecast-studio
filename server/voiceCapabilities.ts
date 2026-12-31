@@ -29,12 +29,17 @@ export const GEMINI_PRESET_VOICES: PresetVoiceOption[] = GEMINI_VOICE_SPECS.map(
 );
 
 const QWEN_CUSTOM_VOICE_SPECS: ReadonlyArray<readonly [string, string, string, string]> = [
+  [
+    'Serena',
+    'Serena · Qwen3 温和中文女声',
+    '温和知性播客腔，中英衔接自然，适合主讲与陪伴',
+    'zh/en',
+  ],
+  ['Ryan', 'Ryan · Qwen3 清晰中英男声', '节奏明快、中英混读清晰，适合技术拆解与搭档', 'en/zh'],
   ['Vivian', 'Vivian · Qwen3 明亮中文女声', '清晰自然，适合轻快女搭档与主讲', 'zh/en'],
-  ['Serena', 'Serena · Qwen3 温和中文女声', '温和知性播客腔，适合晨间陪伴', 'zh/en'],
   ['Uncle_Fu', 'Uncle_Fu · Qwen3 沉稳中文男声', '低沉浑厚，适合技术主讲与深度总结', 'zh'],
   ['Dylan', 'Dylan · Qwen3 北京自然男声', '自然口语化，适合对谈追问与案例拆解', 'zh'],
   ['Eric', 'Eric · Qwen3 活络中文男声', '语调生动明快，适合观点交锋与互动', 'zh'],
-  ['Ryan', 'Ryan · Qwen3 清晰英文男声', '节奏明快，适合中英混读技术播客', 'en/zh'],
 ];
 
 const COSYVOICE_SPECS: ReadonlyArray<readonly [string, string, string, string]> = [
@@ -201,11 +206,29 @@ export async function resolveLocalVoiceContext(
   }
 }
 
+/** Returns true for Apple Silicon mlx-audio Qwen3-TTS checkpoints (which ignore `speed` and expect full language names). */
+export function isMlxQwenTtsModel(model: string): boolean {
+  const lower = (model || '').trim().toLowerCase();
+  return lower.startsWith('mlx-community/') && lower.includes('qwen3-tts');
+}
+
+const QWEN_PODCAST_INSTRUCT_BASE =
+  '用自然从容、吐字清晰、节奏流畅的中文播客主播语气讲述，中英文自然衔接，避免播音腔或过度夸张起伏';
+
+function formatQwenCustomVoiceInstruct(rawStyle: string): string {
+  const clean = rawStyle.trim();
+  if (!clean) return QWEN_PODCAST_INSTRUCT_BASE;
+  if (clean.length >= 28 || clean.includes('播客') || clean.includes('语气')) return clean;
+  return `${QWEN_PODCAST_INSTRUCT_BASE}。当前段落：${clean}`;
+}
+
 /**
  * Builds an OpenAI/mlx-audio compatible `/v1/audio/speech` JSON payload.
  * Enforces mlx-audio `qwen3_tts.py` rules:
  * - Voice cloning (`ref_audio` / `ref_text`) MUST omit `voice` and `instruct`.
- * - Non-cloning CustomVoice maps `'default'` to `'Vivian'` and passes `instruct`, `speed`, & `lang_code`.
+ * - Non-cloning CustomVoice maps `'default'` to `'Serena'`, binds `lang_code: 'chinese'`
+ *   (matching `codec_language_id`), applies steady podcast sampling, and omits `speed`
+ *   for mlx-audio Qwen3-TTS (where `speed` is ignored and disables continuous batching).
  */
 export function buildLocalTtsSpeechPayload(params: {
   model: string;
@@ -222,18 +245,34 @@ export function buildLocalTtsSpeechPayload(params: {
   referenceMimeType?: string;
   referenceText?: string;
 }): Record<string, unknown> {
+  const lowerModel = params.model.toLowerCase();
+  const isQwenTts = lowerModel.includes('qwen3-tts');
+  const isMlxQwen = isMlxQwenTtsModel(params.model);
   const payload: Record<string, unknown> = {
     model: params.model,
     input: params.input,
     response_format: params.responseFormat || 'wav',
   };
 
-  if (typeof params.speed === 'number' && Number.isFinite(params.speed) && params.speed > 0) {
+  if (
+    !isMlxQwen &&
+    typeof params.speed === 'number' &&
+    Number.isFinite(params.speed) &&
+    params.speed > 0
+  ) {
     payload.speed = Number(params.speed.toFixed(2));
   }
 
+  if (isQwenTts) {
+    payload.temperature = 0.65;
+    payload.top_p = 0.9;
+    payload.top_k = 40;
+    payload.repetition_penalty = 1.08;
+  }
+
   const hasCjk = /[\u4e00-\u9fff]/.test(params.input);
-  const effectiveLangCode = params.langCode || (hasCjk ? 'zh' : undefined);
+  const effectiveLangCode =
+    params.langCode || (hasCjk ? (isQwenTts ? 'chinese' : 'zh') : undefined);
 
   const rawRefAudio = params.refAudio?.trim() || params.referenceAudioBase64?.trim();
   if (rawRefAudio) {
@@ -252,21 +291,22 @@ export function buildLocalTtsSpeechPayload(params: {
     return payload;
   }
 
-  const lowerModel = params.model.toLowerCase();
   const isCustomVoice = lowerModel.includes('customvoice') || lowerModel.includes('custom-voice');
   const isVoiceDesign = lowerModel.includes('voicedesign') || lowerModel.includes('voice-design');
 
   let effectiveVoice = (params.voice || 'default').trim();
   if ((!effectiveVoice || effectiveVoice === 'default') && isCustomVoice) {
-    effectiveVoice = 'Vivian';
+    effectiveVoice = 'Serena';
   }
   if (effectiveVoice && !isVoiceDesign) {
     payload.voice = effectiveVoice;
   }
 
-  const effectiveInstruct = (params.instruct ?? params.style ?? '').trim();
-  if (effectiveInstruct && (isCustomVoice || isVoiceDesign)) {
-    payload.instruct = effectiveInstruct;
+  const rawInstruct = (params.instruct ?? params.style ?? '').trim();
+  if (isCustomVoice) {
+    payload.instruct = formatQwenCustomVoiceInstruct(rawInstruct);
+  } else if (rawInstruct && isVoiceDesign) {
+    payload.instruct = rawInstruct;
   }
 
   if (effectiveLangCode && (isCustomVoice || isVoiceDesign)) {

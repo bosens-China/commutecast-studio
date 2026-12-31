@@ -27,7 +27,7 @@ import type {
   TtsEngine,
 } from './types.ts';
 import { estimateTextTokens, recordUsage } from './usage.ts';
-import { detectLocalTtsCapabilities } from './voiceCapabilities.ts';
+import { detectLocalTtsCapabilities, isMlxQwenTtsModel } from './voiceCapabilities.ts';
 import { assertSpeakerVoiceBindings } from './voiceCastingGuard.ts';
 import { listCustomVoices } from './voices.ts';
 import { wsHub } from './ws.ts';
@@ -214,7 +214,9 @@ export async function synthesizeEpisode(
   const effectiveTempoFactor =
     engine === 'gemini' && Math.abs(pacingProfile.cloudTempoFactor - 1) >= 0.01
       ? pacingProfile.cloudTempoFactor
-      : undefined;
+      : engine === 'local' && isMlxQwenTtsModel(config.ttsLocalModel)
+        ? 1.04
+        : undefined;
 
   const stitched = await stitchEpisodeAudio({
     segments: stitchInputs,

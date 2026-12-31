@@ -215,9 +215,9 @@ describe('Fixed Channel Host Voice (defaultHostVoiceId) & CustomVoice Guard', ()
         'voice-beta'
       );
       assert.equal(cvBindings[0].source, 'local-preset');
-      assert.equal(cvBindings[0].voiceId, 'Vivian');
+      assert.equal(cvBindings[0].voiceId, 'Serena');
       assert.equal(cvBindings[1].source, 'local-preset');
-      assert.equal(cvBindings[1].voiceId, 'Serena');
+      assert.equal(cvBindings[1].voiceId, 'Ryan');
 
       // 3. Pinning a valid local preset on CustomVoice works cleanly
       const cvPinnedPreset = buildBindingsForSpeakers(
@@ -229,7 +229,7 @@ describe('Fixed Channel Host Voice (defaultHostVoiceId) & CustomVoice Guard', ()
         'Uncle_Fu'
       );
       assert.equal(cvPinnedPreset[0].voiceId, 'Uncle_Fu');
-      assert.equal(cvPinnedPreset[1].voiceId, 'Vivian');
+      assert.equal(cvPinnedPreset[1].voiceId, 'Serena');
     } finally {
       globalThis.fetch = originalFetch;
     }

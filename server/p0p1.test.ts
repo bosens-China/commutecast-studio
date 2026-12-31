@@ -213,14 +213,25 @@ describe('P0+P1: Pacing Tags, Local Speed Forwarding & Custom Stitcher Pauses', 
       isTransition: false,
     });
 
-    const payload = buildLocalTtsSpeechPayload({
+    // mlx-audio Qwen3-TTS omits speed (applied via ffmpeg atempo instead) while non-MLX forwards speed
+    const mlxPayload = buildLocalTtsSpeechPayload({
       model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
       input: '早上好，欢迎收听晨途播客。',
       voice: 'Dylan',
       style: '明快追问',
       speed: 0.98,
     });
-    assert.equal(payload.speed, 0.98);
+    assert.equal('speed' in mlxPayload, false);
+    assert.equal(mlxPayload.lang_code, 'chinese');
+
+    const localServerPayload = buildLocalTtsSpeechPayload({
+      model: 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice',
+      input: '早上好，欢迎收听晨途播客。',
+      voice: 'Dylan',
+      style: '明快追问',
+      speed: 0.98,
+    });
+    assert.equal(localServerPayload.speed, 0.98);
   });
 
   it('honors per-segment custom pauseAfterMs in stitchEpisodeAudio', async () => {

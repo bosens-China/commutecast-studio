@@ -101,16 +101,19 @@ describe('Phase 2: Voice Library & 3-level local fallback', () => {
     assert.equal('voice' in clonePayload, false);
     assert.equal('instruct' in clonePayload, false);
 
-    // 2. CustomVoice default voice maps to Vivian + passes instruct & lang_code
+    // 2. CustomVoice default voice maps to Serena + passes tuned instruct, sampling, & lang_code 'chinese'
     const customPayload = buildLocalTtsSpeechPayload({
       model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
       input: '早上好，今天我们聊聊 ViteConf。',
       voice: 'default',
       style: '轻松开场',
     });
-    assert.equal(customPayload.voice, 'Vivian');
-    assert.equal(customPayload.instruct, '轻松开场');
-    assert.equal(customPayload.lang_code, 'zh');
+    assert.equal(customPayload.voice, 'Serena');
+    assert.match(String(customPayload.instruct), /轻松开场/);
+    assert.equal(customPayload.lang_code, 'chinese');
+    assert.equal(customPayload.temperature, 0.65);
+    assert.equal(customPayload.repetition_penalty, 1.08);
+    assert.equal('speed' in customPayload, false);
 
     // Starter pack without MiMo key or local VoiceDesign -> clear 400 error (no fake clips)
     const starterRes = await app.request('/api/voices/generate-starter-pack', {

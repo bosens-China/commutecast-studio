@@ -274,7 +274,7 @@ def decode_ref_audio_to_wav(ref_audio: str) -> str:
 
 def resolve_language(text: str, lang_code: str | None) -> str:
     code = (lang_code or "").strip().lower()
-    if code.startswith("zh"):
+    if code.startswith("zh") or code.startswith("chinese"):
         return "Chinese"
     if code.startswith("en"):
         return "English"
