@@ -88,7 +88,7 @@ const defaultPlannerCaller: PlannerModelCaller = async ({
         system_instruction: systemInstruction,
         input,
         store: true,
-        ...(model === 'gemini-helium' ? { generation_config: { thinking_level: 'medium' } } : {}),
+        ...(model === 'gemini-4-helium' ? { generation_config: { thinking_level: 'medium' } } : {}),
         response_format: { type: 'text', mime_type: 'application/json', schema },
       })
   );
@@ -127,7 +127,7 @@ async function resolvePlannerStageModels(
   }
   const strong = await resolveDefaultRewriteModel(undefined, explicitPolicy);
   return {
-    mapModel: 'gemini-3.5-flash-lite' as GeminiRewriteModel,
+    mapModel: 'gemini-3.8-flash' as GeminiRewriteModel,
     reduceModel: strong,
     singlePassModel: strong,
   };
@@ -193,11 +193,11 @@ export async function planVideoChapters(
     try {
       res = await invoke(stageModel);
     } catch (err) {
-      if (!input.model && stageModel === 'gemini-helium' && isQuotaExhaustedError(err)) {
-        stageModel = 'gemini-3.5-flash-lite';
+      if (!input.model && stageModel === 'gemini-4-helium' && isQuotaExhaustedError(err)) {
+        stageModel = 'gemini-3.8-flash';
         emit(
           stage === 'reduce' ? 84 : 32,
-          'gemini-helium 触发配额/限流（429），自动切换 gemini-3.5-flash-lite 完成目录规划...'
+          'gemini-4-helium 触发配额/限流（429），自动切换 gemini-3.8-flash 完成目录规划...'
         );
         res = await invoke(stageModel);
       } else {

@@ -113,7 +113,7 @@ export function saveThemePreference(theme: ThemePreference): void {
 
 const VALID_APP_VIEWS = new Set<AppView>(['radar', 'studio', 'tasks', 'library', 'settings']);
 const VALID_WORKFLOW_STEPS = new Set<WorkflowStep>([1, 2, 3]);
-const VALID_REWRITE_MODELS = new Set<RewriteModel>(['gemini-3.5-flash-lite', 'gemini-helium']);
+const VALID_REWRITE_MODELS = new Set<RewriteModel>(['gemini-3.8-flash', 'gemini-4-helium']);
 const VALID_CHAPTER_TARGETS = new Set<ChapterTargetMinutes>([10, 20, 30, 45]);
 
 function normalizeChapterTarget(raw: unknown): ChapterTargetMinutes {
@@ -148,7 +148,7 @@ export function loadSessionDraft(): SessionDraft | null {
     const rewriteModel: RewriteModel =
       parsed.rewriteModel && VALID_REWRITE_MODELS.has(parsed.rewriteModel)
         ? parsed.rewriteModel
-        : 'gemini-3.5-flash-lite';
+        : 'gemini-3.8-flash';
     const chapterTargetMinutes = normalizeChapterTarget(parsed.chapterTargetMinutes);
     return {
       ...(parsed as SessionDraft),

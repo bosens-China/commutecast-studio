@@ -1669,13 +1669,13 @@ describe('Projects HTTP API & Chapter Queue Integration', () => {
     assert.equal(hasPrematureClosing('今天利率部分就先聊到这里，接下来咱们看汇率变化。'), false);
     assert.equal(hasPrematureClosing('今天就先聊到这里，感谢大家收听，我们下期再见！'), true);
 
-    // 4. Free-key-only defaults directly to gemini-3.5-flash-lite
+    // 4. Free-key-only defaults directly to gemini-3.8-flash
     const prevPaid = process.env.GEMINI_PAID_API_KEY;
     const prevFree = process.env.GEMINI_FREE_API_KEY;
     delete process.env.GEMINI_PAID_API_KEY;
     process.env.GEMINI_FREE_API_KEY = 'free-only-model-check';
     try {
-      assert.equal(await resolveDefaultRewriteModel(), 'gemini-3.5-flash-lite');
+      assert.equal(await resolveDefaultRewriteModel(), 'gemini-3.8-flash');
     } finally {
       if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
       else process.env.GEMINI_PAID_API_KEY = prevPaid;

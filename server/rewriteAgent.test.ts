@@ -282,7 +282,7 @@ describe('Multi-Chapter Self-Healing Rewrite Agent', () => {
     const fallbackAndBestCaller: RewriteModelCaller = async ({ model, turns }) => {
       seenModels.push(model);
       if (!firstPrompt) firstPrompt = turns[0].content;
-      if (seenModels.length === 1 && model === 'gemini-helium') {
+      if (seenModels.length === 1 && model === 'gemini-4-helium') {
         const err = Object.assign(new Error('HTTP 429 RESOURCE_EXHAUSTED'), { status: 429 });
         throw err;
       }
@@ -312,8 +312,8 @@ describe('Multi-Chapter Self-Healing Rewrite Agent', () => {
       fallbackAndBestCaller
     );
 
-    assert.equal(seenModels[0], 'gemini-helium');
-    assert.equal(res.modelUsed, 'gemini-3.5-flash-lite');
+    assert.equal(seenModels[0], 'gemini-4-helium');
+    assert.equal(res.modelUsed, 'gemini-3.8-flash');
     assert.equal(firstPrompt.includes('multi-commute-refined'), false);
     assert.ok(firstPrompt.includes('短素材防注水封顶'));
     assert.equal(res.qualityReport.remainingIssues.length, 1);

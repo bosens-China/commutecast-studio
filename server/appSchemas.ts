@@ -33,7 +33,7 @@ export const scriptOptimizeSchema = z.object({
   targetChapterMinutes: z
     .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
     .optional(),
-  model: z.enum(['gemini-3.5-flash-lite', 'gemini-helium']).optional(),
+  model: z.enum(['gemini-3.8-flash', 'gemini-4-helium']).optional(),
   enableSearch: z.boolean().optional(),
   customNote: z.string().optional(),
   videoTitle: z.string().optional(),

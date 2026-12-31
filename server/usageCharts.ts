@@ -18,6 +18,7 @@ export function getModelRatesUsdPerMillion(
   }
   if (lower.includes('3.5-transcribe')) return { inputUsd: 2.0, outputUsd: 12.0 };
   if (lower.includes('helium')) return { inputUsd: 1.5, outputUsd: 7.5 };
+  if (lower.includes('3.8-flash')) return { inputUsd: 0.5, outputUsd: 3.0 };
   if (lower.includes('3.5-flash-lite')) return { inputUsd: 0.3, outputUsd: 2.5 };
   return { inputUsd: 0.5, outputUsd: 3.0 };
 }

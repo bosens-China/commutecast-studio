@@ -240,13 +240,13 @@ export async function runRewriteAgent(
     try {
       turnResult = await invoke(activeModel);
     } catch (err) {
-      if (allowModelFallback && activeModel === 'gemini-helium' && isQuotaExhaustedError(err)) {
-        activeModel = 'gemini-3.5-flash-lite';
+      if (allowModelFallback && activeModel === 'gemini-4-helium' && isQuotaExhaustedError(err)) {
+        activeModel = 'gemini-3.8-flash';
         if (input.jobId) {
           wsHub.emitProgress(input.jobId, {
             stage: 'rewriting',
             progressPct: 25,
-            message: 'gemini-helium 触发限流（429），自动切换 gemini-3.5-flash-lite 继续改写...',
+            message: 'gemini-4-helium 触发限流（429），自动切换 gemini-3.8-flash 继续改写...',
           });
         }
         turnResult = await invoke(activeModel);

@@ -1,4 +1,3 @@
-import { executeWithGeminiPool } from '../geminiPool.ts';
 import { normalizeRewritePayload, REWRITE_RESPONSE_SCHEMA } from '../rewriteSchema.ts';
 import {
   type RewriteChapterDraft,
@@ -10,6 +9,12 @@ import type { GeminiRewriteModel, PodcastMode, ScriptSegment, TtsEngine } from '
 import { recordUsage } from '../usage.ts';
 import { validateSectionContinuity } from './chapterContinuity.ts';
 import {
+  buildChapterInteractionParams,
+  type ChapterWriterCaller,
+  createChapterCacheAnchor,
+  defaultChapterWriterCaller,
+} from './chapterInteraction.ts';
+import {
   type ChapterOutlineEntry,
   type ChapterWriterTurn,
   composeTurnsInput,
@@ -18,48 +23,21 @@ import {
 } from './chapterPrompts.ts';
 import { extractInteractionUsage, type GeminiTokenUsage } from './transcriptSlice.ts';
 
-export type ChapterWriterCaller = (params: {
-  model: GeminiRewriteModel;
-  systemInstruction: string;
-  input: string;
-  turns: ChapterWriterTurn[];
-  enableSearch: boolean;
-  schema: Record<string, unknown>;
-  jobId?: string;
-}) => Promise<{
-  rawJson: string;
-  keyTier: 'free' | 'paid';
-  failoverFromFree: boolean;
-  inputTokens?: number;
-  outputTokens?: number;
-  cachedTokens?: number;
-}>;
+export {
+  buildChapterInteractionParams,
+  type ChapterWriterCaller,
+  createChapterCacheAnchor,
+  defaultChapterWriterCaller,
+};
 
-export function buildChapterInteractionParams(params: {
-  model: GeminiRewriteModel;
-  systemInstruction: string;
-  input: string;
-  enableSearch: boolean;
-  schema: Record<string, unknown>;
-}) {
-  return {
-    model: params.model,
-    system_instruction: params.systemInstruction,
-    input: params.input,
-    ...(params.enableSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
-    // Restrict gemini-helium to medium thinking (~3.8x faster, ~4.1x fewer tokens, stays within KV Cache TTL);
-    // never set thinking_level on flash-lite (default minimal is 2.8x faster with 0 thought tokens).
-    ...(params.model === 'gemini-helium'
-      ? { generation_config: { thinking_level: 'medium' as const } }
-      : {}),
-    // store: true enables Gemini implicit KV Cache (~75% hit rate across sections & repair turns).
-    store: true,
-    response_format: {
-      type: 'text' as const,
-      mime_type: 'application/json' as const,
-      schema: params.schema,
-    },
-  };
+function isStaleOrCrossKeyInteractionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: number; code?: number | string; message?: string };
+  const s = Number(e.status ?? e.code);
+  if (s === 400 || s === 403 || s === 404) return true;
+  return /\b40[034]\b|previous_interaction_id|interaction.*not found|invalid.*interaction/i.test(
+    e.message || ''
+  );
 }
 
 function isQuotaExhaustedError(err: unknown): boolean {
@@ -67,53 +45,8 @@ function isQuotaExhaustedError(err: unknown): boolean {
   const e = err as { status?: number; code?: number | string; message?: string };
   if (e.status === 429 || e.code === 429) return true;
   const msg = (e.message || '').toLowerCase();
-  return (
-    msg.includes('429') ||
-    msg.includes('resource_exhausted') ||
-    msg.includes('rate limit') ||
-    msg.includes('too many requests') ||
-    msg.includes('quota') ||
-    msg.includes('spending cap')
-  );
+  return /429|resource_exhausted|rate limit|too many requests|quota|spending cap/.test(msg);
 }
-
-export const defaultChapterWriterCaller: ChapterWriterCaller = async ({
-  model,
-  systemInstruction,
-  input,
-  enableSearch,
-  schema,
-  jobId,
-}) => {
-  const poolRes = await executeWithGeminiPool(
-    {
-      model,
-      operation: 'rewrite',
-      requiresPaidFeature: enableSearch,
-      paidFeatureName: 'Google 联网搜索核实（Search Grounding）',
-      jobId,
-      label: `Gemini 章节精写 (${model})`,
-    },
-    ({ ai }) =>
-      ai.interactions.create(
-        buildChapterInteractionParams({ model, systemInstruction, input, enableSearch, schema })
-      )
-  );
-
-  const rawJson = poolRes.data.output_text?.trim();
-  if (!rawJson) throw new Error('AI 章节改写未返回有效 JSON 结果，请重试。');
-  const usage = extractInteractionUsage(
-    poolRes.data.usage,
-    `${systemInstruction}\n${input}`,
-    rawJson
-  );
-  return {
-    rawJson,
-    keyTier: poolRes.keyTier,
-    failoverFromFree: poolRes.failoverFromFree,
-    ...usage,
-  };
-};
 
 export function countSpokenChars(segments: ScriptSegment[]): number {
   return segments.reduce((sum, s) => sum + s.text.trim().length, 0);
@@ -165,6 +98,9 @@ export async function runSectionWithAutoRepair(params: {
   allowModelFallback?: boolean;
   systemInstruction: string;
   initialSectionInput: string;
+  initialDynamicInput?: string;
+  anchorInteractionId?: string;
+  anchorKeyTier?: 'free' | 'paid';
   enableSearch: boolean;
   shouldRecord: boolean;
   jobId?: string;
@@ -193,11 +129,15 @@ export async function runSectionWithAutoRepair(params: {
   attempts: number;
   usage: GeminiTokenUsage;
   modelUsed: GeminiRewriteModel;
+  anchorInvalidated?: boolean;
 }> {
   const MAX_REPAIR_TURNS = 2;
   const turns: ChapterWriterTurn[] = [{ role: 'user', content: params.initialSectionInput }];
   const usage: GeminiTokenUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
   let activeModel: GeminiRewriteModel = params.model;
+  let lastInteractionId: string | undefined;
+  let lastKeyTier: 'free' | 'paid' | undefined = params.anchorKeyTier;
+  let anchorInvalidated = false;
   let best: {
     draft: RewriteDraft;
     chapter: RewriteChapterDraft;
@@ -208,50 +148,76 @@ export async function runSectionWithAutoRepair(params: {
 
   for (let turnIdx = 0; turnIdx <= MAX_REPAIR_TURNS; turnIdx++) {
     attempts += 1;
-    const composedInput = composeTurnsInput(turns);
-    let turnResult: Awaited<ReturnType<ChapterWriterCaller>>;
-    try {
-      turnResult = await params.caller({
-        model: activeModel,
+    const prevId =
+      turnIdx === 0
+        ? anchorInvalidated
+          ? undefined
+          : params.anchorInteractionId
+        : lastInteractionId;
+    const callInput =
+      turnIdx === 0
+        ? prevId && params.initialDynamicInput
+          ? params.initialDynamicInput
+          : params.initialSectionInput
+        : prevId
+          ? turns[turns.length - 1].content
+          : composeTurnsInput(turns);
+    const callOnce = (model: GeminiRewriteModel, usePrevId?: string, textInput = callInput) =>
+      params.caller({
+        model,
         systemInstruction: params.systemInstruction,
-        input: composedInput,
+        input: textInput,
+        ...(usePrevId ? { previousInteractionId: usePrevId } : {}),
         turns,
         enableSearch: params.enableSearch,
         schema: REWRITE_RESPONSE_SCHEMA,
         jobId: params.jobId,
       });
+    let actualInput = callInput;
+    let turnResult: Awaited<ReturnType<ChapterWriterCaller>>;
+    try {
+      turnResult = await callOnce(activeModel, prevId);
     } catch (err) {
-      if (
+      if (prevId && isStaleOrCrossKeyInteractionError(err)) {
+        lastInteractionId = undefined;
+        anchorInvalidated = true;
+        actualInput = composeTurnsInput(turns);
+        turnResult = await callOnce(activeModel, undefined, actualInput);
+      } else if (
         params.allowModelFallback &&
-        activeModel === 'gemini-helium' &&
+        activeModel === 'gemini-4-helium' &&
         isQuotaExhaustedError(err)
       ) {
-        activeModel = 'gemini-3.5-flash-lite';
+        activeModel = 'gemini-3.8-flash';
+        lastInteractionId = undefined;
+        anchorInvalidated = true;
+        actualInput = composeTurnsInput(turns);
         await params.emitProgress(
           params.basePct,
-          'gemini-helium 触发配额/限流（429），自动切换 gemini-3.5-flash-lite 继续精写...'
+          'gemini-4-helium 触发配额/限流（429），自动切换 gemini-3.8-flash 继续精写...'
         );
-        turnResult = await params.caller({
-          model: activeModel,
-          systemInstruction: params.systemInstruction,
-          input: composedInput,
-          turns,
-          enableSearch: params.enableSearch,
-          schema: REWRITE_RESPONSE_SCHEMA,
-          jobId: params.jobId,
-        });
+        turnResult = await callOnce(activeModel, undefined, actualInput);
       } else {
         throw err;
       }
     }
-
+    if (
+      turnResult.failoverFromFree ||
+      (lastKeyTier && turnResult.keyTier && lastKeyTier !== turnResult.keyTier)
+    ) {
+      anchorInvalidated = true;
+      lastInteractionId = undefined;
+    } else {
+      lastInteractionId = turnResult.interactionId;
+      lastKeyTier = turnResult.keyTier;
+    }
     const resolvedUsage = extractInteractionUsage(
       {
         total_input_tokens: turnResult.inputTokens,
         total_output_tokens: turnResult.outputTokens,
         total_cached_tokens: turnResult.cachedTokens,
       },
-      `${params.systemInstruction}\n${composedInput}`,
+      `${params.systemInstruction}\n${actualInput}`,
       turnResult.rawJson
     );
     usage.inputTokens += resolvedUsage.inputTokens;
@@ -372,5 +338,6 @@ export async function runSectionWithAutoRepair(params: {
     attempts,
     usage,
     modelUsed: activeModel,
+    anchorInvalidated,
   };
 }

@@ -213,15 +213,18 @@ export async function resolveDefaultRewriteModel(
   explicitPolicy?: GeminiKeyPolicy
 ): Promise<GeminiRewriteModel> {
   if (pinnedModel) {
-    return pinnedModel === 'gemini-3.5-flash-lite' ? 'gemini-3.5-flash-lite' : 'gemini-helium';
+    // Map legacy queued gemini-3.5-flash-lite tasks to gemini-3.8-flash instead of upgrading to helium
+    return pinnedModel === 'gemini-3.8-flash' || (pinnedModel as string) === 'gemini-3.5-flash-lite'
+      ? 'gemini-3.8-flash'
+      : 'gemini-4-helium';
   }
   const resolved = await resolveGeminiKeys();
   const policy = explicitPolicy ?? resolved.policy;
   const hasPaidKey = Boolean(resolved.paid.value);
   if (policy === 'free-only' || !hasPaidKey) {
-    return 'gemini-3.5-flash-lite';
+    return 'gemini-3.8-flash';
   }
-  return 'gemini-helium';
+  return 'gemini-4-helium';
 }
 
 function resolveKeyFromEnvOrConfig(

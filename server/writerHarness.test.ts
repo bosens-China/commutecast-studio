@@ -615,8 +615,8 @@ describe('Writer Harness: Ultra-Short Isolated Segment Guard (TTS Stability)', (
   });
 });
 
-describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Targeted Repair', () => {
-  it('defaults writeChapterScript to gemini-helium while allowing explicit gemini-3.5-flash-lite override', async () => {
+describe('Writer Harness: Tiered Default Model (gemini-4-helium) & Closed-Loop Targeted Repair', () => {
+  it('defaults writeChapterScript to gemini-4-helium while allowing explicit gemini-3.8-flash override', async () => {
     const lines = makeTranscript(300, 20, 'Renewable energy grid storage');
     const chapter: ChapterOutlineEntry = {
       index: 1,
@@ -675,7 +675,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
       };
     };
 
-    // 1. Default omitted -> gemini-helium when paid key is configured
+    // 1. Default omitted -> gemini-4-helium when paid key is configured
     const prevPaid = process.env.GEMINI_PAID_API_KEY;
     process.env.GEMINI_PAID_API_KEY = 'test-paid-key-writer-default';
     let defaultRes: Awaited<ReturnType<typeof writeChapterScript>>;
@@ -703,8 +703,8 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
       JSON.stringify(defaultRes.qualityReport.remainingIssues)
     );
     assert.equal(defaultRes.qualityReport.attempts, 1);
-    assert.equal(defaultRes.modelUsed, 'gemini-helium');
-    assert.equal(seenModels[0], 'gemini-helium');
+    assert.equal(defaultRes.modelUsed, 'gemini-4-helium');
+    assert.equal(seenModels[0], 'gemini-4-helium');
 
     // 2. Explicit flash-lite override preserved
     const liteRes = await writeChapterScript(
@@ -715,7 +715,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
         targetChapter: chapter,
         mode: 'solo',
         targetChapterMinutes: 10,
-        model: 'gemini-3.5-flash-lite',
+        model: 'gemini-3.8-flash',
         ttsEngine: 'gemini',
         recordUsageEnabled: false,
       },
@@ -726,8 +726,8 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
       true,
       JSON.stringify(liteRes.qualityReport.remainingIssues)
     );
-    assert.equal(liteRes.modelUsed, 'gemini-3.5-flash-lite');
-    assert.equal(seenModels[1], 'gemini-3.5-flash-lite');
+    assert.equal(liteRes.modelUsed, 'gemini-3.8-flash');
+    assert.equal(seenModels[1], 'gemini-3.8-flash');
   });
 
   it('heals residual duplicates/ultra-short turns programmatically post-merge and flags under-length when dedup drops below floor', async () => {
@@ -1085,10 +1085,10 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
     assert.equal(sec2Input.includes('感谢大家收听'), false);
   });
 
-  it('sets thinking_level: medium ONLY on gemini-helium (never flash-lite) with store: true, respects free-only policy, and falls back helium -> flash-lite on 429', async () => {
-    // 1. SDK payload verification: thinking_level='medium' ONLY for gemini-helium, store: true for both
+  it('sets thinking_level: medium ONLY on gemini-4-helium (never flash-lite) with store: true, respects free-only policy, and falls back helium -> flash-lite on 429', async () => {
+    // 1. SDK payload verification: thinking_level='medium' ONLY for gemini-4-helium, store: true for both
     const heliumParams = buildChapterInteractionParams({
-      model: 'gemini-helium',
+      model: 'gemini-4-helium',
       systemInstruction: 'SYS',
       input: 'INP',
       enableSearch: false,
@@ -1098,7 +1098,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
     assert.deepEqual(heliumParams.generation_config, { thinking_level: 'medium' });
 
     const liteParams = buildChapterInteractionParams({
-      model: 'gemini-3.5-flash-lite',
+      model: 'gemini-3.8-flash',
       systemInstruction: 'SYS',
       input: 'INP',
       enableSearch: false,
@@ -1176,10 +1176,10 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
         };
       }
     );
-    assert.equal(freeOnlyRes.modelUsed, 'gemini-3.5-flash-lite');
-    assert.deepEqual(freeOnlyModels, ['gemini-3.5-flash-lite']);
+    assert.equal(freeOnlyRes.modelUsed, 'gemini-3.8-flash');
+    assert.deepEqual(freeOnlyModels, ['gemini-3.8-flash']);
 
-    // 3. Unpinned gemini-helium gracefully falls back to gemini-3.5-flash-lite on HTTP 429 / quota exhaustion
+    // 3. Unpinned gemini-4-helium gracefully falls back to gemini-3.8-flash on HTTP 429 / quota exhaustion
     const fallbackCalls: string[] = [];
     const prevPaid = process.env.GEMINI_PAID_API_KEY;
     process.env.GEMINI_PAID_API_KEY = 'test-paid-key-writer-429';
@@ -1198,7 +1198,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
         },
         async ({ model }) => {
           fallbackCalls.push(model);
-          if (model === 'gemini-helium') {
+          if (model === 'gemini-4-helium') {
             throw Object.assign(new Error('429 RESOURCE_EXHAUSTED: daily quota reached'), {
               status: 429,
             });
@@ -1214,11 +1214,11 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
       if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
       else process.env.GEMINI_PAID_API_KEY = prevPaid;
     }
-    assert.deepEqual(fallbackCalls, ['gemini-helium', 'gemini-3.5-flash-lite']);
-    assert.equal(fallbackRes.modelUsed, 'gemini-3.5-flash-lite');
+    assert.deepEqual(fallbackCalls, ['gemini-4-helium', 'gemini-3.8-flash']);
+    assert.equal(fallbackRes.modelUsed, 'gemini-3.8-flash');
     assert.equal(fallbackRes.qualityReport.passed, true);
 
-    // 4. Explicitly pinned model: 'gemini-helium' does NOT silently downgrade on 429
+    // 4. Explicitly pinned model: 'gemini-4-helium' does NOT silently downgrade on 429
     await assert.rejects(
       () =>
         writeChapterScript(
@@ -1228,7 +1228,7 @@ describe('Writer Harness: Tiered Default Model (gemini-helium) & Closed-Loop Tar
             allChapters: [chapter],
             targetChapter: chapter,
             mode: 'solo',
-            model: 'gemini-helium',
+            model: 'gemini-4-helium',
             ttsEngine: 'gemini',
             recordUsageEnabled: false,
           },

@@ -99,6 +99,7 @@ export function buildChapterSectionInput(params: {
   section?: ChapterTranscriptSection;
   sliceTimestampedText: string;
   continuity?: SectionContinuityBridge;
+  omitStaticPrefix?: boolean;
 }): string {
   const { budget, section, continuity } = params;
   const isMultiSection = Boolean(section && section.totalSections > 1);
@@ -190,7 +191,9 @@ export function buildChapterSectionInput(params: {
     .filter(Boolean)
     .join('\n\n');
 
-  return `${params.staticProjectPrefix}\n\n---\n\n${dynamicChapterTail}`;
+  return params.omitStaticPrefix
+    ? dynamicChapterTail
+    : `${params.staticProjectPrefix}\n\n---\n\n${dynamicChapterTail}`;
 }
 
 export function composeTurnsInput(turns: ChapterWriterTurn[]): string {

@@ -36,6 +36,7 @@ import {
 import {
   type ChapterWriterCaller,
   countSpokenChars,
+  createChapterCacheAnchor,
   defaultChapterWriterCaller,
   runSectionWithAutoRepair,
 } from './chapterSectionRunner.ts';
@@ -107,10 +108,7 @@ export async function writeChapterScript(
   const config = await loadConfig();
   const listenerProfile = (input.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
   const allowModelFallback = !input.model;
-  let activeModel: GeminiRewriteModel = await resolveDefaultRewriteModel(
-    input.model,
-    input.keyPolicy
-  );
+  let activeModel = await resolveDefaultRewriteModel(input.model, input.keyPolicy);
   const requestedMode: PodcastMode = input.mode ?? 'auto';
   const enableSearch = Boolean(input.enableSearch);
   const paddingSec = input.paddingSec ?? 30;
@@ -217,6 +215,25 @@ export async function writeChapterScript(
   } | null = null;
   let continuity: SectionContinuityBridge | undefined;
   let accumulatedChars = 0;
+  let anchorInteractionId: string | undefined;
+  let anchorKeyTier: 'free' | 'paid' | undefined;
+  if (caller === defaultChapterWriterCaller && sections.length > 1) {
+    const anchor = await createChapterCacheAnchor({
+      model: activeModel,
+      systemInstruction,
+      staticProjectPrefix,
+      enableSearch,
+      jobId: input.jobId,
+      shouldRecord,
+    });
+    if (anchor) {
+      anchorInteractionId = anchor.id;
+      anchorKeyTier = anchor.keyTier;
+      totalUsage.inputTokens += anchor.usage.inputTokens;
+      totalUsage.outputTokens += anchor.usage.outputTokens;
+      totalUsage.cachedTokens += anchor.usage.cachedTokens;
+    }
+  }
 
   for (const section of sections) {
     const k = section.sectionIndex;
@@ -230,7 +247,7 @@ export async function writeChapterScript(
       );
     }
 
-    const initialSectionInput = buildChapterSectionInput({
+    const sectionInputArgs = {
       staticProjectPrefix,
       targetChapter: input.targetChapter,
       targetTimeRange,
@@ -242,7 +259,11 @@ export async function writeChapterScript(
       section: n > 1 ? section : undefined,
       sliceTimestampedText: section.timestampedText,
       continuity,
-    });
+    };
+    const initialSectionInput = buildChapterSectionInput(sectionInputArgs);
+    const initialDynamicInput = anchorInteractionId
+      ? buildChapterSectionInput({ ...sectionInputArgs, omitStaticPrefix: true })
+      : undefined;
 
     const secResult = await runSectionWithAutoRepair({
       caller,
@@ -250,6 +271,9 @@ export async function writeChapterScript(
       allowModelFallback,
       systemInstruction,
       initialSectionInput,
+      initialDynamicInput,
+      anchorInteractionId,
+      anchorKeyTier,
       enableSearch,
       shouldRecord,
       jobId: input.jobId,
@@ -273,6 +297,10 @@ export async function writeChapterScript(
       emitProgress,
     });
 
+    if (secResult.modelUsed !== activeModel || secResult.anchorInvalidated) {
+      anchorInteractionId = undefined;
+      anchorKeyTier = undefined;
+    }
     activeModel = secResult.modelUsed;
     totalAttempts += secResult.attempts;
     totalUsage.inputTokens += secResult.usage.inputTokens;

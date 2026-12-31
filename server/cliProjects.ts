@@ -64,9 +64,10 @@ function parseModelFlag(
   jsonMode: boolean
 ): GeminiRewriteModel | undefined {
   if (!raw) return undefined;
-  if (raw === 'flash-lite' || raw === 'gemini-3.5-flash-lite') return 'gemini-3.5-flash-lite';
-  if (raw === 'helium' || raw === 'gemini-helium') return 'gemini-helium';
-  failCli(`Invalid --model "${raw}" (expected flash-lite or helium).`, jsonMode);
+  if (raw === 'flash' || raw === 'flash-lite' || raw === 'gemini-3.8-flash')
+    return 'gemini-3.8-flash';
+  if (raw === 'helium' || raw === 'gemini-4-helium') return 'gemini-4-helium';
+  failCli(`Invalid --model "${raw}" (expected flash or helium).`, jsonMode);
 }
 
 function parseModeFlag(raw: string | undefined, jsonMode: boolean): PodcastMode | undefined {

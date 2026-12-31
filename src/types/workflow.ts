@@ -14,7 +14,7 @@ export type PodcastMode = 'auto' | 'solo' | 'dual' | 'multi';
 export type ChapterTargetMinutes = 10 | 20 | 30 | 45 | 60;
 export type WorkflowProfile = 'hybrid-free' | 'cloud-full' | 'local-offline';
 export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'arc';
-export type RewriteModel = 'gemini-3.5-flash-lite' | 'gemini-helium';
+export type RewriteModel = 'gemini-3.8-flash' | 'gemini-4-helium';
 
 export type TaskPriority = 'high' | 'normal' | 'low';
 type BatchTaskStatus = 'queued' | 'running' | 'completed' | 'failed';

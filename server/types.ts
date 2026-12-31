@@ -9,7 +9,7 @@ export type ChapterTargetMinutes = 10 | 20 | 30 | 45 | 60;
 type HardwareProfile = 'm1-pro' | 'rx-7700xt';
 export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'arc';
 export type PodcastMode = 'auto' | 'solo' | 'dual' | 'multi';
-export type GeminiRewriteModel = 'gemini-3.5-flash-lite' | 'gemini-helium';
+export type GeminiRewriteModel = 'gemini-3.8-flash' | 'gemini-4-helium';
 
 type VoiceCastingIssueCode =
   | 'DUPLICATE_VOICE_BINDING'

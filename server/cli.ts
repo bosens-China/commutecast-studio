@@ -70,7 +70,7 @@ Usage:
   commutecast usage [--range today|month|all] [--format json]
   commutecast radar [list|refresh|translate|add|remove] [--format json]
   commutecast projects list [--format json]
-  commutecast projects plan <url-or-projectId> [--target 10|20|30|45] [--model flash-lite|helium] [--force] [--format json]
+  commutecast projects plan <url-or-projectId> [--target 10|20|30|45] [--model flash|helium] [--force] [--format json]
   commutecast projects generate <projectId> --chapters 1,3 [--mode auto|solo|dual|multi] [--target 10|20|30|45] [--format json]
 
 Examples:

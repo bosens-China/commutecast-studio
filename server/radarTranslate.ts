@@ -126,7 +126,7 @@ export async function batchTranslateRadarItems(
     try {
       const res = await executeWithGeminiPool(
         {
-          model: 'gemini-3.5-flash-lite',
+          model: 'gemini-3.8-flash',
           operation: 'rewrite',
           label: `雷达标题与简介批量翻译 (${batch.length} 条)`,
           maxRetries: 1,
@@ -134,7 +134,7 @@ export async function batchTranslateRadarItems(
         },
         ({ ai }) =>
           ai.interactions.create({
-            model: 'gemini-3.5-flash-lite',
+            model: 'gemini-3.8-flash',
             system_instruction: systemInstruction,
             input: payload,
             store: false,
@@ -146,7 +146,7 @@ export async function batchTranslateRadarItems(
         provider: 'gemini',
         keyTier: res.keyTier,
         operation: 'rewrite',
-        model: 'gemini-3.5-flash-lite',
+        model: 'gemini-3.8-flash',
         inputTokens: estimateTextTokens(systemInstruction + payload),
         outputTokens: estimateTextTokens(rawText),
         searchUsed: false,

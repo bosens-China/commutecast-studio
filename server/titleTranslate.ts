@@ -44,7 +44,7 @@ export async function maybeTranslateTitleToChinese(
 
     const res = await executeWithGeminiPool(
       {
-        model: 'gemini-3.5-flash-lite',
+        model: 'gemini-3.8-flash',
         operation: 'rewrite',
         jobId: options?.jobId,
         label: '标题中文翻译',
@@ -53,7 +53,7 @@ export async function maybeTranslateTitleToChinese(
       },
       ({ ai }) =>
         ai.interactions.create({
-          model: 'gemini-3.5-flash-lite',
+          model: 'gemini-3.8-flash',
           system_instruction: systemInstruction,
           input: original,
           store: false,
@@ -67,7 +67,7 @@ export async function maybeTranslateTitleToChinese(
       provider: 'gemini',
       keyTier: res.keyTier,
       operation: 'rewrite',
-      model: 'gemini-3.5-flash-lite',
+      model: 'gemini-3.8-flash',
       inputTokens: estimateTextTokens(systemInstruction + original),
       outputTokens: estimateTextTokens(rawText),
       searchUsed: false,
