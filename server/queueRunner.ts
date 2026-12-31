@@ -59,6 +59,7 @@ export async function runQueuedPodcastTask(params: {
         model: cp.model,
         customNote: task.customNote,
         ttsEngine,
+        dualTtsCompare: task.dualTtsCompare,
         enableSearch: cp.enableSearch,
         allowDuplicateVoices: Boolean(cp.allowDuplicateVoices),
         jobId: task.id,
@@ -74,7 +75,8 @@ export async function runQueuedPodcastTask(params: {
       await patchTask(task.id, {
         status: 'completed',
         stage: 'done',
-        stageMessage: `第 ${cp.chapterIndex} 章已完成：${result.episode.fileName}`,
+        stageMessage:
+          result.stageMessage || `第 ${cp.chapterIndex} 章已完成：${result.episode.fileName}`,
         progressPct: 100,
         completedAt: Date.now(),
         projectId: cp.projectId,

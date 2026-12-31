@@ -1,5 +1,6 @@
 import { CheckSquare, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -13,8 +14,8 @@ import type { PodcastMode, RewriteModel } from '../../types';
 import { PODCAST_MODE_LABELS } from '../../utils/podcastPipeline';
 
 const MODEL_LABELS: Record<RewriteModel, string> = {
-  'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite（快且省）',
-  'gemini-helium': 'Gemini Helium（深度）',
+  'gemini-3.8-flash': 'Gemini 3.8 Flash（快且稳）',
+  'gemini-4-helium': 'Gemini 4 Helium（深度）',
 };
 
 interface ProjectPrefsToolbarProps {
@@ -23,11 +24,13 @@ interface ProjectPrefsToolbarProps {
   podcastMode: PodcastMode;
   model: RewriteModel;
   customNote: string;
+  dualTtsCompare: boolean;
   onSelectAllUncompleted: () => void;
   onClearSelection: () => void;
   onChangeMode: (mode: PodcastMode) => void;
   onChangeModel: (model: RewriteModel) => void;
   onChangeCustomNote: (note: string) => void;
+  onChangeDualTtsCompare: (next: boolean) => void;
 }
 
 export function ProjectPrefsToolbar({
@@ -36,11 +39,13 @@ export function ProjectPrefsToolbar({
   podcastMode,
   model,
   customNote,
+  dualTtsCompare,
   onSelectAllUncompleted,
   onClearSelection,
   onChangeMode,
   onChangeModel,
   onChangeCustomNote,
+  onChangeDualTtsCompare,
 }: ProjectPrefsToolbarProps) {
   return (
     <div className="rounded-xl border border-border bg-card p-4 flex flex-col gap-3.5">
@@ -137,6 +142,20 @@ export function ProjectPrefsToolbar({
             className="h-8 text-xs bg-background min-w-0 flex-1"
           />
         </div>
+      </div>
+
+      <div className="flex items-center gap-2 pt-0.5 text-xs">
+        <Checkbox
+          id="project-dual-tts-compare"
+          checked={dualTtsCompare}
+          onCheckedChange={(checked) => onChangeDualTtsCompare(Boolean(checked))}
+        />
+        <Label
+          htmlFor="project-dual-tts-compare"
+          className="text-xs text-muted-foreground cursor-pointer select-none"
+        >
+          同时生成云端 Gemini + 本地 TTS 对比版（同稿双分支）
+        </Label>
       </div>
     </div>
   );

@@ -18,7 +18,7 @@ import { listCustomVoices } from '../voices.ts';
 const TARGET_MIN_SCHEMA = z
   .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
   .optional();
-const MODEL_SCHEMA = z.enum(['gemini-3.5-flash-lite', 'gemini-helium']).optional();
+const MODEL_SCHEMA = z.enum(['gemini-3.8-flash', 'gemini-4-helium']).optional();
 const MODE_SCHEMA = z.enum(['auto', 'solo', 'dual', 'multi']).optional();
 const ENGINE_SCHEMA = z.enum(['local', 'gemini']).optional();
 const COOKIES_SCHEMA = z.enum(['none', 'chrome', 'safari', 'edge', 'firefox', 'arc']).optional();
@@ -44,6 +44,7 @@ const generateChaptersSchema = z.object({
   model: MODEL_SCHEMA,
   customNote: z.string().max(1200).optional(),
   ttsEngine: ENGINE_SCHEMA,
+  dualTtsCompare: z.boolean().optional(),
   enableSearch: z.boolean().optional(),
   allowDuplicateVoices: z.boolean().optional(),
   autoStart: z.boolean().optional(),
@@ -144,7 +145,11 @@ export function mountProjectRoutes(app: Hono): void {
           selectedChapters.some(
             (ch) => ch.suggestedMode === 'dual' || ch.suggestedMode === 'multi'
           ));
-      if (effectiveEngine === 'local' && needsMultiSpeaker && !parsed.data.allowDuplicateVoices) {
+      if (
+        (effectiveEngine === 'local' || parsed.data.dualTtsCompare) &&
+        needsMultiSpeaker &&
+        !parsed.data.allowDuplicateVoices
+      ) {
         const config = await loadConfig();
         const customVoices = await listCustomVoices();
         const localCtx = await resolveLocalVoiceContext(config, customVoices);
@@ -175,6 +180,7 @@ export function mountProjectRoutes(app: Hono): void {
         model: parsed.data.model as GeminiRewriteModel | undefined,
         customNote: parsed.data.customNote,
         ttsEngine: parsed.data.ttsEngine,
+        dualTtsCompare: parsed.data.dualTtsCompare,
         enableSearch: parsed.data.enableSearch,
         allowDuplicateVoices: parsed.data.allowDuplicateVoices,
         autoStart: parsed.data.autoStart ?? true,

@@ -108,6 +108,7 @@ export const generateProjectChapters = async (
     model?: RewriteModel;
     customNote?: string;
     ttsEngine?: TtsEngine;
+    dualTtsCompare?: boolean;
     enableSearch?: boolean;
     allowDuplicateVoices?: boolean;
   }

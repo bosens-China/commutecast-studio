@@ -41,6 +41,7 @@ export interface EnqueueChapterTasksOptions {
   model?: GeminiRewriteModel;
   customNote?: string;
   ttsEngine?: TtsEngine;
+  dualTtsCompare?: boolean;
   enableSearch?: boolean;
   allowDuplicateVoices?: boolean;
   autoStart?: boolean;
@@ -86,6 +87,7 @@ export function buildChapterQueueTasks(
       targetChapterMinutes: options.targetChapterMinutes ?? project.targetChapterMinutes,
       customNote: (options.customNote || '').trim(),
       ttsEngine: options.ttsEngine,
+      ...(options.dualTtsCompare ? { dualTtsCompare: true } : {}),
       stageMessage: `等待按章切片精写：第 ${ch.chapterIndex} 章「${ch.title}」`,
       chapterPayload: {
         projectId: project.id,

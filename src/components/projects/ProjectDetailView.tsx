@@ -63,6 +63,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
   const [podcastMode, setPodcastMode] = useState<PodcastMode>(props.defaultMode);
   const [model, setModel] = useState<RewriteModel>(props.defaultModel);
   const [customNote, setCustomNote] = useState(props.defaultCustomNote);
+  const [dualTtsCompare, setDualTtsCompare] = useState(false);
   const targetMinutes = project?.targetChapterMinutes ?? props.defaultTargetMinutes;
 
   const [replanning, setReplanning] = useState(false);
@@ -77,7 +78,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
   const onProjectSyncedRef = useRef(onProjectSynced);
   const mountedRef = useRef(true);
   const lastQueueSigRef = useRef('');
-
   useEffect(() => {
     onProjectSyncedRef.current = onProjectSynced;
   }, [onProjectSynced]);
@@ -164,7 +164,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
     const validSet = new Set(chapters.map((ch) => ch.id));
     return selectedIds.filter((id) => validSet.has(id) && !busySet.has(id));
   }, [chapters, selectedIds]);
-
   const selectedSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
 
   const handleToggleChapter = (chapterId: string, nextChecked: boolean) => {
@@ -214,6 +213,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
         model,
         customNote: customNote.trim() || undefined,
         ttsEngine: props.defaultTtsEngine,
+        dualTtsCompare: dualTtsCompare || undefined,
         enableSearch: props.defaultEnableSearch,
         allowDuplicateVoices: allowDuplicateVoices || undefined,
       });
@@ -247,23 +247,16 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
       setDeleting(false);
     }
   };
-
   const generateBlockedReason = props.rewriteDisabledReason || props.synthesizeDisabledReason;
-
   if (loading) return <ProjectEmptyStateCard mode="loading" />;
-  if (loadError || !project) {
+  if (loadError || !project)
     return (
       <ProjectEmptyStateCard mode="error" errorMessage={loadError} onBack={props.onBackToStudio} />
     );
-  }
 
   return (
     <div
-      className={
-        props.hasMiniPlayer
-          ? 'w-full flex flex-col gap-5 min-w-0 pb-24 lg:pb-16'
-          : 'w-full flex flex-col gap-5 min-w-0 pb-10'
-      }
+      className={`w-full flex flex-col gap-5 min-w-0 ${props.hasMiniPlayer ? 'pb-24 lg:pb-16' : 'pb-10'}`}
     >
       <ProjectHeaderSection
         project={project}
@@ -335,6 +328,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
             podcastMode={podcastMode}
             model={model}
             customNote={customNote}
+            dualTtsCompare={dualTtsCompare}
             onSelectAllUncompleted={() => selectChapters(uncompletedSelectableIds)}
             onClearSelection={() => selectChapters([])}
             onChangeMode={(next) => {
@@ -343,6 +337,10 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
             }}
             onChangeModel={setModel}
             onChangeCustomNote={setCustomNote}
+            onChangeDualTtsCompare={(next) => {
+              resetCastingGuard();
+              setDualTtsCompare(next);
+            }}
           />
 
           <section
