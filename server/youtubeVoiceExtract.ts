@@ -9,6 +9,7 @@ import { findBinaryInEnhancedPath, getEnhancedEnv } from './envPath.ts';
 import type { CookiesBrowser, EphemeralVoiceClip, VoiceProfile } from './types.ts';
 import { listCustomVoices, saveGeneratedVoiceClip, transcribeVoiceAudioFile } from './voices.ts';
 import { extractYouTubeVideoId } from './windowing.ts';
+import { resolveYtDlpCookieArgs } from './youtubeClients.ts';
 
 const execFileAsync = promisify(execFile);
 const MIN_POLISHED_WAV_BYTES = 16_384;
@@ -213,11 +214,9 @@ async function downloadYouTubeAudioSlice(params: {
     'after_move:%(uploader)s\t%(title)s',
     '-o',
     path.join(params.outDir, 'slice.%(ext)s'),
+    ...(await resolveYtDlpCookieArgs(params.cookiesBrowser)),
+    params.canonicalUrl,
   ];
-  if (params.cookiesBrowser && params.cookiesBrowser !== 'none') {
-    args.push('--cookies-from-browser', params.cookiesBrowser);
-  }
-  args.push(params.canonicalUrl);
 
   let stdout = '';
   try {

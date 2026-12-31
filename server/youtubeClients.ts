@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { getCommuteCastHome } from './appPaths.ts';
 import { getEnhancedEnv } from './envPath.ts';
 import type { CookiesBrowser, TranscriptLine } from './types.ts';
 import {
@@ -266,6 +267,20 @@ export async function fetchViaWatchHtml(videoId: string): Promise<PlayerDetails>
   }
 }
 
+export async function resolveYtDlpCookieArgs(cookiesBrowser?: CookiesBrowser): Promise<string[]> {
+  const cookieFile = path.join(getCommuteCastHome(), 'youtube-cookies.txt');
+  try {
+    const stat = await fs.stat(cookieFile);
+    if (stat.isFile() && stat.size > 0) return ['--cookies', cookieFile];
+  } catch {
+    // No local cookies.txt file; fall back to browser option
+  }
+  if (cookiesBrowser && cookiesBrowser !== 'none' && ALLOWED_COOKIES_BROWSERS.has(cookiesBrowser)) {
+    return ['--cookies-from-browser', cookiesBrowser];
+  }
+  return [];
+}
+
 export async function tryYtDlpSubtitlesFallback(params: {
   videoId: string;
   jobDir: string;
@@ -275,9 +290,10 @@ export async function tryYtDlpSubtitlesFallback(params: {
   const subDir = path.join(params.jobDir, 'ytdlp-subs');
   await fs.mkdir(subDir, { recursive: true });
   const subLangs = params.preferredLang
-    ? `${params.preferredLang}.*,zh.*,en.*`
-    : 'zh.*,en.*,en-orig';
+    ? `${params.preferredLang}.*,en-orig,en,zh.*`
+    : 'en-orig,en,zh-Hans,zh-Hant,zh.*';
   const args = [
+    '--ignore-errors',
     '--skip-download',
     '--write-sub',
     '--write-auto-sub',
@@ -287,21 +303,38 @@ export async function tryYtDlpSubtitlesFallback(params: {
     subLangs,
     '-o',
     path.join(subDir, '%(id)s.%(ext)s'),
+    ...(await resolveYtDlpCookieArgs(params.cookiesBrowser)),
+    `https://www.youtube.com/watch?v=${params.videoId}`,
   ];
 
-  if (
-    params.cookiesBrowser &&
-    params.cookiesBrowser !== 'none' &&
-    ALLOWED_COOKIES_BROWSERS.has(params.cookiesBrowser)
-  ) {
-    args.push('--cookies-from-browser', params.cookiesBrowser);
-  }
-  args.push(`https://www.youtube.com/watch?v=${params.videoId}`);
-
   try {
-    await execFileAsync('yt-dlp', args, { timeout: 45000, env: getEnhancedEnv() });
-    const files = await fs.readdir(subDir);
-    const subFile = files.find((f) => f.endsWith('.srv1') || f.endsWith('.vtt'));
+    // `--ignore-errors` may still exit non-zero if an auto-translated track returns HTTP 429,
+    // so check downloaded files even when execFileAsync rejects.
+    await execFileAsync('yt-dlp', args, { timeout: 60000, env: getEnhancedEnv() }).catch(
+      () => undefined
+    );
+    const files = (await fs.readdir(subDir)).filter(
+      (f) => f.endsWith('.srv1') || f.endsWith('.vtt')
+    );
+    const pref = params.preferredLang?.trim().toLowerCase();
+    const fileScore = (f: string): number => {
+      const lower = f.toLowerCase();
+      if (pref && lower.includes(`.${pref}`)) return 4;
+      if (
+        lower.includes('.zh-hans.') ||
+        lower.includes('.zh-hant.') ||
+        lower.includes('.zh-cn.') ||
+        lower.includes('.zh-tw.') ||
+        lower.includes('.zh-hk.') ||
+        lower.includes('.zh.')
+      ) {
+        return 3;
+      }
+      if (lower.includes('.en-orig.')) return 2;
+      if (lower.includes('.en.')) return 1;
+      return 0;
+    };
+    const subFile = files.sort((a, b) => fileScore(b) - fileScore(a))[0];
     if (!subFile) return null;
 
     const raw = await fs.readFile(path.join(subDir, subFile), 'utf8');

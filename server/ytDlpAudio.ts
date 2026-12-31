@@ -7,15 +7,7 @@ import type { CookiesBrowser } from './types.ts';
 import { safeKillChild } from './urlSecurity.ts';
 import { extractYouTubeVideoId } from './windowing.ts';
 import { wsHub } from './ws.ts';
-
-const ALLOWED_COOKIES_BROWSERS = new Set<CookiesBrowser>([
-  'none',
-  'chrome',
-  'safari',
-  'edge',
-  'firefox',
-  'arc',
-]);
+import { resolveYtDlpCookieArgs } from './youtubeClients.ts';
 
 function parseSizeUnitToBytes(value: number, unit: string): number {
   const u = unit.toLowerCase();
@@ -82,14 +74,10 @@ export async function downloadYouTubeAudioWithYtDlp(params: {
     '-o',
     outputTemplate,
   ];
-  if (
-    params.cookiesBrowser &&
-    params.cookiesBrowser !== 'none' &&
-    ALLOWED_COOKIES_BROWSERS.has(params.cookiesBrowser)
-  ) {
-    args.push('--cookies-from-browser', params.cookiesBrowser);
-  }
-  args.push(`https://www.youtube.com/watch?v=${videoId}`);
+  args.push(
+    ...(await resolveYtDlpCookieArgs(params.cookiesBrowser)),
+    `https://www.youtube.com/watch?v=${videoId}`
+  );
 
   const taskId = params.jobId || `ytdlp-${videoId}`;
   const startedAt = Date.now();
