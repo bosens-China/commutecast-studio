@@ -15,7 +15,6 @@ const savedEnvs = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
   GEMINI_FREE_API_KEY: process.env.GEMINI_FREE_API_KEY,
   GEMINI_PAID_API_KEY: process.env.GEMINI_PAID_API_KEY,
-  MIMO_API_KEY: process.env.MIMO_API_KEY,
 };
 
 before(async () => {
@@ -24,7 +23,6 @@ before(async () => {
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_FREE_API_KEY;
   delete process.env.GEMINI_PAID_API_KEY;
-  delete process.env.MIMO_API_KEY;
 });
 
 after(async () => {
@@ -221,6 +219,39 @@ describe('Local Usage & Cost Ledger + Monthly Budget Alert', () => {
     });
     assert.equal(tts2026.estimatedCostUsd, 9.5);
     assert.equal(tts2027.estimatedCostUsd, 19);
+
+    // Historical gemini-3.8-flash 2026 vs 2027 2x hike ($0.75/$3.75 -> $1.50/$7.50)
+    const flash2026 = calculateUsageCost({
+      provider: 'gemini',
+      keyTier: 'paid',
+      model: 'gemini-3.8-flash',
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+      timestamp: Date.UTC(2026, 11, 28),
+    });
+    const flash2027 = calculateUsageCost({
+      provider: 'gemini',
+      keyTier: 'paid',
+      model: 'gemini-3.8-flash',
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+      timestamp: Date.UTC(2027, 0, 2),
+    });
+    assert.equal(flash2026.estimatedCostUsd, 4.5);
+    assert.equal(flash2027.estimatedCostUsd, 9);
+
+    // TTS fallback when outputTokens omitted uses 25 audio tokens/sec
+    const ttsFallback = calculateUsageCost({
+      provider: 'gemini',
+      keyTier: 'paid',
+      model: 'gemini-3.8-flash-tts',
+      inputTokens: 0,
+      outputTokens: 0,
+      audioDurationSec: 100,
+      timestamp: Date.UTC(2027, 0, 2),
+    });
+    // 100s * 25 = 2,500 tokens * $18/M = $0.045
+    assert.equal(ttsFallback.estimatedCostUsd, 0.045);
 
     // Local inference is ¥0
     const localCost = calculateUsageCost({

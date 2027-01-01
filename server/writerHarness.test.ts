@@ -615,8 +615,8 @@ describe('Writer Harness: Ultra-Short Isolated Segment Guard (TTS Stability)', (
   });
 });
 
-describe('Writer Harness: Tiered Default Model (gemini-4-helium) & Closed-Loop Targeted Repair', () => {
-  it('defaults writeChapterScript to gemini-4-helium while allowing explicit gemini-3.8-flash override', async () => {
+describe('Writer Harness: Single Model (gemini-4-helium) & Closed-Loop Targeted Repair', () => {
+  it('always routes writeChapterScript to gemini-4-helium even with free-only policy', async () => {
     const lines = makeTranscript(300, 20, 'Renewable energy grid storage');
     const chapter: ChapterOutlineEntry = {
       index: 1,
@@ -705,29 +705,6 @@ describe('Writer Harness: Tiered Default Model (gemini-4-helium) & Closed-Loop T
     assert.equal(defaultRes.qualityReport.attempts, 1);
     assert.equal(defaultRes.modelUsed, 'gemini-4-helium');
     assert.equal(seenModels[0], 'gemini-4-helium');
-
-    // 2. Explicit flash-lite override preserved
-    const liteRes = await writeChapterScript(
-      {
-        lines,
-        videoTitle: 'Grid Storage Economics',
-        allChapters: [chapter],
-        targetChapter: chapter,
-        mode: 'solo',
-        targetChapterMinutes: 10,
-        model: 'gemini-3.8-flash',
-        ttsEngine: 'gemini',
-        recordUsageEnabled: false,
-      },
-      mockCaller
-    );
-    assert.equal(
-      liteRes.qualityReport.passed,
-      true,
-      JSON.stringify(liteRes.qualityReport.remainingIssues)
-    );
-    assert.equal(liteRes.modelUsed, 'gemini-3.8-flash');
-    assert.equal(seenModels[1], 'gemini-3.8-flash');
   });
 
   it('heals residual duplicates/ultra-short turns programmatically post-merge and flags under-length when dedup drops below floor', async () => {
@@ -1085,8 +1062,8 @@ describe('Writer Harness: Tiered Default Model (gemini-4-helium) & Closed-Loop T
     assert.equal(sec2Input.includes('感谢大家收听'), false);
   });
 
-  it('sets thinking_level: medium ONLY on gemini-4-helium (never flash-lite) with store: true, respects free-only policy, and falls back helium -> flash-lite on 429', async () => {
-    // 1. SDK payload verification: thinking_level='medium' ONLY for gemini-4-helium, store: true for both
+  it('sets thinking_level: medium and store: false on gemini-4-helium (pure implicit prefix cache), keeps helium under free-only, and propagates 429', async () => {
+    // 1. SDK payload verification: thinking_level='medium' and store: false (no previous_interaction_id)
     const heliumParams = buildChapterInteractionParams({
       model: 'gemini-4-helium',
       systemInstruction: 'SYS',
@@ -1094,20 +1071,11 @@ describe('Writer Harness: Tiered Default Model (gemini-4-helium) & Closed-Loop T
       enableSearch: false,
       schema: { type: 'object' },
     });
-    assert.equal(heliumParams.store, true);
+    assert.equal(heliumParams.store, false);
     assert.deepEqual(heliumParams.generation_config, { thinking_level: 'medium' });
+    assert.equal('previous_interaction_id' in heliumParams, false);
 
-    const liteParams = buildChapterInteractionParams({
-      model: 'gemini-3.8-flash',
-      systemInstruction: 'SYS',
-      input: 'INP',
-      enableSearch: false,
-      schema: { type: 'object' },
-    });
-    assert.equal(liteParams.store, true);
-    assert.equal('generation_config' in liteParams, false);
-
-    // 2. free-only policy defaults unpinned writer to flash-lite; explicit pin still respected
+    // 2. free-only policy still uses single active model gemini-4-helium
     const lines = makeTranscript(300, 20, 'Marine biology coral restoration');
     const chapter: ChapterOutlineEntry = {
       index: 1,
@@ -1176,49 +1144,10 @@ describe('Writer Harness: Tiered Default Model (gemini-4-helium) & Closed-Loop T
         };
       }
     );
-    assert.equal(freeOnlyRes.modelUsed, 'gemini-3.8-flash');
-    assert.deepEqual(freeOnlyModels, ['gemini-3.8-flash']);
+    assert.equal(freeOnlyRes.modelUsed, 'gemini-4-helium');
+    assert.deepEqual(freeOnlyModels, ['gemini-4-helium']);
 
-    // 3. Unpinned gemini-4-helium gracefully falls back to gemini-3.8-flash on HTTP 429 / quota exhaustion
-    const fallbackCalls: string[] = [];
-    const prevPaid = process.env.GEMINI_PAID_API_KEY;
-    process.env.GEMINI_PAID_API_KEY = 'test-paid-key-writer-429';
-    let fallbackRes: Awaited<ReturnType<typeof writeChapterScript>>;
-    try {
-      fallbackRes = await writeChapterScript(
-        {
-          lines,
-          videoTitle: 'Coral Reef Restoration',
-          allChapters: [chapter],
-          targetChapter: chapter,
-          mode: 'solo',
-          keyPolicy: 'free-first-fallback-paid',
-          ttsEngine: 'gemini',
-          recordUsageEnabled: false,
-        },
-        async ({ model }) => {
-          fallbackCalls.push(model);
-          if (model === 'gemini-4-helium') {
-            throw Object.assign(new Error('429 RESOURCE_EXHAUSTED: daily quota reached'), {
-              status: 429,
-            });
-          }
-          return {
-            rawJson: JSON.stringify(validCoralDraft()),
-            keyTier: 'free',
-            failoverFromFree: false,
-          };
-        }
-      );
-    } finally {
-      if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
-      else process.env.GEMINI_PAID_API_KEY = prevPaid;
-    }
-    assert.deepEqual(fallbackCalls, ['gemini-4-helium', 'gemini-3.8-flash']);
-    assert.equal(fallbackRes.modelUsed, 'gemini-3.8-flash');
-    assert.equal(fallbackRes.qualityReport.passed, true);
-
-    // 4. Explicitly pinned model: 'gemini-4-helium' does NOT silently downgrade on 429
+    // 3. 429 propagates cleanly without downgrading to legacy flash
     await assert.rejects(
       () =>
         writeChapterScript(

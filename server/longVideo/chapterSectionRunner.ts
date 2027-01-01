@@ -11,7 +11,6 @@ import { validateSectionContinuity } from './chapterContinuity.ts';
 import {
   buildChapterInteractionParams,
   type ChapterWriterCaller,
-  createChapterCacheAnchor,
   defaultChapterWriterCaller,
 } from './chapterInteraction.ts';
 import {
@@ -23,30 +22,7 @@ import {
 } from './chapterPrompts.ts';
 import { extractInteractionUsage, type GeminiTokenUsage } from './transcriptSlice.ts';
 
-export {
-  buildChapterInteractionParams,
-  type ChapterWriterCaller,
-  createChapterCacheAnchor,
-  defaultChapterWriterCaller,
-};
-
-function isStaleOrCrossKeyInteractionError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as { status?: number; code?: number | string; message?: string };
-  const s = Number(e.status ?? e.code);
-  if (s === 400 || s === 403 || s === 404) return true;
-  return /\b40[034]\b|previous_interaction_id|interaction.*not found|invalid.*interaction/i.test(
-    e.message || ''
-  );
-}
-
-function isQuotaExhaustedError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as { status?: number; code?: number | string; message?: string };
-  if (e.status === 429 || e.code === 429) return true;
-  const msg = (e.message || '').toLowerCase();
-  return /429|resource_exhausted|rate limit|too many requests|quota|spending cap/.test(msg);
-}
+export { buildChapterInteractionParams, type ChapterWriterCaller, defaultChapterWriterCaller };
 
 export function countSpokenChars(segments: ScriptSegment[]): number {
   return segments.reduce((sum, s) => sum + s.text.trim().length, 0);
@@ -95,12 +71,8 @@ function buildTargetedRepairDirectives(params: {
 export async function runSectionWithAutoRepair(params: {
   caller: ChapterWriterCaller;
   model: GeminiRewriteModel;
-  allowModelFallback?: boolean;
   systemInstruction: string;
   initialSectionInput: string;
-  initialDynamicInput?: string;
-  anchorInteractionId?: string;
-  anchorKeyTier?: 'free' | 'paid';
   enableSearch: boolean;
   shouldRecord: boolean;
   jobId?: string;
@@ -128,16 +100,12 @@ export async function runSectionWithAutoRepair(params: {
   issues: ValidationIssue[];
   attempts: number;
   usage: GeminiTokenUsage;
-  modelUsed: GeminiRewriteModel;
-  anchorInvalidated?: boolean;
+  modelUsed: string;
 }> {
   const MAX_REPAIR_TURNS = 2;
   const turns: ChapterWriterTurn[] = [{ role: 'user', content: params.initialSectionInput }];
   const usage: GeminiTokenUsage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
-  let activeModel: GeminiRewriteModel = params.model;
-  let lastInteractionId: string | undefined;
-  let lastKeyTier: 'free' | 'paid' | undefined = params.anchorKeyTier;
-  let anchorInvalidated = false;
+  let activeModel: string = params.model;
   let best: {
     draft: RewriteDraft;
     chapter: RewriteChapterDraft;
@@ -148,69 +116,17 @@ export async function runSectionWithAutoRepair(params: {
 
   for (let turnIdx = 0; turnIdx <= MAX_REPAIR_TURNS; turnIdx++) {
     attempts += 1;
-    const prevId =
-      turnIdx === 0
-        ? anchorInvalidated
-          ? undefined
-          : params.anchorInteractionId
-        : lastInteractionId;
-    const callInput =
-      turnIdx === 0
-        ? prevId && params.initialDynamicInput
-          ? params.initialDynamicInput
-          : params.initialSectionInput
-        : prevId
-          ? turns[turns.length - 1].content
-          : composeTurnsInput(turns);
-    const callOnce = (model: GeminiRewriteModel, usePrevId?: string, textInput = callInput) =>
-      params.caller({
-        model,
-        systemInstruction: params.systemInstruction,
-        input: textInput,
-        ...(usePrevId ? { previousInteractionId: usePrevId } : {}),
-        turns,
-        enableSearch: params.enableSearch,
-        schema: REWRITE_RESPONSE_SCHEMA,
-        jobId: params.jobId,
-      });
-    let actualInput = callInput;
-    let turnResult: Awaited<ReturnType<ChapterWriterCaller>>;
-    try {
-      turnResult = await callOnce(activeModel, prevId);
-    } catch (err) {
-      if (prevId && isStaleOrCrossKeyInteractionError(err)) {
-        lastInteractionId = undefined;
-        anchorInvalidated = true;
-        actualInput = composeTurnsInput(turns);
-        turnResult = await callOnce(activeModel, undefined, actualInput);
-      } else if (
-        params.allowModelFallback &&
-        activeModel === 'gemini-4-helium' &&
-        isQuotaExhaustedError(err)
-      ) {
-        activeModel = 'gemini-3.8-flash';
-        lastInteractionId = undefined;
-        anchorInvalidated = true;
-        actualInput = composeTurnsInput(turns);
-        await params.emitProgress(
-          params.basePct,
-          'gemini-4-helium 触发配额/限流（429），自动切换 gemini-3.8-flash 继续精写...'
-        );
-        turnResult = await callOnce(activeModel, undefined, actualInput);
-      } else {
-        throw err;
-      }
-    }
-    if (
-      turnResult.failoverFromFree ||
-      (lastKeyTier && turnResult.keyTier && lastKeyTier !== turnResult.keyTier)
-    ) {
-      anchorInvalidated = true;
-      lastInteractionId = undefined;
-    } else {
-      lastInteractionId = turnResult.interactionId;
-      lastKeyTier = turnResult.keyTier;
-    }
+    const actualInput = composeTurnsInput(turns);
+    const turnResult = await params.caller({
+      model: params.model,
+      systemInstruction: params.systemInstruction,
+      input: actualInput,
+      turns,
+      enableSearch: params.enableSearch,
+      schema: REWRITE_RESPONSE_SCHEMA,
+      jobId: params.jobId,
+    });
+    if (turnResult.modelUsed) activeModel = turnResult.modelUsed;
     const resolvedUsage = extractInteractionUsage(
       {
         total_input_tokens: turnResult.inputTokens,
@@ -226,7 +142,7 @@ export async function runSectionWithAutoRepair(params: {
 
     if (params.shouldRecord) {
       void recordUsage({
-        provider: 'gemini',
+        provider: turnResult.provider ?? 'gemini',
         keyTier: turnResult.keyTier,
         operation: 'rewrite',
         model: activeModel,
@@ -338,6 +254,5 @@ export async function runSectionWithAutoRepair(params: {
     attempts,
     usage,
     modelUsed: activeModel,
-    anchorInvalidated,
   };
 }

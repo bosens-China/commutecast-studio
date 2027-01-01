@@ -1,14 +1,27 @@
-import type { UsageOperation, UsageRange, UsageRecord } from './types.ts';
+import type { UsageOperation, UsageProvider, UsageRange, UsageRecord } from './types.ts';
 
 const PRICE_HIKE_2027_MS = Date.UTC(2027, 0, 1, 0, 0, 0);
+const USD_TO_CNY = 7.25;
 
-export function getModelRatesUsdPerMillion(
-  provider: 'gemini' | 'local',
-  model: string,
-  nowMs: number
-) {
-  if (provider === 'local') return { inputUsd: 0, outputUsd: 0 };
+export function getModelRatesUsdPerMillion(provider: UsageProvider, model: string, nowMs: number) {
+  if (provider === 'local' || provider === 'openai-compat' || provider === 'chatgpt-plan') {
+    return { inputUsd: 0, outputUsd: 0 };
+  }
   const lower = model.toLowerCase();
+  if (provider === 'qwen') {
+    const cny = (inputCny: number, outputCny: number) => ({
+      inputUsd: inputCny / USD_TO_CNY,
+      outputUsd: outputCny / USD_TO_CNY,
+    });
+    if (lower.includes('qwen4-max') || lower.includes('qwen-max')) return cny(10, 30);
+    if (lower.includes('qwen3.7-plus')) return cny(2, 8);
+    if (lower.includes('qwen3.8-flash')) return cny(0.8, 2.7);
+    if (lower.includes('qwen-plus')) return cny(0.8, 2);
+    if (lower.includes('qwen-flash')) return cny(0.15, 1.5);
+    if (lower.includes('qwen-long')) return cny(0.5, 2);
+    if (lower.includes('qwen-turbo')) return cny(0.3, 0.6);
+    return cny(0.8, 2);
+  }
   const post2027 = nowMs >= PRICE_HIKE_2027_MS;
   if (lower.includes('3.8-flash-lite-tts')) {
     return post2027 ? { inputUsd: 1.0, outputUsd: 12.0 } : { inputUsd: 0.5, outputUsd: 6.0 };
@@ -18,7 +31,9 @@ export function getModelRatesUsdPerMillion(
   }
   if (lower.includes('3.5-transcribe')) return { inputUsd: 2.0, outputUsd: 12.0 };
   if (lower.includes('helium')) return { inputUsd: 1.5, outputUsd: 7.5 };
-  if (lower.includes('3.8-flash')) return { inputUsd: 0.5, outputUsd: 3.0 };
+  if (lower.includes('3.8-flash')) {
+    return post2027 ? { inputUsd: 1.5, outputUsd: 7.5 } : { inputUsd: 0.75, outputUsd: 3.75 };
+  }
   if (lower.includes('3.5-flash-lite')) return { inputUsd: 0.3, outputUsd: 2.5 };
   return { inputUsd: 0.5, outputUsd: 3.0 };
 }

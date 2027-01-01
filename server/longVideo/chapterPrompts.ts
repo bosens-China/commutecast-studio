@@ -39,7 +39,7 @@ export interface SectionContinuityBridge {
 }
 
 const STATIC_SYSTEM_RULES = [
-  '你是 CommuteCast Studio 资深中文播客总编与质量总监。请严格遵循下方完整 Skill v2 协议，并仅输出符合 JSON Schema 的结构化结果。',
+  '你是 耳畔播客（EarFlow） 资深中文播客总编与质量总监。请严格遵循下方完整 Skill v2 协议，并仅输出符合 JSON Schema 的结构化结果。',
   '按章精写补充硬约束：',
   '1. chapters 数组仅输出当前指定的 1 个目标章节，严格遵循 Glossary Lock 术语表，充分展开本节切片内的核心逻辑、推导与案例，严禁压缩成几百字大纲摘要。',
   '2. 每段只讲透 1 个小点（70–160 字，硬范围 15–240 字），严禁输出 < 15 字的孤立极短问句/应答词；严禁念出任何内部提示词或分节元术语（如「听觉小锚点/分节进度/下一节/上一节」）。',
@@ -99,7 +99,6 @@ export function buildChapterSectionInput(params: {
   section?: ChapterTranscriptSection;
   sliceTimestampedText: string;
   continuity?: SectionContinuityBridge;
-  omitStaticPrefix?: boolean;
 }): string {
   const { budget, section, continuity } = params;
   const isMultiSection = Boolean(section && section.totalSections > 1);
@@ -191,9 +190,7 @@ export function buildChapterSectionInput(params: {
     .filter(Boolean)
     .join('\n\n');
 
-  return params.omitStaticPrefix
-    ? dynamicChapterTail
-    : `${params.staticProjectPrefix}\n\n---\n\n${dynamicChapterTail}`;
+  return `${params.staticProjectPrefix}\n\n---\n\n${dynamicChapterTail}`;
 }
 
 export function composeTurnsInput(turns: ChapterWriterTurn[]): string {

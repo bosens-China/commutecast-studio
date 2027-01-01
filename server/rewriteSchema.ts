@@ -9,7 +9,7 @@ import type { ScriptSegment } from './types.ts';
 
 const FORMAT_LABELS: Record<ResolvedPodcastMode, string> = {
   solo: '单人电台精讲',
-  dual: '双人晨间对谈',
+  dual: '双人对谈',
   multi: '多人圆桌访谈',
 };
 

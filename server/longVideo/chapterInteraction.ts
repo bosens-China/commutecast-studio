@@ -1,14 +1,14 @@
+import { loadConfig } from '../config.ts';
 import { executeWithGeminiPool } from '../geminiPool.ts';
-import type { GeminiRewriteModel } from '../types.ts';
-import { recordUsage } from '../usage.ts';
+import { callOpenAiCompatibleChat, resolveActiveTextLlmConfig } from '../textLlmClient.ts';
+import type { GeminiRewriteModel, UsageProvider } from '../types.ts';
 import type { ChapterWriterTurn } from './chapterPrompts.ts';
-import { extractInteractionUsage, type GeminiTokenUsage } from './transcriptSlice.ts';
+import { extractInteractionUsage } from './transcriptSlice.ts';
 
 export type ChapterWriterCaller = (params: {
   model: GeminiRewriteModel;
   systemInstruction: string;
   input: string;
-  previousInteractionId?: string;
   turns: ChapterWriterTurn[];
   enableSearch: boolean;
   schema: Record<string, unknown>;
@@ -17,7 +17,8 @@ export type ChapterWriterCaller = (params: {
   rawJson: string;
   keyTier: 'free' | 'paid';
   failoverFromFree: boolean;
-  interactionId?: string;
+  provider?: UsageProvider;
+  modelUsed?: string;
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
@@ -27,7 +28,6 @@ export function buildChapterInteractionParams(params: {
   model: GeminiRewriteModel;
   systemInstruction: string;
   input: string;
-  previousInteractionId?: string;
   enableSearch: boolean;
   schema: Record<string, unknown>;
 }) {
@@ -35,17 +35,11 @@ export function buildChapterInteractionParams(params: {
     model: params.model,
     system_instruction: params.systemInstruction,
     input: params.input,
-    ...(params.previousInteractionId
-      ? { previous_interaction_id: params.previousInteractionId }
-      : {}),
     ...(params.enableSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
-    // Restrict gemini-4-helium to medium thinking (~3.8x faster, ~4.1x fewer tokens, stays within KV Cache TTL);
-    // never set thinking_level on gemini-3.8-flash (default keeps low latency).
-    ...(params.model === 'gemini-4-helium'
-      ? { generation_config: { thinking_level: 'medium' as const } }
-      : {}),
-    // store: true enables Gemini Interactions KV Cache reuse via previous_interaction_id.
-    store: true,
+    // Restrict gemini-4-helium to medium thinking (~3.8x faster, ~4.1x fewer tokens, stays within KV Cache TTL).
+    generation_config: { thinking_level: 'medium' as const },
+    // Pure implicit prefix caching: zero server-side state, no cross-key 403/404 bugs.
+    store: false,
     response_format: {
       type: 'text' as const,
       mime_type: 'application/json' as const,
@@ -54,74 +48,38 @@ export function buildChapterInteractionParams(params: {
   };
 }
 
-/**
- * Seeds a single lightweight (2-token output) stored interaction carrying the chapter's
- * static project context so every sub-section branches off `previous_interaction_id`
- * and actually hits Gemini's KV cache (~75% cached_tokens) without cross-section pollution.
- */
-export async function createChapterCacheAnchor(params: {
-  model: GeminiRewriteModel;
-  systemInstruction: string;
-  staticProjectPrefix: string;
-  enableSearch?: boolean;
-  jobId?: string;
-  shouldRecord?: boolean;
-}): Promise<{ id: string; keyTier: 'free' | 'paid'; usage: GeminiTokenUsage } | null> {
-  const input = `${params.staticProjectPrefix}\n\n---\n\n请完整阅读并记住以上全部静态规则、术语表与章节背景，本轮仅回复“收到”两个字。`;
-  try {
-    const poolRes = await executeWithGeminiPool(
-      {
-        model: params.model,
-        operation: 'rewrite',
-        requiresPaidFeature: Boolean(params.enableSearch),
-        paidFeatureName: 'Google 联网搜索核实（Search Grounding）',
-        jobId: params.jobId,
-        label: `Gemini 缓存锚点 (${params.model})`,
-      },
-      ({ ai }) =>
-        ai.interactions.create({
-          model: params.model,
-          system_instruction: params.systemInstruction,
-          input,
-          store: true,
-          ...(params.model === 'gemini-4-helium'
-            ? { generation_config: { thinking_level: 'medium' as const } }
-            : {}),
-        })
-    );
-    const usage = extractInteractionUsage(
-      poolRes.data.usage,
-      `${params.systemInstruction}\n${input}`,
-      poolRes.data.output_text ?? '收到'
-    );
-    if (params.shouldRecord) {
-      void recordUsage({
-        provider: 'gemini',
-        keyTier: poolRes.keyTier,
-        operation: 'rewrite',
-        model: params.model,
-        ...usage,
-        status: 'ok',
-        jobId: params.jobId,
-      }).catch(() => undefined);
-    }
-    const id = poolRes.data.id?.trim();
-    if (!id) return null;
-    return { id, keyTier: poolRes.keyTier, usage };
-  } catch {
-    return null;
-  }
-}
-
 export const defaultChapterWriterCaller: ChapterWriterCaller = async ({
   model,
   systemInstruction,
   input,
-  previousInteractionId,
   enableSearch,
   schema,
   jobId,
 }) => {
+  const target = resolveActiveTextLlmConfig(await loadConfig());
+  if (target.provider !== 'gemini') {
+    const res = await callOpenAiCompatibleChat({
+      provider: target.provider,
+      baseUrl: target.baseUrl,
+      apiKey: target.apiKey,
+      model: target.model,
+      systemInstruction,
+      input,
+      jsonSchema: schema,
+      jobId,
+      label: `章节精写 (${target.model})`,
+    });
+    return {
+      rawJson: res.text,
+      keyTier: 'paid',
+      failoverFromFree: false,
+      provider: res.provider,
+      modelUsed: res.model,
+      inputTokens: res.inputTokens,
+      outputTokens: res.outputTokens,
+      cachedTokens: res.cachedTokens,
+    };
+  }
   const poolRes = await executeWithGeminiPool(
     {
       model,
@@ -137,7 +95,6 @@ export const defaultChapterWriterCaller: ChapterWriterCaller = async ({
           model,
           systemInstruction,
           input,
-          previousInteractionId,
           enableSearch,
           schema,
         })
@@ -149,7 +106,6 @@ export const defaultChapterWriterCaller: ChapterWriterCaller = async ({
     rawJson,
     keyTier: poolRes.keyTier,
     failoverFromFree: poolRes.failoverFromFree,
-    interactionId: poolRes.data.id?.trim() || undefined,
     ...extractInteractionUsage(poolRes.data.usage, `${systemInstruction}\n${input}`, rawJson),
   };
 };

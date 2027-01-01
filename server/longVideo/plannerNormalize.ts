@@ -72,7 +72,7 @@ export function buildPlannerSystemInstruction(): string {
   const profile = resolveSpeechPacingProfile();
   const cpm = profile.charsPerMin;
   return [
-    '你是 CommuteCast Studio 的长视频播客目录规划专家（Planner Agent）。',
+    '你是 耳畔播客（EarFlow） 的长视频播客目录规划专家（Planner Agent）。',
     '阅读带真实 [HH:MM:SS] 时间戳锚点的完整字幕，规划完整覆盖起止时间、不漏后半程的中文播客章节目录，并为每章给出科学成片时长建议（recommendedMinutes）。',
     `内置脱屏黄金语速（「${profile.label}」，${cpm} 字/分，含停顿）：30 分钟约 ${Math.round(30 * cpm).toLocaleString('en-US')} 字、38 分钟约 ${Math.round(38 * cpm).toLocaleString('en-US')} 字、45 分钟约 ${Math.round(45 * cpm).toLocaleString('en-US')} 字。`,
     '硬性规则：',

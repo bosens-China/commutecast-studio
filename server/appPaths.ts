@@ -12,6 +12,10 @@ export function getConfigFilePath(): string {
   return path.join(getCommuteCastHome(), 'config.json');
 }
 
+export function getChatGptAuthFilePath(): string {
+  return path.join(getCommuteCastHome(), 'chatgpt-auth.json');
+}
+
 export function getJobsRootDir(): string {
   return path.join(getCommuteCastHome(), 'jobs');
 }

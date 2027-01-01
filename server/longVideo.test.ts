@@ -118,7 +118,7 @@ function makeValidChapterDraft(index: number, title: string, timeRange: string):
         index,
         title,
         timeRange,
-        format: '双人晨间对谈',
+        format: '双人对谈',
         outline: ['Rolldown 统一构建链路', 'Oxc 极速语法解析与检查'],
         segments: [
           { id: 's1', speaker: '主播', style: '沉稳开场', text: makeDistinctParagraph(0) },
@@ -1639,7 +1639,7 @@ describe('Projects HTTP API & Chapter Queue Integration', () => {
     await batchQueue.deleteTask(task3.id);
   });
 
-  it('caps <=25m English talks proportionally without fluff, detects named speakers, guards sub-topic transitions, and selects flash-lite when paid key is absent', async () => {
+  it('caps <=25m English talks proportionally without fluff, detects named speakers, guards sub-topic transitions, and resolves single active model gemini-4-helium', async () => {
     // 1. 22-minute dense English talk (19,500 chars) stays <= 22 min (no 30-45m fluff)
     const budget22m = resolveAdaptiveChapterBudget({
       sourceDurationSec: 22 * 60,
@@ -1669,13 +1669,15 @@ describe('Projects HTTP API & Chapter Queue Integration', () => {
     assert.equal(hasPrematureClosing('今天利率部分就先聊到这里，接下来咱们看汇率变化。'), false);
     assert.equal(hasPrematureClosing('今天就先聊到这里，感谢大家收听，我们下期再见！'), true);
 
-    // 4. Free-key-only defaults directly to gemini-3.8-flash
+    // 4. Single active text model always resolves to gemini-4-helium (even free-only or legacy pin)
     const prevPaid = process.env.GEMINI_PAID_API_KEY;
     const prevFree = process.env.GEMINI_FREE_API_KEY;
     delete process.env.GEMINI_PAID_API_KEY;
     process.env.GEMINI_FREE_API_KEY = 'free-only-model-check';
     try {
-      assert.equal(await resolveDefaultRewriteModel(), 'gemini-3.8-flash');
+      assert.equal(await resolveDefaultRewriteModel(), 'gemini-4-helium');
+      assert.equal(await resolveDefaultRewriteModel('gemini-3.8-flash'), 'gemini-4-helium');
+      assert.equal(await resolveDefaultRewriteModel('gemini-3.5-flash-lite'), 'gemini-4-helium');
     } finally {
       if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
       else process.env.GEMINI_PAID_API_KEY = prevPaid;

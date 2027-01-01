@@ -1,7 +1,13 @@
-import { resolveGeminiKeys } from './config.ts';
+import { loadConfig } from './config.ts';
 import { executeWithGeminiPool } from './geminiPool.ts';
+import { extractInteractionUsage } from './longVideo/transcriptSlice.ts';
 import type { RadarVideoItem } from './radarTypes.ts';
-import { estimateTextTokens, recordUsage } from './usage.ts';
+import {
+  callOpenAiCompatibleChat,
+  isTextLlmConfigured,
+  resolveActiveTextLlmConfig,
+} from './textLlmClient.ts';
+import { recordUsage } from './usage.ts';
 
 const CJK_CHAR_REGEX = /[\u4e00-\u9fff]/g;
 const BATCH_SIZE = 20;
@@ -24,12 +30,8 @@ export function needsRadarTranslation(item: RadarVideoItem): boolean {
   return needsTitle || needsDesc;
 }
 
-export async function isGeminiConfigured(): Promise<boolean> {
-  const keys = await resolveGeminiKeys();
-  if (keys.policy === 'free-only') {
-    return Boolean(keys.free.value);
-  }
-  return Boolean(keys.free.value || keys.paid.value);
+export async function isTextLlmReady(): Promise<boolean> {
+  return isTextLlmConfigured(await loadConfig());
 }
 
 function extractJsonPayload(raw: string): string {
@@ -90,9 +92,11 @@ export async function batchTranslateRadarItems(
   skippedNoKey: boolean;
   translations: Record<string, TranslatedRadarEntry>;
 }> {
-  if (!(await isGeminiConfigured())) {
+  const config = await loadConfig();
+  if (!isTextLlmConfigured(config)) {
     return { translatedCount: 0, skippedNoKey: true, translations: {} };
   }
+  const activeTarget = resolveActiveTextLlmConfig(config);
 
   const maxItems = options?.maxItems ?? 100;
   const candidates = items.filter(needsRadarTranslation).slice(0, maxItems);
@@ -124,35 +128,67 @@ export async function batchTranslateRadarItems(
     );
 
     try {
-      const res = await executeWithGeminiPool(
-        {
-          model: 'gemini-3.8-flash',
-          operation: 'rewrite',
+      let rawText = '';
+      if (activeTarget.provider !== 'gemini') {
+        const chat = await callOpenAiCompatibleChat({
+          provider: activeTarget.provider,
+          baseUrl: activeTarget.baseUrl,
+          apiKey: activeTarget.apiKey,
+          model: activeTarget.model,
+          systemInstruction,
+          input: payload,
           label: `雷达标题与简介批量翻译 (${batch.length} 条)`,
           maxRetries: 1,
           baseDelayMs: 800,
-        },
-        ({ ai }) =>
-          ai.interactions.create({
-            model: 'gemini-3.8-flash',
-            system_instruction: systemInstruction,
-            input: payload,
-            store: false,
-          })
-      );
+        });
+        rawText = chat.text;
+        void recordUsage({
+          provider: chat.provider,
+          keyTier: 'paid',
+          operation: 'rewrite',
+          model: chat.model,
+          inputTokens: chat.inputTokens,
+          outputTokens: chat.outputTokens,
+          cachedTokens: chat.cachedTokens,
+          searchUsed: false,
+          failoverFromFree: false,
+          status: 'ok',
+        }).catch(() => undefined);
+      } else {
+        const res = await executeWithGeminiPool(
+          {
+            model: 'gemini-4-helium',
+            operation: 'rewrite',
+            label: `雷达标题与简介批量翻译 (${batch.length} 条)`,
+            maxRetries: 1,
+            baseDelayMs: 800,
+          },
+          ({ ai }) =>
+            ai.interactions.create({
+              model: 'gemini-4-helium',
+              system_instruction: systemInstruction,
+              input: payload,
+              store: false,
+            })
+        );
 
-      const rawText = res.data.output_text?.trim() ?? '';
-      void recordUsage({
-        provider: 'gemini',
-        keyTier: res.keyTier,
-        operation: 'rewrite',
-        model: 'gemini-3.8-flash',
-        inputTokens: estimateTextTokens(systemInstruction + payload),
-        outputTokens: estimateTextTokens(rawText),
-        searchUsed: false,
-        failoverFromFree: res.failoverFromFree,
-        status: 'ok',
-      }).catch(() => undefined);
+        rawText = res.data.output_text?.trim() ?? '';
+        const usage = extractInteractionUsage(
+          res.data.usage,
+          `${systemInstruction}\n${payload}`,
+          rawText
+        );
+        void recordUsage({
+          provider: 'gemini',
+          keyTier: res.keyTier,
+          operation: 'rewrite',
+          model: 'gemini-4-helium',
+          ...usage,
+          searchUsed: false,
+          failoverFromFree: res.failoverFromFree,
+          status: 'ok',
+        }).catch(() => undefined);
+      }
 
       const parsed = parseBatchTranslationJson(rawText);
       for (const item of batch) {

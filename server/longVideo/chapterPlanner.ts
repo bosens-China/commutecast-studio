@@ -1,10 +1,12 @@
-import { resolveDefaultRewriteModel } from '../config.ts';
+import { loadConfig, resolveDefaultRewriteModel } from '../config.ts';
 import { executeWithGeminiPool } from '../geminiPool.ts';
+import { callOpenAiCompatibleChat, resolveActiveTextLlmConfig } from '../textLlmClient.ts';
 import type {
   ChapterTargetMinutes,
   GeminiKeyPolicy,
   GeminiRewriteModel,
   TranscriptLine,
+  UsageProvider,
 } from '../types.ts';
 import { recordUsage } from '../usage.ts';
 import { formatTimestamp } from '../windowing.ts';
@@ -44,7 +46,7 @@ export interface PlanChaptersResult {
   chapters: PlannedChapter[];
   strategy: 'single-pass' | 'map-reduce';
   chunkCount: number;
-  modelUsed: GeminiRewriteModel;
+  modelUsed: string;
   usage: GeminiTokenUsage;
 }
 
@@ -60,6 +62,8 @@ export type PlannerModelCaller = (params: {
   rawJson: string;
   keyTier: 'free' | 'paid';
   failoverFromFree: boolean;
+  provider?: UsageProvider;
+  modelUsed?: string;
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
@@ -80,6 +84,30 @@ const defaultPlannerCaller: PlannerModelCaller = async ({
       : stage === 'reduce'
         ? '全片章节汇总去重'
         : '全片章节规划';
+  const target = resolveActiveTextLlmConfig(await loadConfig());
+  if (target.provider !== 'gemini') {
+    const res = await callOpenAiCompatibleChat({
+      provider: target.provider,
+      baseUrl: target.baseUrl,
+      apiKey: target.apiKey,
+      model: target.model,
+      systemInstruction,
+      input,
+      jsonSchema: schema,
+      jobId,
+      label: `长视频${stageLabel} (${target.model})`,
+    });
+    return {
+      rawJson: res.text,
+      keyTier: 'paid',
+      failoverFromFree: false,
+      provider: res.provider,
+      modelUsed: res.model,
+      inputTokens: res.inputTokens,
+      outputTokens: res.outputTokens,
+      cachedTokens: res.cachedTokens,
+    };
+  }
   const poolRes = await executeWithGeminiPool(
     { model, operation: 'rewrite', jobId, label: `Gemini 长视频${stageLabel} (${model})` },
     ({ ai }) =>
@@ -87,8 +115,8 @@ const defaultPlannerCaller: PlannerModelCaller = async ({
         model,
         system_instruction: systemInstruction,
         input,
-        store: true,
-        ...(model === 'gemini-4-helium' ? { generation_config: { thinking_level: 'medium' } } : {}),
+        store: false,
+        generation_config: { thinking_level: 'medium' },
         response_format: { type: 'text', mime_type: 'application/json', schema },
       })
   );
@@ -108,36 +136,11 @@ const defaultPlannerCaller: PlannerModelCaller = async ({
   };
 };
 
-function isQuotaExhaustedError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as { status?: number; code?: number | string; message?: string };
-  return (
-    e.status === 429 ||
-    e.code === 429 ||
-    /429|resource_exhausted|rate limit|too many requests|quota|spending cap/i.test(e.message || '')
-  );
-}
-
-async function resolvePlannerStageModels(
-  pinnedModel?: GeminiRewriteModel,
-  explicitPolicy?: GeminiKeyPolicy
-) {
-  if (pinnedModel) {
-    return { mapModel: pinnedModel, reduceModel: pinnedModel, singlePassModel: pinnedModel };
-  }
-  const strong = await resolveDefaultRewriteModel(undefined, explicitPolicy);
-  return {
-    mapModel: 'gemini-3.8-flash' as GeminiRewriteModel,
-    reduceModel: strong,
-    singlePassModel: strong,
-  };
-}
-
 /**
  * Multi-stage Long-Video Planner Agent:
  * - Single-pass for <= 140k chars timestamped transcripts.
- * - Map-Reduce (fast flash-lite Map scan -> stronger reasoning Reduce dedup & alignment) for
- *   ultra-long videos so later hours are never dropped while keeping cost low.
+ * - Map-Reduce (chunked Map scan -> Reduce dedup & alignment) using gemini-4-helium
+ *   with pure implicit prefix caching (`store: false`) so later hours are never dropped.
  */
 export async function planVideoChapters(
   input: PlanChaptersInput,
@@ -147,7 +150,7 @@ export async function planVideoChapters(
     throw new Error('缺少带时间戳的原始字幕行，无法规划章节目录。');
   }
 
-  const stageModels = await resolvePlannerStageModels(input.model, input.keyPolicy);
+  const stageModel = await resolveDefaultRewriteModel(input.model, input.keyPolicy);
   const targetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 45;
   const systemInstruction = buildPlannerSystemInstruction();
   const maxSinglePassChars = input.maxSinglePassChars ?? 140_000;
@@ -172,38 +175,17 @@ export async function planVideoChapters(
     stage: 'single-pass' | 'map' | 'reduce',
     prompt: string,
     chunkIndex?: number
-  ): Promise<{ rawJson: string; modelUsed: GeminiRewriteModel }> => {
-    let stageModel =
-      stage === 'map'
-        ? stageModels.mapModel
-        : stage === 'reduce'
-          ? stageModels.reduceModel
-          : stageModels.singlePassModel;
-    const invoke = (model: GeminiRewriteModel) =>
-      caller({
-        model,
-        systemInstruction,
-        input: prompt,
-        schema: PLANNER_CHAPTER_SCHEMA,
-        stage,
-        chunkIndex,
-        jobId: input.jobId,
-      });
-    let res: Awaited<ReturnType<PlannerModelCaller>>;
-    try {
-      res = await invoke(stageModel);
-    } catch (err) {
-      if (!input.model && stageModel === 'gemini-4-helium' && isQuotaExhaustedError(err)) {
-        stageModel = 'gemini-3.8-flash';
-        emit(
-          stage === 'reduce' ? 84 : 32,
-          'gemini-4-helium 触发配额/限流（429），自动切换 gemini-3.8-flash 完成目录规划...'
-        );
-        res = await invoke(stageModel);
-      } else {
-        throw err;
-      }
-    }
+  ): Promise<{ rawJson: string; modelUsed: string }> => {
+    const res = await caller({
+      model: stageModel,
+      systemInstruction,
+      input: prompt,
+      schema: PLANNER_CHAPTER_SCHEMA,
+      stage,
+      chunkIndex,
+      jobId: input.jobId,
+    });
+    const usedModel = res.modelUsed ?? stageModel;
     const resolved = extractInteractionUsage(
       {
         total_input_tokens: res.inputTokens,
@@ -218,9 +200,9 @@ export async function planVideoChapters(
     totalUsage.cachedTokens += resolved.cachedTokens;
     if (shouldRecord) {
       await recordUsage({
-        provider: 'gemini',
+        provider: res.provider ?? 'gemini',
         operation: 'rewrite',
-        model: stageModel,
+        model: usedModel,
         status: 'ok',
         jobId: input.jobId,
         keyTier: res.keyTier,
@@ -228,7 +210,7 @@ export async function planVideoChapters(
         ...resolved,
       }).catch(() => undefined);
     }
-    return { rawJson: res.rawJson, modelUsed: stageModel };
+    return { rawJson: res.rawJson, modelUsed: usedModel };
   };
 
   const isUltraLong = effectiveDurationSec > 3600;
@@ -288,8 +270,8 @@ export async function planVideoChapters(
     const mapPrompt = [
       `视频标题：${input.videoTitle}`,
       `全片总时长：${formatTimestamp(effectiveDurationSec)}（${effectiveDurationSec} 秒）`,
-      `当前扫描分段：第 ${chunk.index + 1} / ${chunks.length} 段，时间范围 ${formatTimeRange(chunk.startSec, chunk.endSec)}（${Math.floor(chunk.startSec)} 秒 ~ ${Math.ceil(chunk.endSec)} 秒）`,
       descBlock,
+      `当前扫描分段：第 ${chunk.index + 1} / ${chunks.length} 段，时间范围 ${formatTimeRange(chunk.startSec, chunk.endSec)}（${Math.floor(chunk.startSec)} 秒 ~ ${Math.ceil(chunk.endSec)} 秒）`,
       '请提取本时间段内出现的每一段独立主题/议题段落，准确标注来自字幕的真实 startSec 与 endSec（秒），忽略中场音乐或空白等待（如 [music] / [applause]）。title、summary、outline 必须严格仅总结该 [startSec, endSec] 内真实讲到的内容，严禁混入简介或其他时间段的议程。如某议题在分段末尾未结束，请将 endSec 标到本段末尾。',
       `本分段带时间戳原始字幕：\n---\n${chunk.timestampedText}\n---`,
     ]

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { loadConfig } from './config.ts';
 import { getDb, runInTransaction } from './db/database.ts';
-import type { UsageOperation, UsageRange, UsageRecord } from './types.ts';
+import type { UsageOperation, UsageProvider, UsageRange, UsageRecord } from './types.ts';
 import {
   buildUsageChartSeries,
   getModelRatesUsdPerMillion,
@@ -10,7 +10,6 @@ import {
 } from './usageCharts.ts';
 import { wsHub } from './ws.ts';
 
-type UsageProvider = 'gemini' | 'local';
 type UsageKeyTier = 'free' | 'paid' | 'local';
 
 interface ModelUsageBreakdown {
@@ -74,7 +73,12 @@ interface UsageLogRow {
 
 const USD_TO_CNY = 7.25;
 const MAX_USAGE_RECORDS = 2000;
-const CACHE_READ_RATE_MULTIPLIER = 0.1;
+
+function getCacheReadRateMultiplier(provider: UsageProvider, model: string): number {
+  if (provider === 'qwen') return 0.2;
+  const lower = model.toLowerCase();
+  return lower.includes('helium') || lower.includes('gemini-4') ? 0.05 : 0.1;
+}
 
 export function estimateTextTokens(text: string): number {
   const trimmed = text.trim();
@@ -107,18 +111,18 @@ export function calculateUsageCost(params: {
   const safeInput = Math.max(0, params.inputTokens);
   const clampedCached = Math.min(safeInput, Math.max(0, params.cachedTokens ?? 0));
   const uncachedInput = safeInput - clampedCached;
-  // For TTS audio outputs when outputTokens isn't provided, estimate ~32 audio tokens/sec
+  const cacheReadMultiplier = getCacheReadRateMultiplier(params.provider, params.model);
+  // For TTS audio outputs when outputTokens isn't provided, estimate ~25 audio tokens/sec
   const effectiveOutput =
     params.outputTokens > 0
       ? params.outputTokens
       : params.audioDurationSec && params.audioDurationSec > 0
-        ? Math.round(params.audioDurationSec * 32)
+        ? Math.round(params.audioDurationSec * 25)
         : 0;
 
   const effectiveInputUsd =
-    ((uncachedInput + clampedCached * CACHE_READ_RATE_MULTIPLIER) / 1_000_000) * rates.inputUsd;
-  const cacheSavedUsd =
-    ((clampedCached * (1 - CACHE_READ_RATE_MULTIPLIER)) / 1_000_000) * rates.inputUsd;
+    ((uncachedInput + clampedCached * cacheReadMultiplier) / 1_000_000) * rates.inputUsd;
+  const cacheSavedUsd = ((clampedCached * (1 - cacheReadMultiplier)) / 1_000_000) * rates.inputUsd;
   const cacheSavedCostCny = Number((cacheSavedUsd * USD_TO_CNY).toFixed(4));
 
   let paidEquivalentUsd =
@@ -142,9 +146,15 @@ export function calculateUsageCost(params: {
   };
 }
 
+function parseUsageProvider(raw: string): UsageProvider {
+  return raw === 'local' || raw === 'qwen' || raw === 'chatgpt-plan' || raw === 'openai-compat'
+    ? raw
+    : 'gemini';
+}
+
 function mapUsageRow(row: UsageLogRow): { record: UsageRecord; cacheSavedCostCny: number } {
   const cachedTokens = Number(row.cached_tokens ?? 0);
-  const provider: UsageProvider = row.provider === 'local' ? 'local' : 'gemini';
+  const provider = parseUsageProvider(row.provider);
   const record: UsageRecord = {
     id: row.id,
     timestamp: Number(row.timestamp),
@@ -167,9 +177,13 @@ function mapUsageRow(row: UsageLogRow): { record: UsageRecord; cacheSavedCostCny
     ...(row.job_id ? { jobId: row.job_id } : {}),
   };
   let cacheSavedCostCny = Number(row.cache_saved_cost_cny ?? 0);
-  if (cacheSavedCostCny === 0 && cachedTokens > 0 && row.provider === 'gemini') {
+  if (
+    cacheSavedCostCny === 0 &&
+    cachedTokens > 0 &&
+    (provider === 'gemini' || provider === 'qwen')
+  ) {
     cacheSavedCostCny = calculateUsageCost({
-      provider: row.provider,
+      provider,
       keyTier: row.key_tier,
       model: row.model,
       inputTokens: record.inputTokens,
@@ -288,18 +302,9 @@ export async function getUsageSummary(range: UsageRange = 'month'): Promise<Usag
   const filtered = entries.filter((e) => e.record.timestamp >= startMs);
   const monthEntries = entries.filter((e) => e.record.timestamp >= monthStartMs);
 
-  let freeCalls = 0,
-    paidCalls = 0,
-    localCalls = 0,
-    failoverCount = 0,
-    totalInputTokens = 0,
-    totalOutputTokens = 0,
-    totalCachedTokens = 0,
-    totalAudioSec = 0,
-    estimatedCostUsd = 0,
-    estimatedCostCny = 0,
-    savedCostCny = 0,
-    cacheSavedCostCny = 0;
+  let [freeCalls, paidCalls, localCalls, failoverCount] = [0, 0, 0, 0];
+  let [totalInputTokens, totalOutputTokens, totalCachedTokens, totalAudioSec] = [0, 0, 0, 0];
+  let [estimatedCostUsd, estimatedCostCny, savedCostCny, cacheSavedCostCny] = [0, 0, 0, 0];
   const modelMap = new Map<string, ModelUsageBreakdown>();
 
   for (const { record: r, cacheSavedCostCny: rowCacheSaved } of filtered) {

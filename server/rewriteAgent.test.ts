@@ -45,7 +45,7 @@ function makeHealthyDraft(overrides?: Partial<RewriteDraft>): RewriteDraft {
         index: 1,
         title: '尤雨溪：Agent 时代的开发工具',
         timeRange: '00:00:00 - 00:25:00',
-        format: '双人晨间对谈',
+        format: '双人对谈',
         outline: ['Vite 周下载量破 1.5 亿', 'Rust 底层工具链落地'],
         segments: [
           {
@@ -271,7 +271,7 @@ describe('Multi-Chapter Self-Healing Rewrite Agent', () => {
     assert.equal(normalized.mode, 'solo');
     assert.deepEqual(normalized.pronunciationHints, [{ term: 'Oxc', spoken: 'O-X-C' }]);
 
-    // Keep best candidate across repair turns + helium -> flash-lite 429 fallback + short duration cap + no dead presetId
+    // Keep best candidate across repair turns + single model gemini-4-helium + short duration cap + no dead presetId
     await saveConfig({
       geminiKeyPolicy: 'free-first-fallback-paid',
       geminiPaidApiKey: 'test-paid-key-rewrite-fallback',
@@ -279,13 +279,9 @@ describe('Multi-Chapter Self-Healing Rewrite Agent', () => {
     const seenModels: string[] = [];
     let firstPrompt = '';
     let turnNum = 0;
-    const fallbackAndBestCaller: RewriteModelCaller = async ({ model, turns }) => {
+    const bestCandidateCaller: RewriteModelCaller = async ({ model, turns }) => {
       seenModels.push(model);
       if (!firstPrompt) firstPrompt = turns[0].content;
-      if (seenModels.length === 1 && model === 'gemini-4-helium') {
-        const err = Object.assign(new Error('HTTP 429 RESOURCE_EXHAUSTED'), { status: 429 });
-        throw err;
-      }
       turnNum += 1;
       const d = makeHealthyDraft();
       if (turnNum === 1) {
@@ -309,11 +305,11 @@ describe('Multi-Chapter Self-Healing Rewrite Agent', () => {
         durationSec: 600,
         ttsEngine: 'gemini',
       },
-      fallbackAndBestCaller
+      bestCandidateCaller
     );
 
-    assert.equal(seenModels[0], 'gemini-4-helium');
-    assert.equal(res.modelUsed, 'gemini-3.8-flash');
+    assert.ok(seenModels.every((m) => m === 'gemini-4-helium'));
+    assert.equal(res.modelUsed, 'gemini-4-helium');
     assert.equal(firstPrompt.includes('multi-commute-refined'), false);
     assert.ok(firstPrompt.includes('短素材防注水封顶'));
     assert.equal(res.qualityReport.remainingIssues.length, 1);

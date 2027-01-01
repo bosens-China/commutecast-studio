@@ -51,7 +51,10 @@ export async function rewriteQueuedTaskScript(params: {
     config.geminiPaidApiKey?.trim() || process.env.GEMINI_PAID_API_KEY?.trim()
   );
   const enableSearch = Boolean(
-    config.enableSearchGrounding && hasPaidGeminiKey && config.geminiKeyPolicy !== 'free-only'
+    config.textLlmProvider === 'gemini' &&
+    config.enableSearchGrounding &&
+    hasPaidGeminiKey &&
+    config.geminiKeyPolicy !== 'free-only'
   );
   const targetChapterMinutes = task.targetChapterMinutes ?? config.defaultChapterTargetMinutes;
   const rewriteTtsEngine: TtsEngine = task.dualTtsCompare ? 'gemini' : ttsEngine;

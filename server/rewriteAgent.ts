@@ -26,12 +26,18 @@ import {
   formatChapterTargetGuidance,
   loadCanonicalSkillMarkdown,
 } from './skillExport.ts';
+import {
+  callOpenAiCompatibleChat,
+  formatTextLlmLabel,
+  resolveActiveTextLlmConfig,
+} from './textLlmClient.ts';
 import type {
   ChapterTargetMinutes,
   GeminiRewriteModel,
   PodcastMode,
   ScriptSegment,
   TtsEngine,
+  UsageProvider,
 } from './types.ts';
 import { recordUsage } from './usage.ts';
 import { estimateSpeakerCount } from './windowing.ts';
@@ -66,7 +72,7 @@ export interface OptimizeScriptResult {
   segments: ScriptSegment[];
   taggedText: string;
   markdown: string;
-  modelUsed: GeminiRewriteModel;
+  modelUsed: string;
   searchGrounded: boolean;
   qualityReport: QualityReport;
   pronunciationHints?: PronunciationHint[];
@@ -88,32 +94,48 @@ export type RewriteModelCaller = (params: {
   rawJson: string;
   keyTier: 'free' | 'paid';
   failoverFromFree: boolean;
+  provider?: UsageProvider;
+  modelUsed?: string;
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
 }>;
 
 const REWRITE_SYSTEM_INSTRUCTION = [
-  '你是 CommuteCast Studio 资深中文播客总编与质量总监。请严格遵循下方完整 Skill v2 协议，并仅输出符合 JSON Schema 的结构化结果。',
+  '你是 耳畔播客（EarFlow） 资深中文播客总编与质量总监。请严格遵循下方完整 Skill v2 协议，并仅输出符合 JSON Schema 的结构化结果。',
   '补充约束：',
   '1. 角色名纯净不含〔〕括号；每段控制在 70–160 字（硬范围 15–240 字），禁止输出 < 15 字的孤立极短问句/应答词。',
   '2. 不设人为分段数量上限，请按目标音频时长与中文字数预算写饱满；20–45 分钟单篇素材请合并为 1 个饱满深度章，不要切碎。',
   '3. 如正文出现非常规拼读的冷门英文专名，可在可选 pronunciation_hints 字段给出纯英文拼读或连字符提示（严禁 IPA 音标 `/.../`）。',
 ].join('\n');
 
-function isQuotaExhaustedError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as { status?: number; code?: number | string; message?: string };
-  return (
-    e.status === 429 ||
-    e.code === 429 ||
-    /429|resource_exhausted|rate limit|too many requests|quota|spending cap/i.test(e.message || '')
-  );
-}
-
 const defaultGeminiCaller: RewriteModelCaller = async (params) => {
   const { model, systemInstruction, turns, enableSearch, schema, jobId } = params;
   const input = composeTurnsInput(turns);
+  const target = resolveActiveTextLlmConfig(await loadConfig());
+  if (target.provider !== 'gemini') {
+    const res = await callOpenAiCompatibleChat({
+      provider: target.provider,
+      baseUrl: target.baseUrl,
+      apiKey: target.apiKey,
+      model: target.model,
+      systemInstruction,
+      input,
+      jsonSchema: schema,
+      jobId,
+      label: `脚本改写 (${target.model})`,
+    });
+    return {
+      rawJson: res.text,
+      keyTier: 'paid',
+      failoverFromFree: false,
+      provider: res.provider,
+      modelUsed: res.model,
+      inputTokens: res.inputTokens,
+      outputTokens: res.outputTokens,
+      cachedTokens: res.cachedTokens,
+    };
+  }
   const poolRes = await executeWithGeminiPool(
     {
       model,
@@ -158,12 +180,20 @@ export async function runRewriteAgent(
     loadConfig(),
   ]);
 
-  const allowModelFallback = !input.model;
-  let activeModel: GeminiRewriteModel = await resolveDefaultRewriteModel(input.model);
+  const activeModel: GeminiRewriteModel = await resolveDefaultRewriteModel(input.model);
+  let reportedModel: string =
+    config.textLlmProvider === 'qwen'
+      ? config.qwenModel
+      : config.textLlmProvider === 'chatgpt-plan'
+        ? config.chatgptPlanModel || 'chatgpt-plan'
+        : config.textLlmProvider === 'openai-compat'
+          ? config.openaiModel
+          : activeModel;
+  const displayLabel = formatTextLlmLabel(config.textLlmProvider, reportedModel);
 
   const requestedMode: PodcastMode = input.mode ?? 'auto';
   const fallbackTargetMinutes: ChapterTargetMinutes = input.targetChapterMinutes ?? 45;
-  const enableSearch = Boolean(input.enableSearch);
+  const enableSearch = config.textLlmProvider === 'gemini' && Boolean(input.enableSearch);
   const sourceDetectedSpeakers = input.sourceDetectedSpeakers ?? estimateSpeakerCount(transcript);
   const listenerProfile = (input.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
 
@@ -191,7 +221,7 @@ export async function runRewriteAgent(
       progressPct: 15,
       message: isLongTranscript
         ? `检测到超长素材（${transcript.length} 字），正在按 ${effectiveTargetMinutes} 分钟/章规划章节并生成播客稿...`
-        : `正在调用 ${activeModel}${enableSearch ? '（含联网核实）' : ''} 按 Skill v2 协议生成多章节播客稿...`,
+        : `正在调用 ${displayLabel}${enableSearch ? '（含联网核实）' : ''} 按 Skill v2 协议生成多章节播客稿...`,
     });
   }
 
@@ -226,35 +256,16 @@ export async function runRewriteAgent(
 
   for (let turnIdx = 0; turnIdx <= MAX_REPAIR_TURNS; turnIdx++) {
     attempts = turnIdx + 1;
-    const invoke = (model: GeminiRewriteModel) =>
-      caller({
-        model,
-        systemInstruction: REWRITE_SYSTEM_INSTRUCTION,
-        turns,
-        enableSearch,
-        schema: REWRITE_RESPONSE_SCHEMA,
-        jobId: input.jobId,
-      });
+    const turnResult = await caller({
+      model: activeModel,
+      systemInstruction: REWRITE_SYSTEM_INSTRUCTION,
+      turns,
+      enableSearch,
+      schema: REWRITE_RESPONSE_SCHEMA,
+      jobId: input.jobId,
+    });
 
-    let turnResult: Awaited<ReturnType<RewriteModelCaller>>;
-    try {
-      turnResult = await invoke(activeModel);
-    } catch (err) {
-      if (allowModelFallback && activeModel === 'gemini-4-helium' && isQuotaExhaustedError(err)) {
-        activeModel = 'gemini-3.8-flash';
-        if (input.jobId) {
-          wsHub.emitProgress(input.jobId, {
-            stage: 'rewriting',
-            progressPct: 25,
-            message: 'gemini-4-helium 触发限流（429），自动切换 gemini-3.8-flash 继续改写...',
-          });
-        }
-        turnResult = await invoke(activeModel);
-      } else {
-        throw err;
-      }
-    }
-
+    if (turnResult.modelUsed) reportedModel = turnResult.modelUsed;
     if (caller === defaultGeminiCaller) {
       const usage = extractInteractionUsage(
         {
@@ -266,10 +277,10 @@ export async function runRewriteAgent(
         turnResult.rawJson
       );
       void recordUsage({
-        provider: 'gemini',
+        provider: turnResult.provider ?? 'gemini',
         keyTier: turnResult.keyTier,
         operation: 'rewrite',
-        model: activeModel,
+        model: reportedModel,
         ...usage,
         searchUsed: enableSearch,
         failoverFromFree: turnResult.failoverFromFree,
@@ -376,7 +387,7 @@ export async function runRewriteAgent(
     segments: primaryChapter.segments,
     taggedText,
     markdown,
-    modelUsed: activeModel,
+    modelUsed: reportedModel,
     searchGrounded: enableSearch,
     qualityReport,
     ...(finalDraft.pronunciationHints ? { pronunciationHints: finalDraft.pronunciationHints } : {}),

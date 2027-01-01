@@ -394,29 +394,40 @@ describe('Planner Harness: Tiered Model Strategy & KV Cache Usage Extraction', (
       };
     };
 
-  it('uses flash-lite for Map and gemini-4-helium for Reduce / Single-Pass when unpinned', async () => {
+  it('uses gemini-4-helium for Map, Reduce, and Single-Pass and places static description before dynamic chunk metadata', async () => {
     const prevPaid = process.env.GEMINI_PAID_API_KEY;
     process.env.GEMINI_PAID_API_KEY = 'test-paid-key-planner';
     try {
       const mapReduceSeen: Array<{ stage: string; model: GeminiRewriteModel }> = [];
+      const mapPrompts: string[] = [];
       const mrRes = await planVideoChapters(
         {
           lines: sampleLines,
           videoTitle: 'World History Documentary',
+          videoDescription: 'Static agenda marker for implicit prefix cache ordering.',
           durationSec: 1200,
           keyPolicy: 'free-first-fallback-paid',
           maxSinglePassChars: 1500,
           maxCharsPerChunk: 2200,
           recordUsageEnabled: false,
         },
-        makeMockCaller(mapReduceSeen)
+        async (args) => {
+          if (args.stage === 'map') mapPrompts.push(args.input);
+          return makeMockCaller(mapReduceSeen)(args);
+        }
       );
       assert.equal(mrRes.strategy, 'map-reduce');
       assert.equal(mrRes.modelUsed, 'gemini-4-helium');
-      assert.ok(
-        mapReduceSeen.filter((c) => c.stage === 'map').every((c) => c.model === 'gemini-3.8-flash')
-      );
-      assert.equal(mapReduceSeen.find((c) => c.stage === 'reduce')?.model, 'gemini-4-helium');
+      assert.ok(mapReduceSeen.every((c) => c.model === 'gemini-4-helium'));
+      assert.ok(mapPrompts.length >= 2);
+      for (const prompt of mapPrompts) {
+        const descIdx = prompt.indexOf('Static agenda marker');
+        const chunkIdx = prompt.indexOf('当前扫描分段：');
+        assert.ok(
+          descIdx >= 0 && chunkIdx > descIdx,
+          'descBlock must precede dynamic chunk header'
+        );
+      }
 
       const spSeen: Array<{ stage: string; model: GeminiRewriteModel }> = [];
       const spRes = await planVideoChapters(
@@ -438,7 +449,7 @@ describe('Planner Harness: Tiered Model Strategy & KV Cache Usage Extraction', (
     }
   });
 
-  it('respects free-only policy (from option or config) and explicit model pins', async () => {
+  it('keeps gemini-4-helium under free-only policy and propagates 429 without downgrading to legacy flash', async () => {
     await saveConfig({ geminiKeyPolicy: 'free-only' });
     const freeSeen: Array<{ stage: string; model: GeminiRewriteModel }> = [];
     const freeRes = await planVideoChapters(
@@ -452,113 +463,28 @@ describe('Planner Harness: Tiered Model Strategy & KV Cache Usage Extraction', (
       },
       makeMockCaller(freeSeen)
     );
-    assert.equal(freeRes.modelUsed, 'gemini-3.8-flash');
-    assert.ok(freeSeen.every((c) => c.model === 'gemini-3.8-flash'));
+    assert.equal(freeRes.modelUsed, 'gemini-4-helium');
+    assert.ok(freeSeen.every((c) => c.model === 'gemini-4-helium'));
 
-    // Explicit pin overrides policy
-    const pinnedSeen: Array<{ stage: string; model: GeminiRewriteModel }> = [];
-    const pinnedRes = await planVideoChapters(
-      {
-        lines: sampleLines,
-        videoTitle: 'Explicitly Pinned Video',
-        durationSec: 1200,
-        model: 'gemini-4-helium',
-        keyPolicy: 'free-only',
-        maxSinglePassChars: 1500,
-        maxCharsPerChunk: 2200,
-        recordUsageEnabled: false,
-      },
-      makeMockCaller(pinnedSeen)
-    );
-    assert.equal(pinnedRes.modelUsed, 'gemini-4-helium');
-    assert.ok(pinnedSeen.every((c) => c.model === 'gemini-4-helium'));
-  });
-
-  it('auto-falls back from gemini-4-helium to gemini-3.8-flash on Reduce 429 without losing Map chunks, while keeping pinned helium strict', async () => {
-    const prevPaid = process.env.GEMINI_PAID_API_KEY;
-    process.env.GEMINI_PAID_API_KEY = 'test-paid-key-planner-429';
-    try {
-      const seen: Array<{ stage: string; model: GeminiRewriteModel }> = [];
-      const res = await planVideoChapters(
-        {
-          lines: sampleLines,
-          videoTitle: 'Ultra-Long Reduce 429 Fallback Test',
-          durationSec: 1200,
-          keyPolicy: 'free-first-fallback-paid',
-          maxSinglePassChars: 1500,
-          maxCharsPerChunk: 2200,
-          recordUsageEnabled: false,
-        },
-        async ({ stage, model }) => {
-          seen.push({ stage, model });
-          if (stage === 'reduce' && model === 'gemini-4-helium') {
-            throw Object.assign(new Error('429 RESOURCE_EXHAUSTED: quota exceeded'), {
-              status: 429,
-            });
-          }
-          return {
-            rawJson: JSON.stringify({
-              chapters: [
-                {
-                  title: '核心主题',
-                  startSec: 0,
-                  endSec: 1200,
-                  summary: '完整讲解',
-                  outline: ['要点一'],
-                  suggestedMode: 'dual',
-                  recommendedMinutes: 30,
-                  densityReason: '信息密度适中',
-                },
-              ],
-            }),
-            keyTier: 'free',
-            failoverFromFree: false,
-            inputTokens: 1000,
-            outputTokens: 200,
-            cachedTokens: 0,
-          };
-        }
-      );
-
-      assert.equal(res.strategy, 'map-reduce');
-      assert.equal(res.modelUsed, 'gemini-3.8-flash');
-      const mapCalls = seen.filter((c) => c.stage === 'map');
-      assert.ok(mapCalls.length >= 2);
-      assert.equal(
-        mapCalls.length,
-        res.chunkCount,
-        'Map chunks must not be re-run after Reduce 429'
-      );
-      assert.deepEqual(
-        seen.filter((c) => c.stage === 'reduce').map((c) => c.model),
-        ['gemini-4-helium', 'gemini-3.8-flash']
-      );
-    } finally {
-      if (prevPaid === undefined) delete process.env.GEMINI_PAID_API_KEY;
-      else process.env.GEMINI_PAID_API_KEY = prevPaid;
-    }
-
-    // Pinned model: 'gemini-4-helium' must NOT silently downgrade on 429
-    const pinnedSeen: Array<{ stage: string; model: GeminiRewriteModel }> = [];
+    const seen429: Array<{ stage: string; model: GeminiRewriteModel }> = [];
     await assert.rejects(
       () =>
         planVideoChapters(
           {
             lines: sampleLines.slice(0, 10),
-            videoTitle: 'Pinned Helium Strict 429 Test',
+            videoTitle: 'Helium Strict 429 Test',
             durationSec: 300,
-            model: 'gemini-4-helium',
             recordUsageEnabled: false,
           },
           async ({ stage, model }) => {
-            pinnedSeen.push({ stage, model });
+            seen429.push({ stage, model });
             throw Object.assign(new Error('429 RESOURCE_EXHAUSTED'), { status: 429 });
           }
         ),
       /429/
     );
     assert.deepEqual(
-      pinnedSeen.map((c) => c.model),
+      seen429.map((c) => c.model),
       ['gemini-4-helium']
     );
   });

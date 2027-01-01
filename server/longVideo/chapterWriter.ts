@@ -1,14 +1,10 @@
 import { loadConfig, resolveDefaultRewriteModel } from '../config.ts';
-import {
-  type CastMember,
-  formatSegmentsAsTaggedText,
-  type PronunciationHint,
-  type QualityReport,
-  type ResolvedPodcastMode,
-  type RewriteChapterDraft,
-  type RewriteDraft,
-  serializeSkillV2Markdown,
-  validateRewriteDraft,
+import type {
+  CastMember,
+  PronunciationHint,
+  QualityReport,
+  ResolvedPodcastMode,
+  RewriteChapterDraft,
 } from '../scriptValidator.ts';
 import { buildDynamicVoiceCatalog, loadCanonicalSkillMarkdown } from '../skillExport.ts';
 import type {
@@ -22,11 +18,7 @@ import type {
 } from '../types.ts';
 import { estimateSpeakerCount } from '../windowing.ts';
 import { wsHub } from '../ws.ts';
-import {
-  dedupeOutlineBullets,
-  mergeChapterSections,
-  stripPrematureClosingFromTail,
-} from './chapterContinuity.ts';
+import { dedupeOutlineBullets, stripPrematureClosingFromTail } from './chapterContinuity.ts';
 import {
   buildChapterSectionInput,
   buildStaticProjectContext,
@@ -36,18 +28,19 @@ import {
 import {
   type ChapterWriterCaller,
   countSpokenChars,
-  createChapterCacheAnchor,
   defaultChapterWriterCaller,
   runSectionWithAutoRepair,
 } from './chapterSectionRunner.ts';
-import { type AdaptiveChapterBudget, resolveAdaptiveChapterBudget } from './durationBudget.ts';
+import {
+  finalizeWrittenChapterResult,
+  prepareChapterBudgetAndSections,
+} from './chapterWriterHelpers.ts';
+import type { AdaptiveChapterBudget } from './durationBudget.ts';
 import { buildGlossaryLockMarkdown, extractOutlineEntities } from './glossaryExtractor.ts';
 import {
-  type ChapterTranscriptSection,
   formatTimeRange,
   type GeminiTokenUsage,
   sliceTranscriptByTimeRange,
-  splitChapterLinesIntoSections,
 } from './transcriptSlice.ts';
 
 export type { ChapterOutlineEntry } from './chapterPrompts.ts';
@@ -84,7 +77,7 @@ export interface WriteChapterScriptResult {
   segments: ScriptSegment[];
   taggedText: string;
   markdown: string;
-  modelUsed: GeminiRewriteModel;
+  modelUsed: string;
   searchGrounded: boolean;
   qualityReport: QualityReport;
   usage: GeminiTokenUsage;
@@ -107,10 +100,9 @@ export async function writeChapterScript(
 ): Promise<WriteChapterScriptResult> {
   const config = await loadConfig();
   const listenerProfile = (input.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
-  const allowModelFallback = !input.model;
-  let activeModel = await resolveDefaultRewriteModel(input.model, input.keyPolicy);
+  const activeModel = await resolveDefaultRewriteModel(input.model, input.keyPolicy);
   const requestedMode: PodcastMode = input.mode ?? 'auto';
-  const enableSearch = Boolean(input.enableSearch);
+  const enableSearch = config.textLlmProvider === 'gemini' && Boolean(input.enableSearch);
   const paddingSec = input.paddingSec ?? 30;
   const shouldRecord = input.recordUsageEnabled ?? caller === defaultChapterWriterCaller;
 
@@ -136,44 +128,13 @@ export async function writeChapterScript(
     input.targetChapter.timeRange ||
     formatTimeRange(input.targetChapter.startSec, input.targetChapter.endSec);
 
-  const sourceDurationSec = Math.max(0, input.targetChapter.endSec - input.targetChapter.startSec);
-  const budget = resolveAdaptiveChapterBudget({
-    sourceDurationSec,
-    sourceCharCount: slice.charCount,
+  const { sections, effectiveBudget } = prepareChapterBudgetAndSections({
+    slice,
+    targetChapter: input.targetChapter,
+    targetTimeRange,
     ttsEngine: catalog.engine,
-    aiRecommendedMinutes:
-      input.targetChapter.recommendedMinutes ?? input.targetChapter.estimatedMinutes,
     fallbackTargetMinutes: input.targetChapterMinutes,
   });
-
-  const sections: ChapterTranscriptSection[] =
-    budget.sectionCount > 1
-      ? splitChapterLinesIntoSections(slice.lines, budget.sectionCount, 20)
-      : [
-          {
-            sectionIndex: 1,
-            totalSections: 1,
-            startSec: slice.effectiveStartSec,
-            endSec: slice.effectiveEndSec,
-            timeRange: targetTimeRange,
-            charCount: slice.charCount,
-            timestampedText: slice.timestampedText,
-            lines: slice.lines,
-          },
-        ];
-
-  const effectiveBudget: AdaptiveChapterBudget =
-    sections.length === budget.sectionCount
-      ? budget
-      : {
-          ...budget,
-          sectionCount: sections.length,
-          targetCharsPerSection: Math.round(budget.targetChars / Math.max(1, sections.length)),
-          minCharsPerSection:
-            sections.length === 1
-              ? budget.minAcceptableChars
-              : Math.round((budget.targetChars / Math.max(1, sections.length)) * 0.72),
-        };
 
   const glossaryLockMarkdown = buildGlossaryLockMarkdown({
     videoTitle: input.videoTitle,
@@ -207,6 +168,7 @@ export async function writeChapterScript(
   const priorSegments: ScriptSegment[] = [];
   const hintsMap = new Map<string, PronunciationHint>();
   let totalAttempts = 0;
+  let actualModelUsed: string = activeModel;
   let primaryDraftMeta: {
     title: string;
     mode: ResolvedPodcastMode;
@@ -215,25 +177,6 @@ export async function writeChapterScript(
   } | null = null;
   let continuity: SectionContinuityBridge | undefined;
   let accumulatedChars = 0;
-  let anchorInteractionId: string | undefined;
-  let anchorKeyTier: 'free' | 'paid' | undefined;
-  if (caller === defaultChapterWriterCaller && sections.length > 1) {
-    const anchor = await createChapterCacheAnchor({
-      model: activeModel,
-      systemInstruction,
-      staticProjectPrefix,
-      enableSearch,
-      jobId: input.jobId,
-      shouldRecord,
-    });
-    if (anchor) {
-      anchorInteractionId = anchor.id;
-      anchorKeyTier = anchor.keyTier;
-      totalUsage.inputTokens += anchor.usage.inputTokens;
-      totalUsage.outputTokens += anchor.usage.outputTokens;
-      totalUsage.cachedTokens += anchor.usage.cachedTokens;
-    }
-  }
 
   for (const section of sections) {
     const k = section.sectionIndex;
@@ -261,19 +204,12 @@ export async function writeChapterScript(
       continuity,
     };
     const initialSectionInput = buildChapterSectionInput(sectionInputArgs);
-    const initialDynamicInput = anchorInteractionId
-      ? buildChapterSectionInput({ ...sectionInputArgs, omitStaticPrefix: true })
-      : undefined;
 
     const secResult = await runSectionWithAutoRepair({
       caller,
       model: activeModel,
-      allowModelFallback,
       systemInstruction,
       initialSectionInput,
-      initialDynamicInput,
-      anchorInteractionId,
-      anchorKeyTier,
       enableSearch,
       shouldRecord,
       jobId: input.jobId,
@@ -297,12 +233,8 @@ export async function writeChapterScript(
       emitProgress,
     });
 
-    if (secResult.modelUsed !== activeModel || secResult.anchorInvalidated) {
-      anchorInteractionId = undefined;
-      anchorKeyTier = undefined;
-    }
-    activeModel = secResult.modelUsed;
     totalAttempts += secResult.attempts;
+    actualModelUsed = secResult.modelUsed;
     totalUsage.inputTokens += secResult.usage.inputTokens;
     totalUsage.outputTokens += secResult.usage.outputTokens;
     totalUsage.cachedTokens += secResult.usage.cachedTokens;
@@ -346,59 +278,22 @@ export async function writeChapterScript(
     throw new Error(`第 ${input.targetChapter.index} 章 AI 返回的播客脚本为空，请重试。`);
   }
 
-  const mergedChapter = mergeChapterSections(writtenSections, input.targetChapter);
-  const singleChapterDraft: RewriteDraft = {
-    title: primaryDraftMeta.title,
-    mode: primaryDraftMeta.mode,
-    modeReason: primaryDraftMeta.modeReason,
-    cast: primaryDraftMeta.cast,
-    chapters: [mergedChapter],
-  };
-
-  // Post-merge holistic quality audit across the entire finalized chapter (global dedup + full budget + outline coverage).
-  const remainingIssues = validateRewriteDraft(singleChapterDraft, {
+  return finalizeWrittenChapterResult({
+    primaryDraftMeta,
+    writtenSections,
+    targetChapter: input.targetChapter,
     requestedMode,
     sourceDetectedSpeakers,
     sourceCharCount: slice.charCount,
-    targetChapterMinutes: effectiveBudget.targetMinutes,
+    effectiveBudget,
     ttsEngine: catalog.engine,
-    minCharsOverride: effectiveBudget.minAcceptableChars,
     expectedOutlineTerms,
-    globalDuplicateScan: true,
-  });
-
-  if (sections.length > 1) {
-    const finalChars = countSpokenChars(mergedChapter.segments);
-    await emitProgress(
-      64,
-      `第 ${input.targetChapter.index} 章 ${sections.length}/${sections.length} 节精写完成（共 ${finalChars.toLocaleString('en-US')} 字 · 预计约 ${Math.round(finalChars / effectiveBudget.charsPerMin)} 分钟）`
-    );
-  }
-
-  return {
-    title: primaryDraftMeta.title,
-    chapterTitle: mergedChapter.title,
-    mode: primaryDraftMeta.mode,
-    modeReason: primaryDraftMeta.modeReason,
-    cast: primaryDraftMeta.cast,
-    chapter: mergedChapter,
-    outline: mergedChapter.outline,
-    segments: mergedChapter.segments,
-    taggedText: formatSegmentsAsTaggedText(mergedChapter.segments),
-    markdown: serializeSkillV2Markdown(singleChapterDraft, {
-      engineHint: catalog.engine,
-      targetMinutes: effectiveBudget.targetMinutes,
-    }),
-    modelUsed: activeModel,
-    searchGrounded: enableSearch,
-    qualityReport: {
-      passed: remainingIssues.length === 0,
-      attempts: totalAttempts,
-      remainingIssues,
-    },
-    usage: totalUsage,
-    budget: effectiveBudget,
     sectionCount: sections.length,
-    ...(hintsMap.size > 0 ? { pronunciationHints: Array.from(hintsMap.values()) } : {}),
-  };
+    activeModel: actualModelUsed,
+    enableSearch,
+    totalAttempts,
+    totalUsage,
+    hintsMap,
+    emitProgress,
+  });
 }
