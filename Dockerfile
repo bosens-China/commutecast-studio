@@ -36,7 +36,7 @@ COPY --from=builder /app/docs/podcast-skill.md ./docs/podcast-skill.md
 ENV NODE_ENV=production \
     COMMUTECAST_HOME=/data/commutecast \
     COMMUTECAST_OUTPUT_DIR=/data/episodes \
-    PORT=10107 \
+    PORT=10108 \
     HOST=0.0.0.0
 
 RUN mkdir -p /data/commutecast /data/episodes \
@@ -44,9 +44,9 @@ RUN mkdir -p /data/commutecast /data/episodes \
 
 USER node
 
-EXPOSE 10107
+EXPOSE 10108
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:10107/api/health || exit 1
+  CMD curl -fsS http://127.0.0.1:10108/api/health || exit 1
 
-CMD ["./node_modules/.bin/tsx", "server/cli.ts", "serve", "--prod", "--host", "0.0.0.0", "--port", "10107"]
+CMD ["./node_modules/.bin/tsx", "server/cli.ts", "serve", "--prod", "--host", "0.0.0.0", "--port", "10108"]

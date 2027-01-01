@@ -49,7 +49,7 @@ jobs:
             type=sha,prefix=sha-
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.description=CommuteCast Studio - Audio-first AI podcast studio for screen-free listening
+            org.opencontainers.image.description=EarFlow (耳畔播客) - Audio-first AI podcast studio for screen-free listening
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v6

@@ -9,3 +9,5 @@ data
 !.env.example
 *.log
 docs/assets
+local-voices
+coverage

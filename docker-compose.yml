@@ -8,17 +8,16 @@ services:
     container_name: commutecast-studio
     restart: unless-stopped
     ports:
-      - '${PORT:-10107}:10107'
+      - '${PORT:-10108}:10108'
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
-      PORT: '10107'
+      PORT: '10108'
       TZ: ${TZ:-Asia/Shanghai}
       COMMUTECAST_HOME: /data/commutecast
       COMMUTECAST_OUTPUT_DIR: /data/episodes
       GEMINI_FREE_API_KEY: ${GEMINI_FREE_API_KEY:-}
       GEMINI_PAID_API_KEY: ${GEMINI_PAID_API_KEY:-}
-      MIMO_API_KEY: ${MIMO_API_KEY:-}
     volumes:
       - ./data/commutecast:/data/commutecast
       # 可将左侧路径替换为本机网盘同步目录（如 iCloud / 阿里云盘 / 百度网盘），成品 MP3 自动同步
