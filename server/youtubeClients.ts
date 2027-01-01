@@ -115,7 +115,7 @@ export async function fetchYouTubeOEmbed(videoId: string): Promise<{
   const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(canonical)}&format=json`;
   try {
     const res = await fetch(oembedUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CommuteCastStudio/2.0)' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EarFlow/2.0)' },
       signal: AbortSignal.timeout(8000),
     });
     if (res.ok) {

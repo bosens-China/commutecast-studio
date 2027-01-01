@@ -55,7 +55,7 @@ describe('config & storage', () => {
   it('returns sane defaults and platform output dir', async () => {
     const cfg = await loadConfig();
     assert.equal(cfg.host, '127.0.0.1');
-    assert.equal(cfg.port, 3000);
+    assert.equal(cfg.port, 10108);
     assert.equal(cfg.defaultWindowMinutes, 45);
     assert.equal(cfg.cacheRetentionDays, 7);
     assert.ok(getDefaultOutputDir('darwin').endsWith(path.join('Music', 'CommuteCast')));
@@ -87,7 +87,7 @@ describe('config & storage', () => {
     const jobId = 'yt-testjob001';
     const lines: TranscriptLine[] = [
       { startSec: 0, text: 'Hello everyone.' },
-      { startSec: 12, text: 'Welcome to CommuteCast.' },
+      { startSec: 12, text: 'Welcome to EarFlow.' },
     ];
     await writeJobArtifacts({
       jobId,
@@ -111,8 +111,8 @@ describe('config & storage', () => {
         durationSec: 60,
         windowsCount: 1,
       },
-      rawText: 'Hello everyone. Welcome to CommuteCast.',
-      timestampedText: '[00:00:00] Hello everyone.\n[00:00:12] Welcome to CommuteCast.',
+      rawText: 'Hello everyone. Welcome to EarFlow.',
+      timestampedText: '[00:00:00] Hello everyone.\n[00:00:12] Welcome to EarFlow.',
       lines,
       windows: splitTranscriptIntoWindows(lines, 45),
     });
@@ -233,7 +233,7 @@ describe('youtube parsing, windowing & skill export', () => {
       voiceCount: 2,
       voices: ['主播（沉稳）', '搭档（轻快）'],
     });
-    assert.ok(md.includes('CommuteCast Studio'));
+    assert.ok(md.includes('耳畔播客（EarFlow）'));
     assert.ok(md.includes('运行时动态补充栏'));
     assert.ok(md.includes('平等同行对谈'));
     assert.ok(md.includes('模式 B 两步协作法'));

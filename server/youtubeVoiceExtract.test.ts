@@ -230,6 +230,23 @@ describe('Fixed Channel Host Voice (defaultHostVoiceId) & CustomVoice Guard', ()
       );
       assert.equal(cvPinnedPreset[0].voiceId, 'Uncle_Fu');
       assert.equal(cvPinnedPreset[1].voiceId, 'Serena');
+
+      // 3b. Dual-model host pinning: when all customVoices are provided as pinnedHostCustomVoices,
+      // speaker 0 honors the explicitly pinned voice-library clip (auto-routed to Base) while
+      // speaker 1 stays on fast CustomVoice preset
+      const cvDualModelHost = buildBindingsForSpeakers(
+        ['主播', '搭档'],
+        'local',
+        cvCtx.effectiveCustomVoices,
+        [],
+        cvCtx.localPresetIds,
+        'voice-library:voice-beta',
+        customVoices
+      );
+      assert.equal(cvDualModelHost[0].source, 'voice-library');
+      assert.equal(cvDualModelHost[0].voiceId, 'voice-beta');
+      assert.equal(cvDualModelHost[1].source, 'local-preset');
+      assert.equal(cvDualModelHost[1].voiceId, 'Serena');
     } finally {
       globalThis.fetch = originalFetch;
     }

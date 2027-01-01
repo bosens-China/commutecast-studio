@@ -39,7 +39,7 @@ export async function startStudioServer(options: StartServerOptions = {}): Promi
 }> {
   const config = await loadConfig();
   const host = options.host || process.env.HOST || config.host || '127.0.0.1';
-  const port = options.port || Number(process.env.PORT) || config.port || 3000;
+  const port = options.port || Number(process.env.PORT) || config.port || 10108;
   const prod = options.prod ?? process.env.NODE_ENV === 'production';
   const version = await readPackageVersion();
 
@@ -58,7 +58,7 @@ export async function startStudioServer(options: StartServerOptions = {}): Promi
     const report = await runDoctor();
     const problems = report.checks.filter((c) => c.status === 'error' || c.status === 'missing');
     if (problems.length > 0) {
-      console.warn('[CommuteCast Doctor] 检测到本地依赖或服务存在缺项：');
+      console.warn('[EarFlow Doctor] 检测到本地依赖或服务存在缺项：');
       for (const item of problems) {
         console.warn(`  - [${item.status.toUpperCase()}] ${item.label}: ${item.detail}`);
       }
@@ -114,9 +114,7 @@ export async function startStudioServer(options: StartServerOptions = {}): Promi
     });
   });
 
-  console.log(
-    `CommuteCast Studio (${prod ? 'production' : 'dev'}) listening on http://${host}:${port}`
-  );
+  console.log(`EarFlow (${prod ? 'production' : 'dev'}) listening on http://${host}:${port}`);
 
   const handleShutdownSignal = () => {
     localRuntimeManager.stopAllSync();
@@ -152,7 +150,7 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   startStudioServer().catch((err) => {
-    console.error('Failed to start CommuteCast Studio server:', err);
+    console.error('Failed to start EarFlow server:', err);
     process.exit(1);
   });
 }

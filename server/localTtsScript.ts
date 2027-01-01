@@ -96,7 +96,7 @@ export async function resolveLocalTtsModelSource(configuredModel?: string): Prom
   return DEFAULT_LOCAL_TTS_MODEL_ID;
 }
 
-const LOCAL_TTS_SERVER_PY = `"""Local OpenAI-compatible Qwen3-TTS Voice Cloning Server for CommuteCast Studio."""
+const LOCAL_TTS_SERVER_PY = `"""Local OpenAI-compatible Qwen3-TTS Voice Cloning Server for EarFlow."""
 
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ REF_PREPROCESS_FILTER = (
 REF_LOUDNORM_FILTER = "loudnorm=I=-18:TP=-1.5:LRA=9"
 MIN_TRIMMED_WAV_BYTES = 16000  # ~0.33s at 24kHz 16-bit mono
 
-app = FastAPI(title="CommuteCast Local Qwen3-TTS Server")
+app = FastAPI(title="EarFlow Local Qwen3-TTS Server")
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"^https?://(127\\.0\\.0\\.1|localhost)(:\\d+)?$",

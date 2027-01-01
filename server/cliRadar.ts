@@ -131,7 +131,7 @@ export async function runRadarCliCommand(
   }
   const rangeLabel = month ? `month ${month}` : `last ${days}d`;
   console.log(
-    `CommuteCast Radar (${payload.items.length} videos in ${rangeLabel}, min ${minMinutes}m):`
+    `EarFlow Radar (${payload.items.length} videos in ${rangeLabel}, min ${minMinutes}m):`
   );
   for (const item of payload.items.slice(0, 20)) {
     const dur = item.durationSec ? `${Math.round(item.durationSec / 60)}m` : '?m';

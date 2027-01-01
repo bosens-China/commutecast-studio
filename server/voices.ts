@@ -112,14 +112,11 @@ export async function getVoiceById(id: string): Promise<VoiceProfile | null> {
   return row ? mapVoiceRow(row) : null;
 }
 
-export function getVoiceClipPath(voice: VoiceProfile): string {
-  return path.join(getVoicesRootDir(), voice.fileName);
-}
-
 export function resolveSafeVoiceClipPath(voice: VoiceProfile): string {
+  const name = voice.fileName.trim();
   const root = path.resolve(getVoicesRootDir());
-  const resolved = path.resolve(root, path.basename(voice.fileName));
-  if (!resolved.startsWith(`${root}${path.sep}`)) {
+  const resolved = path.resolve(root, name);
+  if (!name || path.basename(name) !== name || !resolved.startsWith(`${root}${path.sep}`)) {
     throw new Error('无效的音色音频文件路径。');
   }
   return resolved;
@@ -132,7 +129,7 @@ export async function readVoiceClipBase64(id: string): Promise<{
 } | null> {
   const voice = await getVoiceById(id);
   if (!voice) return null;
-  const filePath = getVoiceClipPath(voice);
+  const filePath = resolveSafeVoiceClipPath(voice);
   const bytes = await fs.readFile(filePath);
   return {
     voice,
@@ -377,12 +374,21 @@ export async function deleteVoiceProfile(id: string): Promise<boolean> {
   if (!VALID_VOICE_ID.test(id)) return false;
   const target = await getVoiceById(id);
   if (!target) return false;
-  await fs.rm(getVoiceClipPath(target), { force: true }).catch(() => undefined);
+  await fs.rm(resolveSafeVoiceClipPath(target), { force: true }).catch(() => undefined);
   const deleted = Number(getDb().prepare('DELETE FROM voices WHERE id = ?').run(id).changes) > 0;
   if (deleted) {
     const cfg = await loadConfig().catch(() => null);
-    if (cfg?.defaultHostVoiceId === id || cfg?.defaultHostVoiceId === `library:${id}`) {
-      await saveConfig({ defaultHostVoiceId: '' }).catch(() => undefined);
+    const isHit = (v?: string) => v === id || v === `library:${id}` || v === `voice-library:${id}`;
+    if (cfg) {
+      const nextByEngine: Partial<Record<'local' | 'gemini', string>> = {};
+      for (const eng of ['local', 'gemini'] as const) {
+        if (isHit(cfg.defaultHostVoiceByEngine?.[eng])) nextByEngine[eng] = '';
+      }
+      const patch: Parameters<typeof saveConfig>[0] = {
+        ...(isHit(cfg.defaultHostVoiceId) ? { defaultHostVoiceId: '' } : {}),
+        ...(Object.keys(nextByEngine).length > 0 ? { defaultHostVoiceByEngine: nextByEngine } : {}),
+      };
+      if (Object.keys(patch).length > 0) await saveConfig(patch).catch(() => undefined);
     }
   }
   return deleted;

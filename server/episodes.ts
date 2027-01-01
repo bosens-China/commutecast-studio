@@ -349,7 +349,7 @@ export async function streamAudioFileWithRange(
         .basename(safeName, ext)
         .replace(/[^\x20-\x7E]+/g, '_')
         .replace(/^_+|_+$/g, '')
-        .slice(0, 48) || 'commutecast-episode';
+        .slice(0, 48) || 'earflow-episode';
     baseHeaders['Content-Disposition'] =
       `attachment; filename="${asciiBase}${ext}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
   }

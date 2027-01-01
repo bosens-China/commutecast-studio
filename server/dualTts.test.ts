@@ -14,9 +14,10 @@ import { batchQueue } from './queue.ts';
 import { shouldUseSingleChapterWriter } from './queueRewriteHelper.ts';
 import { runQueuedPodcastTask } from './queueRunner.ts';
 import { loadQueueTasksFromDisk } from './queueStore.ts';
+import { splitLocalTtsUtterances } from './synthesizeEngines.ts';
 import { normalizeTextForTts } from './ttsHarness.ts';
 import type { QueueTask } from './types.ts';
-import { resolveLocalVoiceContext } from './voiceCapabilities.ts';
+import { buildLocalTtsSpeechPayload, resolveLocalVoiceContext } from './voiceCapabilities.ts';
 
 let tempHome = '';
 const originalHome = process.env.COMMUTECAST_HOME;
@@ -669,10 +670,6 @@ describe('Dual-TTS Parallel Synthesis & Partial Failure Handling', () => {
       formatLocalCompareBranchLabel('mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit'),
       '本地 Qwen3 1.7B'
     );
-    assert.equal(
-      formatLocalCompareBranchLabel('FunAudioLLM/CosyVoice2-0.5B'),
-      '本地 CosyVoice2 0.5B'
-    );
     assert.equal(formatLocalCompareBranchLabel(''), '本地 TTS');
 
     // Fix #1: resolveLocalVoiceContext skips customVoices on CustomVoice, allows on Base
@@ -757,6 +754,27 @@ describe('Dual-TTS Parallel Synthesis & Partial Failure Handling', () => {
     assert.ok(guarded.includes('Basel IV'), `Basel IV should stay intact: ${guarded}`);
     assert.ok(guarded.includes('Section IV'), `Section IV should stay intact: ${guarded}`);
     assert.equal(guarded.includes('I V'), false);
+
+    // Bounded max_tokens on Qwen3-TTS prevents 8192-token (~11 min) runaway when EOS is missed
+    const qwenPayload = buildLocalTtsSpeechPayload({
+      model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit',
+      input: '大家好，欢迎回到耳畔播客，今天聊聊写代码时听什么音乐。',
+      referenceAudioBase64: 'AAAA',
+      referenceText: '你好',
+    });
+    assert.equal(typeof qwenPayload.max_tokens, 'number');
+    assert.ok(
+      (qwenPayload.max_tokens as number) >= 120 && (qwenPayload.max_tokens as number) <= 400,
+      `unexpected max_tokens: ${qwenPayload.max_tokens}`
+    );
+
+    // Sentence chunker keeps long local ICL paragraphs under maxChars without losing text
+    const longPara =
+      '第一句话介绍背景，说明为什么大家写代码时容易分心。第二句话讲研究数据，对比了纯音乐和带歌词歌曲对工作记忆的影响！第三句话给出实用建议，把复杂调试和重复编码拆开处理。';
+    const chunks = splitLocalTtsUtterances(longPara, 60);
+    assert.ok(chunks.length >= 2);
+    assert.equal(chunks.join(''), longPara);
+    assert.ok(chunks.every((c) => c.length <= 60));
 
     // 20-60m YouTube & audio talks route to single-chapter writeChapterScript
     const sampleLines = [{ startSec: 0, text: 'hello' }];

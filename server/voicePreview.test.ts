@@ -207,7 +207,7 @@ describe('Preset Voice Audition & Local Cache', () => {
         body: JSON.stringify({
           name: '通勤男主播',
           persona: '沉稳清晰，适合讲架构',
-          referenceText: '大家好，欢迎收听今天的晨途播客。',
+          referenceText: '大家好，欢迎收听今天的耳畔播客。',
         }),
       });
       assert.equal(patchRes.status, 200);
@@ -216,7 +216,7 @@ describe('Preset Voice Audition & Local Cache', () => {
       };
       assert.equal(patched.voice.name, '通勤男主播');
       assert.equal(patched.voice.persona, '沉稳清晰，适合讲架构');
-      assert.equal(patched.voice.referenceText, '大家好，欢迎收听今天的晨途播客。');
+      assert.equal(patched.voice.referenceText, '大家好，欢迎收听今天的耳畔播客。');
 
       const listRes = await app.request('/api/voices');
       assert.equal(listRes.status, 200);
@@ -225,7 +225,7 @@ describe('Preset Voice Audition & Local Cache', () => {
       };
       const persisted = listData.voices.find((v) => v.id === created.voice.id);
       assert.equal(persisted?.name, '通勤男主播');
-      assert.equal(persisted?.referenceText, '大家好，欢迎收听今天的晨途播客。');
+      assert.equal(persisted?.referenceText, '大家好，欢迎收听今天的耳畔播客。');
     });
   });
 

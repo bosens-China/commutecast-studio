@@ -37,7 +37,6 @@ const synthesizeEpisodeSchema = z.object({
   speakerBindings: z.array(speakerBindingSchema).optional(),
   ttsEngine: z.enum(['local', 'gemini']).optional(),
   allowDuplicateVoices: z.boolean().optional(),
-  allowSingleDefaultFallback: z.boolean().optional(),
   pronunciationHints: z.array(pronunciationHintSchema).max(24).optional(),
   jobId: z.string().optional(),
 });

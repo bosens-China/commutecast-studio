@@ -1,15 +1,17 @@
 export type EngineMode = 'cloud' | 'local';
 export type TtsEngine = 'local' | 'gemini';
+export type TextLlmProvider = 'gemini' | 'qwen' | 'chatgpt-plan' | 'openai-compat';
+export type UsageProvider = 'gemini' | 'local' | 'qwen' | 'chatgpt-plan' | 'openai-compat';
 export type GeminiKeyPolicy = 'free-first-fallback-paid' | 'free-only' | 'paid-first';
 export type UsageRange = 'today' | 'month' | 'all';
 export type UsageOperation = 'asr' | 'rewrite' | 'tts' | 'voicedesign' | 'voiceclone';
 export type KeyTestProvider = 'gemini-free' | 'gemini-paid';
-type WorkflowProfile = 'hybrid-free' | 'cloud-full' | 'local-offline';
+type WorkflowProfile = 'hybrid-local' | 'local-only' | 'cloud-full' | 'custom';
 export type ChapterTargetMinutes = 10 | 20 | 30 | 45 | 60;
 type HardwareProfile = 'm1-pro' | 'rx-7700xt';
 export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'arc';
 export type PodcastMode = 'auto' | 'solo' | 'dual' | 'multi';
-export type GeminiRewriteModel = 'gemini-3.8-flash' | 'gemini-4-helium';
+export type GeminiRewriteModel = 'gemini-4-helium';
 
 type VoiceCastingIssueCode =
   | 'DUPLICATE_VOICE_BINDING'
@@ -45,6 +47,7 @@ export interface AppConfig {
   defaultWindowMinutes: number;
   defaultChapterTargetMinutes: ChapterTargetMinutes;
   defaultHostVoiceId?: string;
+  defaultHostVoiceByEngine?: Partial<Record<TtsEngine, string>>;
   listenerProfile?: string;
   setupCompleted: boolean;
   workflowProfile: WorkflowProfile;
@@ -53,6 +56,14 @@ export interface AppConfig {
   geminiKeyPolicy: GeminiKeyPolicy;
   monthlyBudgetCny: number;
   enableSearchGrounding?: boolean;
+  textLlmProvider: TextLlmProvider;
+  qwenBaseUrl: string;
+  qwenModel: string;
+  qwenApiKey?: string;
+  chatgptPlanModel: string;
+  openaiBaseUrl: string;
+  openaiModel: string;
+  openaiApiKey?: string;
   geminiApiKey?: string;
   geminiFreeApiKey?: string;
   geminiPaidApiKey?: string;
@@ -60,11 +71,20 @@ export interface AppConfig {
 
 export interface PublicConfig extends Omit<
   AppConfig,
-  'geminiApiKey' | 'geminiFreeApiKey' | 'geminiPaidApiKey'
+  'geminiApiKey' | 'geminiFreeApiKey' | 'geminiPaidApiKey' | 'qwenApiKey' | 'openaiApiKey'
 > {
   hasGeminiApiKey: boolean;
   hasGeminiFreeKey: boolean;
   hasGeminiPaidKey: boolean;
+  hasQwenApiKey: boolean;
+  qwenApiKeyMasked: string;
+  hasOpenaiApiKey: boolean;
+  openaiApiKeyMasked: string;
+  chatgptPlanConnected: boolean;
+  chatgptPlanSignedInOnly: boolean;
+  chatgptPlanEmail?: string;
+  chatgptPlanAccountLabel?: string;
+  hasTextLlmApiKey: boolean;
   geminiKeySource: 'env' | 'config' | 'none';
   geminiFreeKeySource: 'env' | 'config' | 'none';
   geminiPaidKeySource: 'env' | 'config' | 'none';
@@ -76,7 +96,7 @@ export interface PublicConfig extends Omit<
 export interface UsageRecord {
   id: string;
   timestamp: number;
-  provider: 'gemini' | 'local';
+  provider: UsageProvider;
   keyTier: 'free' | 'paid' | 'local';
   operation: UsageOperation;
   model: string;
@@ -184,7 +204,8 @@ export type WsEventType =
   | 'download:progress'
   | 'download:status'
   | 'runtime:status'
-  | 'runtime:log';
+  | 'runtime:log'
+  | 'chatgpt:auth';
 
 export interface WsServerEvent {
   type: WsEventType;

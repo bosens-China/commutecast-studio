@@ -23,6 +23,7 @@ import {
   toPublicConfig,
 } from './config.ts';
 import { LocalServiceTimeoutError, LocalServiceUnavailableError, runDoctor } from './doctor.ts';
+import { mountChatGptRoutes } from './routes/chatgptRoutes.ts';
 import { createLocalProxyRoutes } from './routes/localProxy.ts';
 import { mountKeysUsageRoutes } from './routes/keysUsageRoutes.ts';
 import { mountP0P1Routes } from './routes/p0p1Routes.ts';
@@ -118,7 +119,10 @@ export function createApp(runtimeInfo?: {
     const body = await c.req.json().catch(() => null);
     const parsed = configPatchSchema.safeParse(body);
     if (!parsed.success) {
-      return c.json({ error: '配置参数校验失败', issues: parsed.error.issues }, 400);
+      const firstIssue = parsed.error.issues[0];
+      const field = firstIssue?.path?.length ? `${firstIssue.path.join('.')} ` : '';
+      const detail = firstIssue?.message ? `（${field}${firstIssue.message}）` : '';
+      return c.json({ error: `配置参数校验失败${detail}`, issues: parsed.error.issues }, 400);
     }
     const updated = await saveConfig(parsed.data);
     const publicCfg = toPublicConfig(updated);
@@ -322,8 +326,7 @@ export function createApp(runtimeInfo?: {
     if (download) {
       const safeSlug = data.manifest.jobId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const suffix = windowParam === 'all' ? 'full' : `win${windowParam}`;
-      headers['Content-Disposition'] =
-        `attachment; filename="commutecast-${safeSlug}-${suffix}.md"`;
+      headers['Content-Disposition'] = `attachment; filename="earflow-${safeSlug}-${suffix}.md"`;
     }
 
     return new Response(markdown, { status: 200, headers });
@@ -387,6 +390,7 @@ export function createApp(runtimeInfo?: {
   mountPhase2Routes(app);
   mountProjectRoutes(app);
   mountKeysUsageRoutes(app);
+  mountChatGptRoutes(app);
   mountP0P1Routes(app);
   mountRadarRoutes(app);
 

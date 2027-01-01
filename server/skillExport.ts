@@ -124,7 +124,7 @@ export async function loadCanonicalSkillMarkdown(): Promise<string> {
     return await fs.readFile(SKILL_DOC_PATH, 'utf8');
   } catch {
     return [
-      '# CommuteCast Studio 播客改写协作 Skill 与脚本协议（v2）',
+      '# 耳畔播客（EarFlow）播客改写协作 Skill 与脚本协议（v2）',
       '',
       '请将素材改写为适合开车通勤、做家务、散步、睡前等不看屏幕也能听懂的中文播客脚本，顶部输出 `---` YAML Frontmatter（`protocol: commutecast-v2`、`title`、`mode`、`mode_reason`、`engine_hint`、`target_minutes`、`cast[]`），正文按 `## 章节 XX` 与 `〔角色名〕（语气指导）台词正文` 输出。',
     ].join('\n');
@@ -178,7 +178,7 @@ export async function buildSkillTemplateMarkdown(options?: {
   const listenerProfile = (options?.listenerProfile ?? config.listenerProfile)?.trim() ?? '';
 
   const contextLines: string[] = [
-    '## 运行时动态补充栏（CommuteCast Studio Skill v2 实时模板）',
+    '## 运行时动态补充栏（耳畔播客（EarFlow）Skill v2 实时模板）',
     '',
     `- **收听场景**：开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉中文播客`,
     `- **期望播客形式**：${CANONICAL_MODE_INSTRUCTIONS[mode]}`,
@@ -233,7 +233,7 @@ export async function buildSkillExportMarkdown(options: ExportSkillOptions): Pro
   const isLongForm = durationMin > 60 && !options.windowLabel;
 
   const contextLines: string[] = [
-    '## 运行时动态补充栏（CommuteCast Studio Skill v2 自动注入）',
+    '## 运行时动态补充栏（耳畔播客（EarFlow）Skill v2 自动注入）',
     '',
     '- **收听场景**：开车通勤、做家务、散步、睡前等不看屏幕也能听懂的纯听觉中文播客',
     `- **期望播客形式**：${CANONICAL_MODE_INSTRUCTIONS[mode]}`,

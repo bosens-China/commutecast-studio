@@ -62,7 +62,7 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       defaultChapterTargetMinutes: number;
     };
     assert.equal(initial.setupCompleted, false);
-    assert.equal(initial.workflowProfile, 'hybrid-free');
+    assert.equal(initial.workflowProfile, 'hybrid-local');
     assert.equal(initial.defaultChapterTargetMinutes, 45);
 
     const putRes = await app.request('/api/config', {
@@ -70,8 +70,12 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         setupCompleted: true,
-        workflowProfile: 'local-offline',
+        workflowProfile: 'hybrid-free',
         defaultChapterTargetMinutes: 30,
+        defaultHostVoiceByEngine: {
+          local: 'voice-library:v-local-1',
+          gemini: 'gemini-preset:Charon',
+        },
       }),
     });
     assert.equal(putRes.status, 200);
@@ -79,10 +83,26 @@ describe('Phase 2 Polish: 504 Timeout UX, Setup Config & Chapter Target Duration
       setupCompleted: boolean;
       workflowProfile: string;
       defaultChapterTargetMinutes: number;
+      defaultHostVoiceByEngine?: Record<string, string>;
     };
     assert.equal(updated.setupCompleted, true);
-    assert.equal(updated.workflowProfile, 'local-offline');
+    assert.equal(updated.workflowProfile, 'cloud-full');
     assert.equal(updated.defaultChapterTargetMinutes, 30);
+    assert.equal(updated.defaultHostVoiceByEngine?.local, 'voice-library:v-local-1');
+    assert.equal(updated.defaultHostVoiceByEngine?.gemini, 'gemini-preset:Charon');
+
+    // Clearing only local slot keeps gemini slot intact
+    const clearLocalRes = await app.request('/api/config', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ defaultHostVoiceByEngine: { local: '' } }),
+    });
+    assert.equal(clearLocalRes.status, 200);
+    const afterClear = (await clearLocalRes.json()) as {
+      defaultHostVoiceByEngine?: Record<string, string>;
+    };
+    assert.equal(afterClear.defaultHostVoiceByEngine?.local, undefined);
+    assert.equal(afterClear.defaultHostVoiceByEngine?.gemini, 'gemini-preset:Charon');
 
     // Reject invalid target minutes
     const badRes = await app.request('/api/config', {

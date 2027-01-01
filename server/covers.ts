@@ -10,7 +10,7 @@ const MAX_COVER_BYTES = 5 * 1024 * 1024;
 const COVER_FETCH_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 
-function isPrivateIpv4(ip: string): boolean {
+export function isPrivateIpv4(ip: string): boolean {
   const parts = ip.split('.').map((p) => Number.parseInt(p, 10));
   if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) {
     return true;
@@ -26,7 +26,7 @@ function isPrivateIpv4(ip: string): boolean {
   return false;
 }
 
-function isPrivateIpv6(rawIp: string): boolean {
+export function isPrivateIpv6(rawIp: string): boolean {
   const ip = rawIp.toLowerCase();
   if (ip === '::' || ip === '::1') return true;
   // IPv4-mapped IPv6 e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1
@@ -92,7 +92,7 @@ export function resolveSafeCoverPath(rawPath?: string): string | undefined {
   return resolved;
 }
 
-async function resolvesToSafePublicIps(rawUrl: string): Promise<boolean> {
+export async function resolvesToSafePublicIps(rawUrl: string): Promise<boolean> {
   try {
     const host = new URL(rawUrl).hostname
       .toLowerCase()
@@ -192,7 +192,7 @@ export async function cacheCoverFromUrl(
       if (!isSafeCoverUrl(currentUrl)) return null;
       if (!(await resolvesToSafePublicIps(currentUrl))) return null;
       res = await fetch(currentUrl, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CommuteCastStudio/3.0)' },
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EarFlow/3.0)' },
         redirect: 'manual',
         signal: AbortSignal.timeout(COVER_FETCH_TIMEOUT_MS),
       });

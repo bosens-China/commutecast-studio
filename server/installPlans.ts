@@ -189,7 +189,7 @@ function buildWindowsLinuxLocalTtsPlan(
     `# 1) ${formatCommandDisplay(venvBinary, venvArgs)}`,
     `# 2) ${formatCommandDisplay(pipBinary, pipArgs)}`,
     `# 3) 下载 ${DEFAULT_LOCAL_TTS_MODEL_ID}（${mirror === 'china' ? 'ModelScope 国内源' : 'HuggingFace 官方源'}）`,
-    '# 4) 写入 ~/.commutecast/local-tts/server.py',
+    '# 4) 写入本地 TTS 服务端脚本',
   ].join('\n');
 
   return {
@@ -200,8 +200,8 @@ function buildWindowsLinuxLocalTtsPlan(
     commandDisplay,
     note:
       mirror === 'china'
-        ? `将在 ~/.commutecast/local-tts/ 部署独立 Python 3.12 环境（清华 PyPI + ModelScope 高速下载 ${DEFAULT_LOCAL_TTS_MODEL_ID}）并生成本地克隆服务端。`
-        : `将在 ~/.commutecast/local-tts/ 部署独立 Python 3.12 环境（PyPI 官方 + HuggingFace 下载 ${DEFAULT_LOCAL_TTS_MODEL_ID}）并生成本地克隆服务端。`,
+        ? `将部署独立 Python 3.12 本地 TTS 环境（清华 PyPI + ModelScope 高速下载 ${DEFAULT_LOCAL_TTS_MODEL_ID}）并生成本地克隆服务端。`
+        : `将部署独立 Python 3.12 本地 TTS 环境（PyPI 官方 + HuggingFace 下载 ${DEFAULT_LOCAL_TTS_MODEL_ID}）并生成本地克隆服务端。`,
     steps,
   };
 }

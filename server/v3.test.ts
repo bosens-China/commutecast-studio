@@ -277,7 +277,7 @@ describe('v3: MP3 ID3v2.3 Metadata & Cover Embedding with Fallback', () => {
       metadata: {
         title: '深入浅出 Rust 零拷贝',
         artist: '技术频道',
-        album: '晨途播客工坊',
+        album: '耳畔播客（EarFlow）',
         comment: 'Original: Rust',
         coverPath: pngPath,
       },
@@ -298,7 +298,7 @@ describe('v3: MP3 ID3v2.3 Metadata & Cover Embedding with Fallback', () => {
     };
     assert.equal(probeJson.format.tags?.title, '深入浅出 Rust 零拷贝');
     assert.equal(probeJson.format.tags?.artist, '技术频道');
-    assert.equal(probeJson.format.tags?.album, '晨途播客工坊');
+    assert.equal(probeJson.format.tags?.album, '耳畔播客（EarFlow）');
     assert.ok(
       probeJson.streams.some((s) => s.codec_type === 'video' && s.disposition?.attached_pic === 1)
     );

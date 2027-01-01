@@ -1,3 +1,4 @@
+import { parseHostVoiceRef } from './ttsCapabilities.ts';
 import type { ScriptSegment, SpeakerBinding, TtsEngine, VoiceProfile } from './types.ts';
 import { GEMINI_PRESET_VOICES } from './voiceCapabilities.ts';
 
@@ -179,10 +180,12 @@ export function buildBindingsForSpeakers(
   customVoices: VoiceProfile[],
   cast: CastHint[] = [],
   localPresetIds: string[] = [],
-  defaultHostVoiceId?: string
+  defaultHostVoiceId?: string,
+  pinnedHostCustomVoices?: VoiceProfile[]
 ): SpeakerBinding[] {
   const castMap = new Map(cast.map((c) => [c.role, c]));
   const voiceIds = new Set(customVoices.map((v) => v.id));
+  const hostVoiceIds = new Set((pinnedHostCustomVoices ?? customVoices).map((v) => v.id));
   const geminiIds = new Set(GEMINI_PRESET_VOICES.map((v) => v.id));
   const cleanLocalPresets = Array.from(
     new Set(localPresetIds.map((id) => id.trim()).filter(Boolean))
@@ -201,20 +204,18 @@ export function buildBindingsForSpeakers(
     const stylePatch = hint?.persona ? { style: hint.persona } : {};
 
     if (idx === 0 && pinnedHostRaw) {
-      const normalizedLibId = pinnedHostRaw.startsWith('library:')
-        ? pinnedHostRaw.slice('library:'.length)
-        : pinnedHostRaw;
-      if (ttsEngine === 'local' && voiceIds.has(normalizedLibId)) {
-        usedLocalKeys.add(`voice-library:${normalizedLibId}`);
-        return { speaker, source: 'voice-library', voiceId: normalizedLibId, ...stylePatch };
-      }
-      if (ttsEngine === 'local' && localPresetSet.has(pinnedHostRaw)) {
-        usedLocalKeys.add(`local-preset:${pinnedHostRaw}`);
-        return { speaker, source: 'local-preset', voiceId: pinnedHostRaw, ...stylePatch };
-      }
-      if (ttsEngine === 'gemini' && geminiIds.has(pinnedHostRaw)) {
-        usedGeminiIds.add(pinnedHostRaw);
-        return { speaker, source: 'gemini-preset', voiceId: pinnedHostRaw, ...stylePatch };
+      const parsedHost = parseHostVoiceRef(pinnedHostRaw, ttsEngine, {
+        voiceIds: hostVoiceIds,
+        localPresetIds: localPresetSet,
+        geminiPresetIds: geminiIds,
+      });
+      if (parsedHost) {
+        if (parsedHost.source === 'gemini-preset') {
+          usedGeminiIds.add(parsedHost.voiceId);
+        } else {
+          usedLocalKeys.add(parsedHost.canonical);
+        }
+        return { speaker, source: parsedHost.source, voiceId: parsedHost.voiceId, ...stylePatch };
       }
     }
 

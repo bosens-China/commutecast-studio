@@ -155,7 +155,7 @@ export async function extractYouTubeTranscript(
         message: `已匹配字幕轨「${getTrackDisplayName(chosen)}」，正在下载完整字幕...`,
       });
       const capRes = await fetch(chosen.baseUrl, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CommuteCastStudio/2.0)' },
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EarFlow/2.0)' },
         signal: AbortSignal.timeout(30000),
       });
       if (capRes.ok) {

@@ -23,7 +23,6 @@ import {
   createVoiceProfile,
   deleteVoiceProfile,
   getVoiceById,
-  getVoiceClipPath,
   resolveSafeVoiceClipPath,
   transcribeVoiceAudioFile,
   updateCustomVoice,
@@ -203,7 +202,7 @@ export function mountVoiceRoutes(app: Hono): void {
   app.get('/api/voices/:id/audio', async (c) => {
     const voice = await getVoiceById(c.req.param('id'));
     if (!voice) return c.json({ error: '未找到对应的音色条目。' }, 404);
-    return streamAudioFileWithRange(c, getVoiceClipPath(voice), voice.mimeType);
+    return streamAudioFileWithRange(c, resolveSafeVoiceClipPath(voice), voice.mimeType);
   });
 
   app.patch('/api/voices/:id', async (c) => {

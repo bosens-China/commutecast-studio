@@ -216,7 +216,7 @@ describe('P0+P1: Pacing Tags, Local Speed Forwarding & Custom Stitcher Pauses', 
     // mlx-audio Qwen3-TTS omits speed (applied via ffmpeg atempo instead) while non-MLX forwards speed
     const mlxPayload = buildLocalTtsSpeechPayload({
       model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
-      input: '早上好，欢迎收听晨途播客。',
+      input: '大家好，欢迎收听耳畔播客。',
       voice: 'Dylan',
       style: '明快追问',
       speed: 0.98,
@@ -226,7 +226,7 @@ describe('P0+P1: Pacing Tags, Local Speed Forwarding & Custom Stitcher Pauses', 
 
     const localServerPayload = buildLocalTtsSpeechPayload({
       model: 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice',
-      input: '早上好，欢迎收听晨途播客。',
+      input: '大家好，欢迎收听耳畔播客。',
       voice: 'Dylan',
       style: '明快追问',
       speed: 0.98,

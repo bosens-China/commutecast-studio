@@ -1,6 +1,7 @@
 import { loadConfig } from './config.ts';
 import { pingLocalEndpoint } from './doctor.ts';
 import { findBinaryInEnhancedPath } from './envPath.ts';
+import { estimateSpokenDurationSec } from './ttsHarness.ts';
 import type {
   AppConfig,
   LocalFallbackLevel,
@@ -16,7 +17,7 @@ const GEMINI_VOICE_SPECS: ReadonlyArray<readonly [string, string, string]> = [
   ['Puck', 'Puck · 活力搭档', '轻快自然，适合同行互动与举例子'],
   ['Charon', 'Charon · 深度评论', '低沉有质感，适合硬核技术剖析与精讲'],
   ['Fenrir', 'Fenrir · 锐利嘉宾', '干练直接，适合观点交锋与追问'],
-  ['Zephyr', 'Zephyr · 温和讲述', '柔和舒缓，适合晨间长途放松收听'],
+  ['Zephyr', 'Zephyr · 温和讲述', '柔和舒缓，适合长途放松收听'],
   ['Aoede', 'Aoede · 明快女声', '清亮自然，适合娓娓道来与案例串讲'],
   ['Leda', 'Leda · 青春女声', '轻盈灵动，适合好奇追问与节奏活跃'],
   ['Orus', 'Orus · 稳重男声', '浑厚笃定，适合深度分析与权威解读'],
@@ -42,12 +43,6 @@ const QWEN_CUSTOM_VOICE_SPECS: ReadonlyArray<readonly [string, string, string, s
   ['Eric', 'Eric · Qwen3 活络中文男声', '语调生动明快，适合观点交锋与互动', 'zh'],
 ];
 
-const COSYVOICE_SPECS: ReadonlyArray<readonly [string, string, string, string]> = [
-  ['中文女', '中文女 · CosyVoice 预置', '标准清晰中文女声', 'zh'],
-  ['中文男', '中文男 · CosyVoice 预置', '沉稳中文男声', 'zh'],
-  ['英文女', '英文女 · CosyVoice 预置', '自然英文女声', 'en'],
-];
-
 function inferMatrixPresets(modelNames: string[]): {
   presets: PresetVoiceOption[];
   supportsVoiceDesign: boolean;
@@ -65,9 +60,6 @@ function inferMatrixPresets(modelNames: string[]): {
 
   if (joined.includes('customvoice') || joined.includes('custom-voice')) {
     return { supportsVoiceDesign, presets: toLocal(QWEN_CUSTOM_VOICE_SPECS) };
-  }
-  if (joined.includes('cosyvoice')) {
-    return { supportsVoiceDesign, presets: toLocal(COSYVOICE_SPECS) };
   }
   return { presets: [], supportsVoiceDesign };
 }
@@ -268,6 +260,10 @@ export function buildLocalTtsSpeechPayload(params: {
     payload.top_p = 0.9;
     payload.top_k = 40;
     payload.repetition_penalty = 1.08;
+    const expectedSec = estimateSpokenDurationSec(params.input, 310);
+    // Qwen3-TTS 12Hz emits 12 frames/sec; bound max_tokens (~2.1x expected duration)
+    // so a missed EOS fails fast in ~15-30s instead of hitting checkpoint default 8192 (~11 min audio).
+    payload.max_tokens = Math.min(1440, Math.max(120, Math.ceil(expectedSec * 2.1 * 12)));
   }
 
   const hasCjk = /[\u4e00-\u9fff]/.test(params.input);

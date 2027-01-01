@@ -226,7 +226,7 @@ class LocalRuntimeManager {
         const localTts = await detectLocalTtsInstallation();
         if (!localTts.installed) {
           throw new Error(
-            '未检测到 ~/.commutecast/local-tts 环境。请先在上方「启动前环境体检」点击「一键安装」部署 Qwen3-TTS 本地克隆服务。'
+            '未检测到本地 TTS 运行环境。请先在上方「启动前环境体检」点击「一键安装」部署 Qwen3-TTS 本地克隆服务。'
           );
         }
         const modelSource = await resolveLocalTtsModelSource(config.ttsLocalModel);

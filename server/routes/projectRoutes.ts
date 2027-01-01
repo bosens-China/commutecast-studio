@@ -5,6 +5,7 @@ import { deleteProject, getProjectById, listProjects } from '../db/projectsRepo.
 import { buildBindingsForSpeakers } from '../directScriptParser.ts';
 import { ensureYouTubeProject, planProjectById } from '../longVideo/projectService.ts';
 import { batchQueue } from '../queue.ts';
+import { resolveHostVoiceRef } from '../ttsCapabilities.ts';
 import type {
   ChapterTargetMinutes,
   CookiesBrowser,
@@ -18,7 +19,10 @@ import { listCustomVoices } from '../voices.ts';
 const TARGET_MIN_SCHEMA = z
   .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
   .optional();
-const MODEL_SCHEMA = z.enum(['gemini-3.8-flash', 'gemini-4-helium']).optional();
+const MODEL_SCHEMA = z
+  .enum(['gemini-4-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'])
+  .transform(() => 'gemini-4-helium' as const)
+  .optional();
 const MODE_SCHEMA = z.enum(['auto', 'solo', 'dual', 'multi']).optional();
 const ENGINE_SCHEMA = z.enum(['local', 'gemini']).optional();
 const COOKIES_SCHEMA = z.enum(['none', 'chrome', 'safari', 'edge', 'firefox', 'arc']).optional();
@@ -160,13 +164,14 @@ export function mountProjectRoutes(app: Hono): void {
           localCtx.effectiveCustomVoices,
           [],
           localCtx.localPresetIds,
-          config.defaultHostVoiceId
+          resolveHostVoiceRef(config, 'local'),
+          customVoices
         );
         assertSpeakerVoiceBindings({
           speakers,
           speakerBindings: autoBindings,
           ttsEngine: 'local',
-          customVoices: localCtx.effectiveCustomVoices,
+          customVoices,
           localPresetIds: localCtx.localPresetIds,
           allowDuplicateVoices: false,
         });

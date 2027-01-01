@@ -59,10 +59,10 @@ export function parseCliArgs(argv: string[]): ParsedArgs {
 }
 
 function printHelp(): void {
-  console.log(`CommuteCast Studio CLI
+  console.log(`EarFlow CLI
 
 Usage:
-  commutecast serve [--port 3000] [--host 127.0.0.1] [--prod]
+  commutecast serve [--port 10108] [--host 127.0.0.1] [--prod]
   commutecast doctor [--format json]
   commutecast extract <url-or-file> [--window 45] [--cookies <browser>] [--out <file.md>] [--format json]
   commutecast voices [--format json]
@@ -74,7 +74,7 @@ Usage:
   commutecast projects generate <projectId> --chapters 1,3 [--mode auto|solo|dual|multi] [--target 10|20|30|45] [--format json]
 
 Examples:
-  commutecast serve --port 3000
+  commutecast serve --port 10108
   commutecast doctor --format json
   commutecast voices --format json
   commutecast episodes --format json
@@ -89,7 +89,7 @@ async function runDoctorCommand(jsonMode: boolean): Promise<void> {
     return;
   }
 
-  console.log(`CommuteCast Pre-flight Doctor (${report.platform})`);
+  console.log(`EarFlow Pre-flight Doctor (${report.platform})`);
   console.log(`Status: ${report.ok ? 'OK' : 'ACTION REQUIRED'}`);
   console.log(`Jobs dir: ${report.jobsDir}`);
   console.log(`Output dir: ${report.outputDir}\n`);
@@ -117,7 +117,7 @@ async function runVoicesCommand(jsonMode: boolean): Promise<void> {
     console.log(JSON.stringify(payload, null, 2));
     return;
   }
-  console.log(`CommuteCast Voice Library (${payload.voices.length} custom voices)`);
+  console.log(`EarFlow Voice Library (${payload.voices.length} custom voices)`);
   console.log(`Local TTS fallback level: ${payload.localCapabilities.fallbackLevel}`);
   console.log(`Hint: ${payload.localCapabilities.hint}\n`);
   for (const v of payload.voices) {
@@ -131,9 +131,7 @@ async function runEpisodesCommand(jsonMode: boolean): Promise<void> {
     console.log(JSON.stringify(listing, null, 2));
     return;
   }
-  console.log(
-    `CommuteCast Episodes (${listing.episodes.length} total, dir: ${listing.outputDir})\n`
-  );
+  console.log(`EarFlow Episodes (${listing.episodes.length} total, dir: ${listing.outputDir})\n`);
   for (const ep of listing.episodes) {
     console.log(
       `- [${ep.id}] ${ep.title} (${ep.durationSec}s · ${ep.ttsEngine}) -> ${ep.filePath}`
@@ -153,7 +151,7 @@ async function runUsageCommand(
     console.log(JSON.stringify(summary, null, 2));
     return;
   }
-  console.log(`CommuteCast Usage Summary (${summary.range})`);
+  console.log(`EarFlow Usage Summary (${summary.range})`);
   console.log(
     `Calls: ${summary.totalCalls} (free: ${summary.freeCalls}, paid: ${summary.paidCalls}, local: ${summary.localCalls}, failovers: ${summary.failoverCount})`
   );

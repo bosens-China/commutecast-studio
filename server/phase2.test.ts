@@ -89,7 +89,7 @@ describe('Phase 2: Voice Library & 3-level local fallback', () => {
     // 1. Cloning with ref_audio/ref_text MUST omit voice & instruct
     const clonePayload = buildLocalTtsSpeechPayload({
       model: 'mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit',
-      input: '早上好，欢迎收听晨途播客。',
+      input: '大家好，欢迎收听耳畔播客。',
       voice: 'Vivian',
       style: '沉稳开场',
       referenceAudioBase64: 'UklGRg==',
@@ -115,7 +115,7 @@ describe('Phase 2: Voice Library & 3-level local fallback', () => {
     assert.equal(customPayload.repetition_penalty, 1.08);
     assert.equal('speed' in customPayload, false);
 
-    // Starter pack without MiMo key or local VoiceDesign -> clear 400 error (no fake clips)
+    // Starter pack without local VoiceDesign -> clear 400 error (no fake clips)
     const starterRes = await app.request('/api/voices/generate-starter-pack', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -131,7 +131,7 @@ describe('Phase 2: Voice Library & 3-level local fallback', () => {
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'audio/wav' }), `${name}.wav`);
       form.append('name', name);
-      form.append('referenceText', '早上好，欢迎收听晨途播客。');
+      form.append('referenceText', '大家好，欢迎收听耳畔播客。');
       form.append('persona', '清晰沉稳的通勤播客声线');
       form.append('source', 'upload');
 
@@ -317,7 +317,7 @@ describe('Phase 2 QA Polish: Actionable 503 Local Errors & Concise Doctor Versio
         title: '离线测试',
         ttsEngine: 'local',
         segments: [{ speaker: '主播', text: '早上好，测试离线本地合成提示。' }],
-        allowSingleDefaultFallback: true,
+        allowDuplicateVoices: true,
       }),
     });
     assert.equal(epSynthRes.status, 503);

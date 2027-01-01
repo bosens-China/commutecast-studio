@@ -53,7 +53,6 @@ export interface SynthesizeEpisodeInput {
   ephemeralVoiceClips?: Record<string, EphemeralVoiceClip>;
   ttsEngine?: TtsEngine;
   allowDuplicateVoices?: boolean;
-  allowSingleDefaultFallback?: boolean;
   pronunciationHints?: PronunciationHint[];
   jobId?: string;
   onProgress?: (progressPct: number, message: string) => void | Promise<void>;
@@ -82,7 +81,7 @@ function sanitizeFileSlug(raw: string): string {
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
-  return (cleaned || 'commutecast-episode').slice(0, 48);
+  return (cleaned || 'earflow-episode').slice(0, 48);
 }
 
 function sanitizeSeriesFolderName(raw: string): string {
@@ -146,7 +145,7 @@ export async function synthesizeEpisode(
     ttsEngine: engine,
     customVoices,
     localPresetIds: localCaps?.presetVoices.map((v) => v.id),
-    allowDuplicateVoices: Boolean(input.allowDuplicateVoices || input.allowSingleDefaultFallback),
+    allowDuplicateVoices: Boolean(input.allowDuplicateVoices),
   });
 
   const pacingProfile = resolveSpeechPacingProfile();
@@ -184,7 +183,7 @@ export async function synthesizeEpisode(
   await ensureAppDirs(config.outputDir);
   const episodeId = `ep-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
   const episodeTitle = input.title.trim() || '耳畔播客';
-  const episodeAuthor = input.sourceAuthor?.trim() || 'CommuteCast Studio';
+  const episodeAuthor = input.sourceAuthor?.trim() || '耳畔播客（EarFlow）';
   let resolvedCoverPath = resolveSafeCoverPath(input.coverPath);
   if (!resolvedCoverPath && input.coverUrl && /^https:\/\//i.test(input.coverUrl.trim())) {
     const cached = await cacheCoverFromUrl(input.coverUrl.trim(), episodeId);

@@ -5,7 +5,7 @@ import { fetchRadarSourceFeed, probeVideoDurationSec } from './radarRss.ts';
 import { loadRadarCache, loadRadarSources, saveRadarCache, withRadarLock } from './radarStore.ts';
 import {
   batchTranslateRadarItems,
-  isGeminiConfigured,
+  isTextLlmReady,
   needsRadarTranslation,
 } from './radarTranslate.ts';
 import type {
@@ -133,7 +133,7 @@ export async function getRadarPayload(options: RadarFilterOptions = {}): Promise
     loadRadarSources(),
     loadRadarCache(),
     listEpisodes(),
-    isGeminiConfigured(),
+    isTextLlmReady(),
   ]);
 
   const queueState = await batchQueue.getState();

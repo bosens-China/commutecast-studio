@@ -7,6 +7,7 @@ import {
 import { formatChapterDisplayTitle } from './longVideo/chapterQueue.ts';
 import type { PronunciationHint } from './scriptValidator.ts';
 import { synthesizeEpisode, type SynthesizeEpisodeResult } from './synthesize.ts';
+import { getTtsEngineCapabilities, resolveHostVoiceRef } from './ttsCapabilities.ts';
 import type { EphemeralVoiceClip, QueueTask, TtsEngine, VoiceProfile } from './types.ts';
 import { type LocalVoiceContext, resolveLocalVoiceContext } from './voiceCapabilities.ts';
 import { extractEphemeralVoiceClipFromYouTube } from './youtubeVoiceExtract.ts';
@@ -68,13 +69,11 @@ async function runSingleEngineChapters(
   const { task, ttsEngine, podcastTitle, originalTitle, coverPath, coverUrl, author, sourceJobId } =
     params;
   const { chapters, customVoices, castHints, patchTask, isCancelled } = params;
-  let totalDuration = 0;
+  let [totalDuration, lastFileName] = [0, ''];
   let firstEpisodeId: string | undefined;
-  let lastFileName = '';
 
   for (let i = 0; i < chapters.length; i++) {
-    const ch = chapters[i];
-    const isMulti = chapters.length > 1;
+    const [ch, isMulti] = [chapters[i], chapters.length > 1];
     const epTitle = formatChapterTitle(podcastTitle, ch, i, isMulti);
 
     await patchTask(task.id, {
@@ -112,12 +111,21 @@ async function runSingleEngineChapters(
         ttsEngine === 'local' ? localCtx.effectiveCustomVoices : customVoices,
         castHints,
         ttsEngine === 'local' ? localCtx.localPresetIds : [],
-        defaultHostVoiceId
+        defaultHostVoiceId,
+        customVoices
       ),
       ephemeralVoiceClips,
       ttsEngine,
       pronunciationHints: params.pronunciationHints,
       jobId: isMulti ? `${task.id}-ch${i + 1}` : task.id,
+      onProgress: (pct, msg) =>
+        isCancelled()
+          ? undefined
+          : patchTask(task.id, {
+              stage: 'synthesizing',
+              stageMessage: msg,
+              progressPct: Math.min(98, 70 + Math.round(((i + pct / 100) / chapters.length) * 26)),
+            }),
     });
     if (isCancelled()) return { cancelled: true, totalDuration, stageMessage: '' };
     if (!firstEpisodeId) firstEpisodeId = synth.episode.id;
@@ -140,22 +148,15 @@ async function runDualTtsChapters(
   params: SynthesizeTaskChaptersParams,
   localCtx: LocalVoiceContext,
   localBranchLabel: string,
-  defaultHostVoiceId?: string,
+  hostVoices: { gemini?: string; local?: string },
   ephemeralSourceClip?: EphemeralVoiceClip
 ): Promise<SynthesizeTaskChaptersResult> {
   const { task, podcastTitle, originalTitle, coverPath, coverUrl, author, sourceJobId } = params;
   const { chapters, customVoices, castHints, patchTask, isCancelled } = params;
   const baseGroupId = task.groupId?.trim() || `grp-${task.id}`;
-  let totalDuration = 0;
+  let [totalDuration, geminiOkCount, localOkCount, totalGeminiMs, totalLocalMs] = [0, 0, 0, 0, 0];
+  let [lastGeminiFile, lastLocalFile, lastGeminiErr, lastLocalErr] = ['', '', '', ''];
   let firstEpisodeId: string | undefined;
-  let geminiOkCount = 0;
-  let localOkCount = 0;
-  let totalGeminiMs = 0;
-  let totalLocalMs = 0;
-  let lastGeminiFile = '';
-  let lastLocalFile = '';
-  let lastGeminiErr = '';
-  let lastLocalErr = '';
 
   for (let i = 0; i < chapters.length; i++) {
     const ch = chapters[i];
@@ -174,7 +175,7 @@ async function runDualTtsChapters(
       customVoices,
       castHints,
       [],
-      defaultHostVoiceId
+      hostVoices.gemini
     );
     const localBindings = buildBindingsForSpeakers(
       speakers,
@@ -182,7 +183,8 @@ async function runDualTtsChapters(
       localCtx.effectiveCustomVoices,
       castHints,
       localCtx.localPresetIds,
-      defaultHostVoiceId
+      hostVoices.local,
+      customVoices
     );
 
     const progressState: Record<TtsEngine, { pct: number; state: 'running' | 'done' | 'failed' }> =
@@ -278,33 +280,24 @@ async function runDualTtsChapters(
     const locOk = localSettled.status === 'fulfilled' ? localSettled.value : null;
     const gemErr = geminiSettled.status === 'rejected' ? toErrorMessage(geminiSettled.reason) : '';
     const locErr = localSettled.status === 'rejected' ? toErrorMessage(localSettled.reason) : '';
-
     if (!gemOk && !locOk) {
       throw new Error(
         `${chPrefix}双引擎合成均失败 — ${CLOUD_BRANCH_LABEL}：${gemErr}；${localBranchLabel}：${locErr}`
       );
     }
-
     if (gemOk) {
       geminiOkCount += 1;
       totalGeminiMs += gemOk.elapsedMs;
       lastGeminiFile = gemOk.episode.fileName;
-      if (!firstEpisodeId) firstEpisodeId = gemOk.episode.id;
-    } else {
-      lastGeminiErr = gemErr;
-    }
-
+      firstEpisodeId ||= gemOk.episode.id;
+    } else lastGeminiErr = gemErr;
     if (locOk) {
       localOkCount += 1;
       totalLocalMs += locOk.elapsedMs;
       lastLocalFile = locOk.episode.fileName;
-      if (!firstEpisodeId) firstEpisodeId = locOk.episode.id;
-    } else {
-      lastLocalErr = locErr;
-    }
-
-    const primaryDuration = gemOk?.episode.durationSec ?? locOk?.episode.durationSec ?? 0;
-    totalDuration += primaryDuration;
+      firstEpisodeId ||= locOk.episode.id;
+    } else lastLocalErr = locErr;
+    totalDuration += gemOk?.episode.durationSec ?? locOk?.episode.durationSec ?? 0;
   }
 
   console.info(
@@ -345,8 +338,11 @@ export async function synthesizeTaskChapters(
   const hasSoloChapter = params.chapters.some(
     (ch) => new Set(ch.segments.map((s) => s.speaker)).size === 1
   );
+  const supportsExtract =
+    getTtsEngineCapabilities(params.ttsEngine).supportsSourceSpeakerExtraction ||
+    Boolean(params.task.dualTtsCompare);
   if (
-    needsLocal &&
+    supportsExtract &&
     params.task.cloneSourceSpeaker &&
     params.task.url &&
     hasSoloChapter &&
@@ -358,11 +354,10 @@ export async function synthesizeTaskChapters(
       progressPct: 66,
     });
     try {
+      const dur = params.sourceDurationSec;
       const startSec =
-        typeof params.sourceDurationSec === 'number' &&
-        params.sourceDurationSec > 0 &&
-        params.sourceDurationSec < 90
-          ? Math.max(0, Math.floor(params.sourceDurationSec * 0.15))
+        typeof dur === 'number' && dur > 0 && dur < 90
+          ? Math.max(0, Math.floor(dur * 0.15))
           : undefined;
       const extracted = await extractEphemeralVoiceClipFromYouTube({
         url: params.task.url,
@@ -378,18 +373,22 @@ export async function synthesizeTaskChapters(
     }
   }
 
+  const hostVoices = {
+    gemini: resolveHostVoiceRef(config, 'gemini'),
+    local: resolveHostVoiceRef(config, 'local'),
+  };
   const res = params.task.dualTtsCompare
     ? await runDualTtsChapters(
         params,
         localCtx,
         formatLocalCompareBranchLabel(config.ttsLocalModel),
-        config.defaultHostVoiceId,
+        hostVoices,
         ephemeralSourceClip
       )
     : await runSingleEngineChapters(
         params,
         localCtx,
-        config.defaultHostVoiceId,
+        hostVoices[params.ttsEngine],
         ephemeralSourceClip
       );
   return cloneFallbackNote && !res.cancelled

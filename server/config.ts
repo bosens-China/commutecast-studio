@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { z } from 'zod';
 import { ensureAppDirs, getConfigFilePath, getDefaultOutputDir } from './appPaths.ts';
+import { getChatGptAuthStatusSync } from './chatgptAuthStore.ts';
+import {
+  DEFAULT_QWEN_BASE_URL,
+  DEFAULT_QWEN_MODEL,
+  isTextLlmConfigured,
+  validateTextLlmBaseUrl,
+} from './textLlmClient.ts';
 import type { AppConfig, GeminiKeyPolicy, GeminiRewriteModel, PublicConfig } from './types.ts';
 import { localServiceUrlSchema } from './urlSecurity.ts';
 
@@ -42,14 +49,65 @@ export const configPatchSchema = z.object({
     .union([z.literal(10), z.literal(20), z.literal(30), z.literal(45), z.literal(60)])
     .optional(),
   defaultHostVoiceId: z.string().max(80).optional(),
+  defaultHostVoiceByEngine: z
+    .object({
+      local: z.string().max(120).optional(),
+      gemini: z.string().max(120).optional(),
+    })
+    .optional(),
   listenerProfile: z.string().max(1200).optional(),
   setupCompleted: z.boolean().optional(),
-  workflowProfile: z.enum(['hybrid-free', 'cloud-full', 'local-offline']).optional(),
+  workflowProfile: z
+    .enum(['hybrid-local', 'local-only', 'cloud-full', 'custom', 'hybrid-free', 'local-offline'])
+    .transform((v): 'hybrid-local' | 'local-only' | 'cloud-full' | 'custom' =>
+      v === 'local-offline' ? 'hybrid-local' : v === 'hybrid-free' ? 'cloud-full' : v
+    )
+    .optional(),
   defaultCookiesBrowser: z.enum(COOKIES_BROWSERS).optional(),
   cacheRetentionDays: z.number().int().min(1).max(90).optional(),
   geminiKeyPolicy: z.enum(['free-first-fallback-paid', 'free-only', 'paid-first']).optional(),
   monthlyBudgetCny: z.number().min(0).max(100000).optional(),
   enableSearchGrounding: z.boolean().optional(),
+  textLlmProvider: z.enum(['gemini', 'qwen', 'chatgpt-plan', 'openai-compat']).optional(),
+  chatgptPlanModel: z.string().max(160).optional(),
+  qwenBaseUrl: z
+    .string()
+    .max(512)
+    .refine(
+      (val) => {
+        try {
+          validateTextLlmBaseUrl('qwen', val);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: '千问 Base URL 仅允许阿里云百炼官方 https:// 域名' }
+    )
+    .optional(),
+  qwenModel: z.string().min(1).max(160).optional(),
+  qwenApiKey: z.string().max(256).optional(),
+  openaiBaseUrl: z
+    .string()
+    .max(512)
+    .refine(
+      (val) => {
+        if (!val.trim()) return true;
+        try {
+          validateTextLlmBaseUrl('openai-compat', val);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      {
+        message:
+          '自定义 OpenAI Base URL 远程须为 https://（仅本机/局域网允许 http://），且禁止凭据/元数据/尾点',
+      }
+    )
+    .optional(),
+  openaiModel: z.string().max(160).optional(),
+  openaiApiKey: z.string().max(256).optional(),
   geminiApiKey: z.string().max(256).optional(),
   geminiFreeApiKey: z.string().max(256).optional(),
   geminiPaidApiKey: z.string().max(256).optional(),
@@ -61,13 +119,13 @@ function getDefaultConfig(): AppConfig {
   const isMacArm64 = process.platform === 'darwin' && process.arch === 'arm64';
   return {
     host: '127.0.0.1',
-    port: 3000,
+    port: 10108,
     outputDir: getDefaultOutputDir(),
-    asrMode: 'cloud',
+    asrMode: 'local',
     asrLocalBaseUrl: 'http://127.0.0.1:8000',
     asrLocalModel: isMacArm64 ? 'mlx-community/Qwen3-ASR-1.7B-8bit' : 'Qwen/Qwen3-ASR-1.7B',
-    ttsMode: 'cloud',
-    ttsEngine: 'gemini',
+    ttsMode: 'local',
+    ttsEngine: 'local',
     ttsLocalBaseUrl: 'http://127.0.0.1:8001',
     ttsLocalModel: isMacArm64
       ? 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit'
@@ -77,12 +135,18 @@ function getDefaultConfig(): AppConfig {
     defaultChapterTargetMinutes: 45,
     listenerProfile: '',
     setupCompleted: false,
-    workflowProfile: 'hybrid-free',
+    workflowProfile: 'hybrid-local',
     defaultCookiesBrowser: 'none',
     cacheRetentionDays: 7,
     geminiKeyPolicy: 'free-first-fallback-paid',
     monthlyBudgetCny: 0,
     enableSearchGrounding: false,
+    textLlmProvider: 'gemini',
+    qwenBaseUrl: DEFAULT_QWEN_BASE_URL,
+    qwenModel: DEFAULT_QWEN_MODEL,
+    chatgptPlanModel: '',
+    openaiBaseUrl: '',
+    openaiModel: '',
   };
 }
 
@@ -115,6 +179,11 @@ export async function loadConfig(): Promise<AppConfig> {
     }
     if (typeof sanitized.ttsLocalModel === 'string' && /0\.6b/i.test(sanitized.ttsLocalModel)) {
       sanitized.ttsLocalModel = defaults.ttsLocalModel;
+    }
+    if (sanitized.workflowProfile === 'local-offline') {
+      sanitized.workflowProfile = 'hybrid-local';
+    } else if (sanitized.workflowProfile === 'hybrid-free') {
+      sanitized.workflowProfile = 'cloud-full';
     }
     delete sanitized.mimoModel;
     delete sanitized.mimoBaseUrl;
@@ -162,6 +231,20 @@ export async function saveConfig(patch: ConfigPatch): Promise<AppConfig> {
     if (trimmedHost) next.defaultHostVoiceId = trimmedHost;
     else delete next.defaultHostVoiceId;
   }
+  if (validated.defaultHostVoiceByEngine !== undefined) {
+    const mergedMap: Partial<Record<'local' | 'gemini', string>> = {
+      ...(current.defaultHostVoiceByEngine ?? {}),
+    };
+    for (const eng of ['local', 'gemini'] as const) {
+      const incoming = validated.defaultHostVoiceByEngine[eng];
+      if (incoming === undefined) continue;
+      const trimmed = incoming.trim();
+      if (trimmed) mergedMap[eng] = trimmed;
+      else delete mergedMap[eng];
+    }
+    if (Object.keys(mergedMap).length > 0) next.defaultHostVoiceByEngine = mergedMap;
+    else delete next.defaultHostVoiceByEngine;
+  }
 
   if (validated.ttsEngine) {
     next.ttsMode = validated.ttsEngine === 'local' ? 'local' : 'cloud';
@@ -191,6 +274,23 @@ export async function saveConfig(patch: ConfigPatch): Promise<AppConfig> {
     next.geminiPaidApiKey = current.geminiPaidApiKey;
   }
 
+  for (const field of ['qwenApiKey', 'openaiApiKey'] as const) {
+    if (validated[field] === '') delete next[field];
+    else if (validated[field] !== undefined) next[field] = validated[field].trim();
+    else next[field] = current[field];
+  }
+  if (validated.qwenBaseUrl !== undefined) {
+    next.qwenBaseUrl = validated.qwenBaseUrl.trim().replace(/\/+$/, '');
+  }
+  if (validated.qwenModel !== undefined) next.qwenModel = validated.qwenModel.trim();
+  if (validated.chatgptPlanModel !== undefined) {
+    next.chatgptPlanModel = validated.chatgptPlanModel.trim();
+  }
+  if (validated.openaiBaseUrl !== undefined) {
+    next.openaiBaseUrl = validated.openaiBaseUrl.trim().replace(/\/+$/, '');
+  }
+  if (validated.openaiModel !== undefined) next.openaiModel = validated.openaiModel.trim();
+
   await ensureAppDirs(next.outputDir);
   const configPath = getConfigFilePath();
   const tmpPath = `${configPath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -209,21 +309,10 @@ export async function saveConfig(patch: ConfigPatch): Promise<AppConfig> {
 }
 
 export async function resolveDefaultRewriteModel(
-  pinnedModel?: GeminiRewriteModel,
-  explicitPolicy?: GeminiKeyPolicy
+  _pinnedModel?: GeminiRewriteModel | string,
+  _explicitPolicy?: GeminiKeyPolicy
 ): Promise<GeminiRewriteModel> {
-  if (pinnedModel) {
-    // Map legacy queued gemini-3.5-flash-lite tasks to gemini-3.8-flash instead of upgrading to helium
-    return pinnedModel === 'gemini-3.8-flash' || (pinnedModel as string) === 'gemini-3.5-flash-lite'
-      ? 'gemini-3.8-flash'
-      : 'gemini-4-helium';
-  }
-  const resolved = await resolveGeminiKeys();
-  const policy = explicitPolicy ?? resolved.policy;
-  const hasPaidKey = Boolean(resolved.paid.value);
-  if (policy === 'free-only' || !hasPaidKey) {
-    return 'gemini-3.8-flash';
-  }
+  // Single active text model: legacy pinned gemini-3.8-flash / gemini-3.5-flash-lite migrate to gemini-4-helium
   return 'gemini-4-helium';
 }
 
@@ -265,13 +354,27 @@ export function toPublicConfig(config: AppConfig): PublicConfig {
     geminiApiKey: _legacy,
     geminiFreeApiKey: _free,
     geminiPaidApiKey: _paid,
+    qwenApiKey,
+    openaiApiKey,
     ...rest
   } = config;
+  const trimmedQwenKey = qwenApiKey?.trim() ?? '';
+  const trimmedOpenaiKey = openaiApiKey?.trim() ?? '';
+  const chatgptStatus = getChatGptAuthStatusSync();
   return {
     ...rest,
     hasGeminiApiKey: free.value.length > 0 || paid.value.length > 0,
     hasGeminiFreeKey: free.value.length > 0,
     hasGeminiPaidKey: paid.value.length > 0,
+    hasQwenApiKey: trimmedQwenKey.length > 0,
+    qwenApiKeyMasked: maskSecret(trimmedQwenKey),
+    hasOpenaiApiKey: trimmedOpenaiKey.length > 0,
+    openaiApiKeyMasked: maskSecret(trimmedOpenaiKey),
+    chatgptPlanConnected: chatgptStatus.connected,
+    chatgptPlanSignedInOnly: chatgptStatus.signedInOnly,
+    chatgptPlanEmail: chatgptStatus.activeEmail,
+    chatgptPlanAccountLabel: chatgptStatus.activeLabel,
+    hasTextLlmApiKey: isTextLlmConfigured(config),
     geminiKeySource: primaryGemini.source,
     geminiFreeKeySource: free.source,
     geminiPaidKeySource: paid.source,

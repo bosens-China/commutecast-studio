@@ -64,10 +64,17 @@ function parseModelFlag(
   jsonMode: boolean
 ): GeminiRewriteModel | undefined {
   if (!raw) return undefined;
-  if (raw === 'flash' || raw === 'flash-lite' || raw === 'gemini-3.8-flash')
-    return 'gemini-3.8-flash';
-  if (raw === 'helium' || raw === 'gemini-4-helium') return 'gemini-4-helium';
-  failCli(`Invalid --model "${raw}" (expected flash or helium).`, jsonMode);
+  if (
+    raw === 'helium' ||
+    raw === 'gemini-4-helium' ||
+    raw === 'flash' ||
+    raw === 'flash-lite' ||
+    raw === 'gemini-3.8-flash' ||
+    raw === 'gemini-3.5-flash-lite'
+  ) {
+    return 'gemini-4-helium';
+  }
+  failCli(`Invalid --model "${raw}" (expected gemini-4-helium or helium).`, jsonMode);
 }
 
 function parseModeFlag(raw: string | undefined, jsonMode: boolean): PodcastMode | undefined {
@@ -140,7 +147,7 @@ export async function runProjectsCliCommand(
       console.log(JSON.stringify({ projects }, null, 2));
       return;
     }
-    console.log(`CommuteCast Long-Video Projects (${projects.length} total)\n`);
+    console.log(`EarFlow Long-Video Projects (${projects.length} total)\n`);
     for (const p of projects) {
       console.log(
         `- [${p.id}] ${p.title} (${formatTimestamp(p.durationSec)} · ${p.completedChapterCount}/${p.chapterCount} chapters · ${p.status})`

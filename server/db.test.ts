@@ -519,7 +519,7 @@ describe('Source Projects, Chapters CRUD, Queue & Episode Linking', () => {
           chapterTitle: '测试与部署',
           startSec: 1850,
           endSec: 3600,
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-helium',
           enableSearch: false,
         },
       },
@@ -555,7 +555,7 @@ describe('Source Projects, Chapters CRUD, Queue & Episode Linking', () => {
           chapterTitle: '测试与部署',
           startSec: 1850,
           endSec: 3600,
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-helium',
           enableSearch: false,
         },
       },
@@ -646,14 +646,14 @@ describe('Protected jobIds in 7-day job cache cleanup', () => {
 });
 
 describe('KV Cache cachedTokens usage billing & summary', () => {
-  it('bills cached input tokens at 10% (90% saved) and exposes cache totals in getUsageSummary', async () => {
+  it('bills gemini-helium cached tokens at 5% (95% saved), legacy at 10%, and exposes cache totals in getUsageSummary', async () => {
     const home = await makeTempHome('commutecast-cache-usage-');
     process.env.COMMUTECAST_HOME = home;
     await resetUsageLedger();
 
-    // gemini-helium: $1.5 / 1M input. 1M input with 800k cached:
-    // uncached 200k => $0.30, cached 800k * 0.1 => $0.12 => total $0.42 (¥3.045)
-    // cache saved: 800k * 0.9 * $1.5 / 1M = $1.08 => ¥7.83
+    // gemini-helium: $1.5 / 1M input, 0.05x cache read multiplier. 1M input with 800k cached:
+    // uncached 200k => $0.30, cached 800k * 0.05 => $0.06 => total $0.36 (¥2.61)
+    // cache saved: 800k * 0.95 * $1.5 / 1M = $1.14 => ¥8.265
     const cost = calculateUsageCost({
       provider: 'gemini',
       keyTier: 'paid',
@@ -662,9 +662,22 @@ describe('KV Cache cachedTokens usage billing & summary', () => {
       outputTokens: 0,
       cachedTokens: 800_000,
     });
-    assert.equal(cost.estimatedCostUsd, 0.42);
-    assert.equal(cost.estimatedCostCny, 3.045);
-    assert.equal(cost.cacheSavedCostCny, 7.83);
+    assert.equal(cost.estimatedCostUsd, 0.36);
+    assert.equal(cost.estimatedCostCny, 2.61);
+    assert.equal(cost.cacheSavedCostCny, 8.265);
+
+    // Legacy 3.8-flash keeps 0.1x cache read multiplier & pre/post-2027 pricing
+    const flash2026 = calculateUsageCost({
+      provider: 'gemini',
+      keyTier: 'paid',
+      model: 'gemini-3.8-flash',
+      inputTokens: 1_000_000,
+      outputTokens: 0,
+      cachedTokens: 800_000,
+      timestamp: Date.UTC(2026, 11, 28),
+    });
+    // uncached 200k * $0.75/M = $0.15, cached 800k * 0.1 * $0.75/M = $0.06 => $0.21
+    assert.equal(flash2026.estimatedCostUsd, 0.21);
 
     await recordUsage({
       provider: 'gemini',
@@ -679,7 +692,7 @@ describe('KV Cache cachedTokens usage billing & summary', () => {
 
     const summary = await getUsageSummary('month');
     assert.equal(summary.totalCachedTokens, 800_000);
-    assert.equal(summary.cacheSavedCostCny, 7.83);
+    assert.equal(summary.cacheSavedCostCny, 8.265);
     assert.equal(summary.byModel[0]?.cachedTokens, 800_000);
     assert.equal(summary.recentRecords[0]?.cachedTokens, 800_000);
 
