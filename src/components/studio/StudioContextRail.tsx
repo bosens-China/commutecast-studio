@@ -118,10 +118,16 @@ export function StudioContextRail({
               className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-primary transition-colors cursor-pointer"
             >
               <span
-                className={`h-2 w-2 rounded-full ${rewriteReady ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                className={`h-2 w-2 rounded-full ${rewriteReady ? 'bg-emerald-500' : 'bg-sky-500'}`}
                 aria-hidden="true"
               />
-              <span>{rewriteReady ? 'Gemini API 自动改写' : '外部网页 AI 协作'}</span>
+              <span className="truncate max-w-[160px]">
+                {rewriteReady
+                  ? readiness.checks
+                      .find((c) => c.id === 'text-llm')
+                      ?.label.replace(/^改写 LLM · /, '') || '线上 AI 自动改写'
+                  : '外部网页 AI（半自动）'}
+              </span>
             </button>
           </div>
           <div className="px-4 py-3 flex items-center justify-between gap-3">

@@ -51,11 +51,11 @@ export interface SessionDraft {
 }
 
 const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
-  asrMode: 'cloud',
+  asrMode: 'local',
   asrLocalBaseUrl: 'http://127.0.0.1:8000',
   asrLocalModel: 'mlx-community/Qwen3-ASR-1.7B-8bit',
-  ttsEngine: 'gemini',
-  ttsMode: 'cloud',
+  ttsEngine: 'local',
+  ttsMode: 'local',
   ttsLocalBaseUrl: 'http://127.0.0.1:8001',
   ttsLocalModel: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
   ytDlpLocalBridgeUrl: 'http://127.0.0.1:8002',
@@ -113,7 +113,16 @@ export function saveThemePreference(theme: ThemePreference): void {
 
 const VALID_APP_VIEWS = new Set<AppView>(['radar', 'studio', 'tasks', 'library', 'settings']);
 const VALID_WORKFLOW_STEPS = new Set<WorkflowStep>([1, 2, 3]);
-const VALID_REWRITE_MODELS = new Set<RewriteModel>(['gemini-3.8-flash', 'gemini-4-helium']);
+const VALID_REWRITE_MODELS = new Set<RewriteModel>(['gemini-4-helium']);
+const LEGACY_REWRITE_MODELS = new Set<string>(['gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+
+function normalizeRewriteModel(raw: unknown): RewriteModel {
+  if (typeof raw === 'string') {
+    if (VALID_REWRITE_MODELS.has(raw as RewriteModel)) return raw as RewriteModel;
+    if (LEGACY_REWRITE_MODELS.has(raw)) return 'gemini-4-helium';
+  }
+  return 'gemini-4-helium';
+}
 const VALID_CHAPTER_TARGETS = new Set<ChapterTargetMinutes>([10, 20, 30, 45]);
 
 function normalizeChapterTarget(raw: unknown): ChapterTargetMinutes {
@@ -145,10 +154,7 @@ export function loadSessionDraft(): SessionDraft | null {
       parsed.workflowStep && VALID_WORKFLOW_STEPS.has(parsed.workflowStep)
         ? parsed.workflowStep
         : 1;
-    const rewriteModel: RewriteModel =
-      parsed.rewriteModel && VALID_REWRITE_MODELS.has(parsed.rewriteModel)
-        ? parsed.rewriteModel
-        : 'gemini-3.8-flash';
+    const rewriteModel = normalizeRewriteModel(parsed.rewriteModel);
     const chapterTargetMinutes = normalizeChapterTarget(parsed.chapterTargetMinutes);
     return {
       ...(parsed as SessionDraft),

@@ -13,6 +13,7 @@ import type {
   RewriteModel,
   RewriteQualityReport,
   ScriptSegment,
+  TextLlmProvider,
 } from '../types';
 import {
   DEFAULT_VOICE_SPEAKER,
@@ -39,6 +40,8 @@ interface RewriteStageProps {
   podcastMode: PodcastMode;
   chapterTargetMinutes: ChapterTargetMinutes;
   rewriteModel: RewriteModel;
+  textLlmProvider?: TextLlmProvider;
+  textLlmLabel?: string;
   enableSearch: boolean;
   customPromptNote: string;
   podcastTitle: string;
@@ -55,7 +58,6 @@ interface RewriteStageProps {
   localFallbackIsSingleDefault?: boolean;
   rewriteDisabledReason: string | null;
   onChangePodcastMode: (mode: PodcastMode) => void;
-  onChangeRewriteModel: (model: RewriteModel) => void;
   onChangeEnableSearch: (enabled: boolean) => void;
   onChangeCustomNote: (note: string) => void;
   onChangePodcastTitle: (title: string) => void;
@@ -250,7 +252,8 @@ export function RewriteStage(props: RewriteStageProps) {
       <div className="space-y-1">
         <h2 className="text-lg font-semibold tracking-tight">AI 播客脚本改写</h2>
         <p className="text-sm text-muted-foreground">
-          支持站内 Gemini 改写与外部 AI 多章节稿件导入，点击任意章节即可送入语音合成。
+          支持站内 AI 改写（{props.textLlmLabel || 'Gemini 4 Helium'}）与外部 AI
+          多章节稿件导入，点击任意章节即可送入语音合成。
         </p>
       </div>
 
@@ -310,6 +313,8 @@ export function RewriteStage(props: RewriteStageProps) {
           podcastMode={podcastMode}
           chapterTargetMinutes={chapterTargetMinutes}
           rewriteModel={props.rewriteModel}
+          textLlmProvider={props.textLlmProvider}
+          textLlmLabel={props.textLlmLabel}
           enableSearch={props.enableSearch}
           listenerProfile={props.listenerProfile}
           customPromptNote={customPromptNote}
@@ -323,7 +328,6 @@ export function RewriteStage(props: RewriteStageProps) {
           pasteNotice={pasteNotice}
           onChangeModeTab={setModeTab}
           onChangePodcastMode={props.onChangePodcastMode}
-          onChangeRewriteModel={props.onChangeRewriteModel}
           onChangeEnableSearch={props.onChangeEnableSearch}
           onChangeCustomNote={props.onChangeCustomNote}
           onOptimize={() => void handleInAppOptimize()}

@@ -106,6 +106,7 @@ export function useWorkspaceSync({
             ttsLocalBaseUrl: cfg.ttsLocalBaseUrl,
             ttsLocalModel: cfg.ttsLocalModel,
             defaultHostVoiceId: cfg.defaultHostVoiceId || '',
+            defaultHostVoiceByEngine: cfg.defaultHostVoiceByEngine,
             preferredHardware: cfg.preferredHardware,
           };
           saveEngineSettings(next);

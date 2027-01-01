@@ -14,8 +14,7 @@ import type { PodcastMode, RewriteModel } from '../../types';
 import { PODCAST_MODE_LABELS } from '../../utils/podcastPipeline';
 
 const MODEL_LABELS: Record<RewriteModel, string> = {
-  'gemini-3.8-flash': 'Gemini 3.8 Flash（快且稳）',
-  'gemini-4-helium': 'Gemini 4 Helium（深度）',
+  'gemini-4-helium': 'Gemini 4 Helium',
 };
 
 interface ProjectPrefsToolbarProps {
@@ -23,12 +22,12 @@ interface ProjectPrefsToolbarProps {
   uncompletedCount: number;
   podcastMode: PodcastMode;
   model: RewriteModel;
+  textLlmLabel?: string;
   customNote: string;
   dualTtsCompare: boolean;
   onSelectAllUncompleted: () => void;
   onClearSelection: () => void;
   onChangeMode: (mode: PodcastMode) => void;
-  onChangeModel: (model: RewriteModel) => void;
   onChangeCustomNote: (note: string) => void;
   onChangeDualTtsCompare: (next: boolean) => void;
 }
@@ -38,12 +37,12 @@ export function ProjectPrefsToolbar({
   uncompletedCount,
   podcastMode,
   model,
+  textLlmLabel,
   customNote,
   dualTtsCompare,
   onSelectAllUncompleted,
   onClearSelection,
   onChangeMode,
-  onChangeModel,
   onChangeCustomNote,
   onChangeDualTtsCompare,
 }: ProjectPrefsToolbarProps) {
@@ -104,27 +103,15 @@ export function ProjectPrefsToolbar({
         </div>
 
         <div className="flex items-center gap-2 min-w-0">
-          <Label
-            htmlFor="project-model-select"
-            className="text-xs text-muted-foreground whitespace-nowrap shrink-0 w-9 sm:w-auto"
-          >
+          <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0 w-9 sm:w-auto">
             模型
-          </Label>
-          <Select value={model} onValueChange={(v) => v && onChangeModel(v as RewriteModel)}>
-            <SelectTrigger
-              id="project-model-select"
-              className="h-8 w-full min-w-0 flex-1 text-xs bg-background"
-            >
-              <SelectValue>{MODEL_LABELS[model]}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(MODEL_LABELS) as RewriteModel[]).map((m) => (
-                <SelectItem key={m} value={m}>
-                  {MODEL_LABELS[m]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          </span>
+          <span
+            className="h-8 w-full min-w-0 flex-1 inline-flex items-center rounded-md border border-border bg-muted/30 px-2.5 text-xs text-foreground truncate"
+            title={textLlmLabel || MODEL_LABELS[model]}
+          >
+            {textLlmLabel || MODEL_LABELS[model]}
+          </span>
         </div>
 
         <div className="flex items-center gap-2 min-w-0 sm:col-span-2 lg:col-span-1">

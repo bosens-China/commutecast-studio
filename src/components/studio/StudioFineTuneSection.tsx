@@ -13,6 +13,7 @@ import type {
   ScriptSegment,
   SettingsTab,
   SpeakerVoiceConfig,
+  TextLlmProvider,
   VoiceProfile,
   WorkflowSession,
   WorkflowStep,
@@ -41,6 +42,8 @@ interface StudioFineTuneSectionProps {
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
   hasGeminiPaidKey: boolean;
+  textLlmProvider?: TextLlmProvider;
+  textLlmLabel?: string;
   listenerProfile?: string;
   latestEpisode: PodcastEpisode | null;
   onSelectStep: (step: WorkflowStep) => void;
@@ -202,6 +205,8 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
           podcastMode={session.podcastMode}
           chapterTargetMinutes={session.chapterTargetMinutes}
           rewriteModel={session.rewriteModel}
+          textLlmProvider={props.textLlmProvider}
+          textLlmLabel={props.textLlmLabel}
           enableSearch={session.enableSearch}
           customPromptNote={session.customPromptNote}
           podcastTitle={session.podcastTitle}
@@ -218,7 +223,6 @@ export function StudioFineTuneSection(props: StudioFineTuneSectionProps) {
           localFallbackIsSingleDefault={localFallbackIsSingleDefault}
           rewriteDisabledReason={readiness.rewriteDisabledReason}
           onChangePodcastMode={(podcastMode) => props.onUpdateSession({ podcastMode })}
-          onChangeRewriteModel={(rewriteModel) => props.onUpdateSession({ rewriteModel })}
           onChangeEnableSearch={(enableSearch) => props.onUpdateSession({ enableSearch })}
           onChangeCustomNote={(customPromptNote) => props.onUpdateSession({ customPromptNote })}
           onChangePodcastTitle={(podcastTitle) => props.onUpdateSession({ podcastTitle })}

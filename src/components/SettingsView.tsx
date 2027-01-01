@@ -1,8 +1,6 @@
 import {
-  ArrowRight,
   Cpu,
   ExternalLink,
-  FolderSync,
   Github,
   KeyRound,
   MessageSquare,
@@ -12,7 +10,8 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type {
@@ -24,7 +23,13 @@ import type {
   ThemePreference,
   VoiceProfile,
 } from '../types';
+import type { ReadinessSummary } from '../utils/readiness';
+import { SETTINGS_TABS } from '../utils/settingsTabs';
+import { formatActiveTextLlmLabel, isTextLlmConfigured } from '../utils/textLlm';
+import { getTtsEngineCapabilities } from '../utils/ttsCapabilities';
+import { BackendConfigCard } from './engines/BackendConfigCard';
 import { ApiKeyPoolCard } from './keys/ApiKeyPoolCard';
+import { TextLlmProviderCard } from './keys/TextLlmProviderCard';
 import { UsageDashboardCard } from './keys/UsageDashboardCard';
 import { EngineSettingsView } from './EngineSettingsView';
 import { ListenerProfileCard } from './ListenerProfileCard';
@@ -37,6 +42,7 @@ export interface SettingsViewProps {
   onChangeTheme: (theme: ThemePreference) => void;
   config: PublicConfig | null;
   engineSettings: EngineSettings;
+  readiness: ReadinessSummary;
   voices: VoiceProfile[];
   defaultHostVoiceId: string;
   geminiPresets: PresetVoiceOption[];
@@ -47,6 +53,13 @@ export interface SettingsViewProps {
   onOpenVoiceLibrary: () => void;
 }
 
+const TAB_ICONS: Record<SettingsTab, typeof Cpu> = {
+  engines: Cpu,
+  keys: KeyRound,
+  voices: Users,
+  general: SlidersHorizontal,
+};
+
 export function SettingsView({
   activeTab,
   onChangeTab,
@@ -54,6 +67,7 @@ export function SettingsView({
   onChangeTheme,
   config,
   engineSettings,
+  readiness,
   voices,
   defaultHostVoiceId,
   geminiPresets,
@@ -63,12 +77,15 @@ export function SettingsView({
   onRefreshVoices,
   onOpenVoiceLibrary,
 }: SettingsViewProps) {
+  const ttsCaps = getTtsEngineCapabilities(engineSettings.ttsEngine);
+  const llmReady = isTextLlmConfigured(config);
+
   return (
     <div className="w-full flex flex-col gap-6 min-w-0">
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-[-0.02em]">设置</h1>
         <p className="text-sm text-muted-foreground">
-          管理界面外观、听众偏好、API 密钥与用量图表、语音引擎及音色库。
+          编排听写、改写与配音路线，按需管理云端凭证、音色主持人及输出目录。
         </p>
       </div>
 
@@ -78,26 +95,80 @@ export function SettingsView({
         className="flex flex-col gap-6 w-full"
       >
         <TabsList className="grid grid-cols-4 sm:inline-flex h-9 w-full sm:w-fit">
-          <TabsTrigger value="general" className="px-1.5 sm:px-3.5 text-xs sm:text-sm">
-            <SlidersHorizontal
-              className="h-3.5 w-3.5 shrink-0 hidden sm:inline"
-              aria-hidden="true"
-            />
-            <span className="truncate">常规</span>
-          </TabsTrigger>
-          <TabsTrigger value="keys" className="px-1.5 sm:px-3.5 text-xs sm:text-sm">
-            <KeyRound className="h-3.5 w-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
-            <span className="truncate">密钥用量</span>
-          </TabsTrigger>
-          <TabsTrigger value="engines" className="px-1.5 sm:px-3.5 text-xs sm:text-sm">
-            <Cpu className="h-3.5 w-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
-            <span className="truncate">引擎硬件</span>
-          </TabsTrigger>
-          <TabsTrigger value="voices" className="px-1.5 sm:px-3.5 text-xs sm:text-sm">
-            <Users className="h-3.5 w-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
-            <span className="truncate">音色库</span>
-          </TabsTrigger>
+          {SETTINGS_TABS.map((tab) => {
+            const Icon = TAB_ICONS[tab.value];
+            return (
+              <TabsTrigger
+                key={tab.value}
+                value={tab.value}
+                className="px-1.5 sm:px-3.5 text-xs sm:text-sm"
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
+                <span className="sm:hidden truncate">{tab.shortLabel}</span>
+                <span className="hidden sm:inline truncate">{tab.label}</span>
+              </TabsTrigger>
+            );
+          })}
         </TabsList>
+
+        <TabsContent value="engines" className="m-0">
+          <EngineSettingsView
+            config={config}
+            settings={engineSettings}
+            readiness={readiness}
+            onConfigUpdated={onConfigUpdated}
+            onUpdateSettings={onUpdateSettings}
+            onOpenVoiceLibrary={onOpenVoiceLibrary}
+            onOpenKeysView={() => onChangeTab('keys')}
+          />
+        </TabsContent>
+
+        <TabsContent value="keys" className="m-0 flex flex-col gap-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/35 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="text-muted-foreground shrink-0">当前三环节：</span>
+              <Badge variant="outline" className="min-w-0 shrink">
+                听写 · {engineSettings.asrMode === 'local' ? '本地' : 'Gemini'}
+              </Badge>
+              <Badge variant="outline" className="min-w-0 shrink">
+                改写 · {llmReady ? formatActiveTextLlmLabel(config) : '外部 AI 半自动'}
+              </Badge>
+              <Badge variant="outline" className="min-w-0 shrink">
+                配音 · {ttsCaps.label}
+              </Badge>
+            </div>
+            <button
+              type="button"
+              onClick={() => onChangeTab('engines')}
+              className="text-xs text-foreground underline underline-offset-2 hover:opacity-80 cursor-pointer shrink-0"
+            >
+              调整路线与混搭
+            </button>
+          </div>
+
+          <TextLlmProviderCard config={config} onConfigUpdated={onConfigUpdated} />
+          <ApiKeyPoolCard
+            config={config}
+            requiredByPipeline={readiness.requiredCredentials.gemini}
+            onConfigUpdated={onConfigUpdated}
+          />
+          <UsageDashboardCard textLlmProvider={config?.textLlmProvider} />
+        </TabsContent>
+
+        <TabsContent value="voices" className="m-0">
+          <VoiceLibraryView
+            embedded
+            voices={voices}
+            ttsEngine={engineSettings.ttsEngine}
+            config={config}
+            defaultHostVoiceId={defaultHostVoiceId}
+            geminiPresets={geminiPresets}
+            localCapabilities={localCapabilities}
+            onRefreshVoices={onRefreshVoices}
+            onConfigUpdated={onConfigUpdated}
+            onGoEngineSettings={() => onChangeTab('engines')}
+          />
+        </TabsContent>
 
         <TabsContent value="general" className="m-0">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -135,38 +206,7 @@ export function SettingsView({
             </div>
 
             <div className="lg:col-span-5 flex flex-col gap-6 min-w-0">
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-2">
-                    <FolderSync
-                      className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <CardTitle className="text-base">网盘同步与多端收听</CardTitle>
-                  </div>
-                  <CardDescription>
-                    将成品输出目录对接本地网盘同步文件夹，实现跨设备自动收听。
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    可在「引擎硬件」中将播客成品输出目录直接指向本地网盘同步文件夹（如 iCloud
-                    云盘、阿里云盘、百度网盘同步目录）。生成的 MP3 已内嵌封面图与 ID3
-                    标签，手机网盘或任意播放器都能直接收听。
-                  </p>
-                  <div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onChangeTab('engines')}
-                    >
-                      前往配置输出目录
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+              <BackendConfigCard config={config} onConfigUpdated={onConfigUpdated} />
 
               <Card>
                 <CardHeader>
@@ -175,68 +215,34 @@ export function SettingsView({
                     <CardTitle className="text-base">关于与反馈</CardTitle>
                   </div>
                   <CardDescription>
-                    本项目开源托管在 GitHub，欢迎查看源码、点亮 Star，或直接提交问题与功能建议。
+                    本项目开源托管在 GitHub，欢迎查看源码或提交问题与建议。
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    遇到解析失败、语音合成异常，或有想补充的播客工作流想法时，可以直接在 GitHub
-                    提交说明，我们会持续跟进改进。
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <a
-                      href="https://github.com/bosens-China/commutecast-studio"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                    >
-                      <Github className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>GitHub 仓库</span>
-                      <ExternalLink className="h-3 w-3 opacity-65" aria-hidden="true" />
-                    </a>
-                    <a
-                      href="https://github.com/bosens-China/commutecast-studio/issues/new"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>问题反馈与建议</span>
-                      <ExternalLink className="h-3 w-3 opacity-65" aria-hidden="true" />
-                    </a>
-                  </div>
+                <CardContent className="flex flex-wrap items-center gap-2.5">
+                  <a
+                    href="https://github.com/bosens-China/commutecast-studio"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                  >
+                    <Github className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>GitHub 仓库</span>
+                    <ExternalLink className="h-3 w-3 opacity-65" aria-hidden="true" />
+                  </a>
+                  <a
+                    href="https://github.com/bosens-China/commutecast-studio/issues/new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>问题反馈与建议</span>
+                    <ExternalLink className="h-3 w-3 opacity-65" aria-hidden="true" />
+                  </a>
                 </CardContent>
               </Card>
             </div>
           </div>
-        </TabsContent>
-
-        <TabsContent value="keys" className="m-0 flex flex-col gap-6">
-          <ApiKeyPoolCard config={config} onConfigUpdated={onConfigUpdated} />
-          <UsageDashboardCard />
-        </TabsContent>
-
-        <TabsContent value="engines" className="m-0">
-          <EngineSettingsView
-            settings={engineSettings}
-            onUpdateSettings={onUpdateSettings}
-            onOpenVoiceLibrary={onOpenVoiceLibrary}
-            onOpenKeysView={() => onChangeTab('keys')}
-          />
-        </TabsContent>
-
-        <TabsContent value="voices" className="m-0">
-          <VoiceLibraryView
-            embedded
-            voices={voices}
-            ttsEngine={engineSettings.ttsEngine}
-            defaultHostVoiceId={defaultHostVoiceId}
-            geminiPresets={geminiPresets}
-            localCapabilities={localCapabilities}
-            onRefreshVoices={onRefreshVoices}
-            onConfigUpdated={onConfigUpdated}
-            onGoEngineSettings={() => onChangeTab('engines')}
-          />
         </TabsContent>
       </Tabs>
     </div>

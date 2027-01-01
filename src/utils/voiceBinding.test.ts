@@ -191,3 +191,68 @@ test('branchBindingHelpers skips voice-library and picks distinct local-presets 
   assert.equal(casting.ok, true);
   assert.equal(casting.uniqueVoiceCount, 2);
 });
+
+test('resolveBindingForSpeaker honors pinned Gemini and local CustomVoice presets without collision', () => {
+  const geminiOpts = buildSynthBindingOptions({
+    ttsEngine: 'gemini',
+    voiceProfiles: CUSTOM_VOICES,
+    geminiPresets: FALLBACK_GEMINI_PRESETS,
+    localPresets: LOCAL_PRESETS,
+  });
+  const baseCfg: SpeakerVoiceConfig = {
+    speaker: '主播',
+    cloudVoice: 'Kore',
+    style: '沉稳',
+    localVoice: '',
+  };
+  const gHost = resolveBindingForSpeaker({
+    cfg: baseCfg,
+    idx: 0,
+    ttsEngine: 'gemini',
+    bindingOptions: geminiOpts,
+    voiceProfiles: CUSTOM_VOICES,
+    localPresets: LOCAL_PRESETS,
+    defaultHostVoiceId: 'gemini-preset:Charon',
+  });
+  const gGuest = resolveBindingForSpeaker({
+    cfg: { ...baseCfg, speaker: '嘉宾', cloudVoice: 'Charon' },
+    idx: 1,
+    ttsEngine: 'gemini',
+    bindingOptions: geminiOpts,
+    voiceProfiles: CUSTOM_VOICES,
+    localPresets: LOCAL_PRESETS,
+    defaultHostVoiceId: 'gemini-preset:Charon',
+  });
+  assert.equal(gHost.voiceId, 'Charon');
+  assert.notEqual(gGuest.voiceId, 'Charon');
+
+  const localOpts = buildSynthBindingOptions({
+    ttsEngine: 'local',
+    voiceProfiles: CUSTOM_VOICES,
+    geminiPresets: FALLBACK_GEMINI_PRESETS,
+    localPresets: LOCAL_PRESETS,
+    localModel: CUSTOM_VOICE_MODEL,
+  });
+  const lHost = resolveBindingForSpeaker({
+    cfg: baseCfg,
+    idx: 0,
+    ttsEngine: 'local',
+    bindingOptions: localOpts,
+    voiceProfiles: CUSTOM_VOICES,
+    localPresets: LOCAL_PRESETS,
+    localModel: CUSTOM_VOICE_MODEL,
+    defaultHostVoiceId: 'local-preset:Uncle_Fu',
+  });
+  const lGuest = resolveBindingForSpeaker({
+    cfg: { ...baseCfg, speaker: '嘉宾' },
+    idx: 1,
+    ttsEngine: 'local',
+    bindingOptions: localOpts,
+    voiceProfiles: CUSTOM_VOICES,
+    localPresets: LOCAL_PRESETS,
+    localModel: CUSTOM_VOICE_MODEL,
+    defaultHostVoiceId: 'local-preset:Uncle_Fu',
+  });
+  assert.equal(lHost.voiceId, 'Uncle_Fu');
+  assert.equal(lGuest.voiceId, 'Vivian');
+});

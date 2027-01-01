@@ -1,6 +1,12 @@
 import { Card, CardHeader } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { ChapterTargetMinutes, PodcastMode, RewriteModel, TtsEngine } from '../../types';
+import type {
+  ChapterTargetMinutes,
+  PodcastMode,
+  RewriteModel,
+  TextLlmProvider,
+  TtsEngine,
+} from '../../types';
 import { ExternalAiPanel } from './ExternalAiPanel';
 import { InAppRewritePanel } from './InAppRewritePanel';
 
@@ -15,6 +21,8 @@ interface RewriteModeTabsCardProps {
   podcastMode: PodcastMode;
   chapterTargetMinutes: ChapterTargetMinutes;
   rewriteModel: RewriteModel;
+  textLlmProvider?: TextLlmProvider;
+  textLlmLabel?: string;
   enableSearch: boolean;
   listenerProfile?: string;
   customPromptNote: string;
@@ -28,7 +36,6 @@ interface RewriteModeTabsCardProps {
   pasteNotice: string | null;
   onChangeModeTab: (tab: 'in-app' | 'external') => void;
   onChangePodcastMode: (mode: PodcastMode) => void;
-  onChangeRewriteModel: (model: RewriteModel) => void;
   onChangeEnableSearch: (enabled: boolean) => void;
   onChangeCustomNote: (note: string) => void;
   onOptimize: () => void;
@@ -48,6 +55,8 @@ export function RewriteModeTabsCard({
   podcastMode,
   chapterTargetMinutes,
   rewriteModel,
+  textLlmProvider,
+  textLlmLabel,
   enableSearch,
   listenerProfile,
   customPromptNote,
@@ -61,7 +70,6 @@ export function RewriteModeTabsCard({
   pasteNotice,
   onChangeModeTab,
   onChangePodcastMode,
-  onChangeRewriteModel,
   onChangeEnableSearch,
   onChangeCustomNote,
   onOptimize,
@@ -87,6 +95,8 @@ export function RewriteModeTabsCard({
           <InAppRewritePanel
             podcastMode={podcastMode}
             rewriteModel={rewriteModel}
+            textLlmProvider={textLlmProvider}
+            textLlmLabel={textLlmLabel}
             enableSearch={enableSearch}
             customPromptNote={customPromptNote}
             hasGeminiPaidKey={hasGeminiPaidKey}
@@ -94,7 +104,6 @@ export function RewriteModeTabsCard({
             generating={generating}
             rewriteDisabledReason={rewriteDisabledReason}
             onChangePodcastMode={onChangePodcastMode}
-            onChangeRewriteModel={onChangeRewriteModel}
             onChangeEnableSearch={onChangeEnableSearch}
             onChangeCustomNote={onChangeCustomNote}
             onOptimize={onOptimize}

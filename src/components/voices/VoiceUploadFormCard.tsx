@@ -162,7 +162,7 @@ export function VoiceUploadFormCard({
       replacePreviewUrl(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       await onRefreshVoices();
-      onNotice('已永久保存至 ~/.commutecast/voices/，AI 改写与合成角色下拉将自动同步。');
+      onNotice('已永久保存至本机音色库，AI 改写与合成角色下拉将自动同步。');
     } catch (err) {
       onError(err instanceof Error ? err.message : '网络异常，请重试。');
     } finally {

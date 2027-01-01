@@ -1,37 +1,60 @@
 import { useCallback, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, Users } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import type { EngineSettings, ModelMirror } from '../types';
-import { BackendConfigCard } from './engines/BackendConfigCard';
+import type { EngineSettings, ModelMirror, PublicConfig, WorkflowProfile } from '../types';
+import type { ReadinessSummary } from '../utils/readiness';
 import { DoctorCard } from './engines/DoctorCard';
 import { EngineSwitcherCards } from './engines/EngineSwitcherCards';
 import { LocalRuntimeCard } from './engines/LocalRuntimeCard';
 import { ManualDeployGuideCard } from './engines/ManualDeployGuideCard';
 import { ModelDownloadCard } from './engines/ModelDownloadCard';
+import { PipelineComposerCard } from './engines/PipelineComposerCard';
 
 interface EngineSettingsViewProps {
+  config: PublicConfig | null;
   settings: EngineSettings;
+  readiness: ReadinessSummary;
+  onConfigUpdated: (next: PublicConfig) => void;
   onUpdateSettings: (patch: Partial<EngineSettings>) => void;
   onOpenVoiceLibrary: () => void;
   onOpenKeysView: () => void;
 }
 
 export function EngineSettingsView({
+  config,
   settings,
+  readiness,
+  onConfigUpdated,
   onUpdateSettings,
   onOpenVoiceLibrary,
   onOpenKeysView,
 }: EngineSettingsViewProps) {
   const [autoSaveNote, setAutoSaveNote] = useState<string | null>(null);
-  const [showLocalCards, setShowLocalCards] = useState(
-    settings.asrMode === 'local' || settings.ttsEngine === 'local'
-  );
+  const [showLocalCards, setShowLocalCards] = useState(readiness.requiredCredentials.localRuntime);
   const [manualMirror, setManualMirror] = useState<ModelMirror | null>(null);
   const defaultMirror: ModelMirror =
     settings.preferredHardware === 'm1-pro' ? 'hf-mirror' : 'modelscope';
   const mirror = manualMirror ?? defaultMirror;
-  const isCloudOnly = settings.asrMode === 'cloud' && settings.ttsEngine !== 'local';
+  const isCloudOnly = !readiness.requiredCredentials.localRuntime;
+
+  const persistConfig = useCallback(
+    (payload: Record<string, unknown>, note = '配置已自动保存') => {
+      void fetch('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const updated = (await res.json()) as PublicConfig;
+          onConfigUpdated(updated);
+          setAutoSaveNote(note);
+          window.setTimeout(() => setAutoSaveNote(null), 2200);
+        })
+        .catch(() => {});
+    },
+    [onConfigUpdated]
+  );
 
   const syncEnginePatch = useCallback(
     (patch: Partial<EngineSettings>) => {
@@ -48,28 +71,36 @@ export function EngineSettingsView({
       }
       if (patch.ttsLocalBaseUrl !== undefined) persistable.ttsLocalBaseUrl = patch.ttsLocalBaseUrl;
       if (patch.ttsLocalModel !== undefined) persistable.ttsLocalModel = patch.ttsLocalModel;
-      if (patch.preferredHardware !== undefined)
+      if (patch.preferredHardware !== undefined) {
         persistable.preferredHardware = patch.preferredHardware;
+      }
       if (Object.keys(persistable).length > 0) {
-        void fetch('/api/config', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(persistable),
-        })
-          .then((res) => {
-            if (res.ok) {
-              setAutoSaveNote('引擎切换已自动保存至 ~/.commutecast/config.json');
-              window.setTimeout(() => setAutoSaveNote(null), 2200);
-            }
-          })
-          .catch(() => {});
+        persistConfig(persistable, '引擎配置已自动保存');
       }
     },
-    [onUpdateSettings]
+    [onUpdateSettings, persistConfig]
+  );
+
+  const handleSelectPreset = useCallback(
+    (profile: WorkflowProfile, patch: Partial<EngineSettings>) => {
+      onUpdateSettings(patch);
+      if (patch.asrMode === 'local' || patch.ttsEngine === 'local') {
+        setShowLocalCards(true);
+      }
+      persistConfig(
+        {
+          workflowProfile: profile,
+          asrMode: patch.asrMode,
+          ttsEngine: patch.ttsEngine,
+        },
+        '工作路线已更新'
+      );
+    },
+    [onUpdateSettings, persistConfig]
   );
 
   const localRuntimeContent = (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <LocalRuntimeCard mirror={mirror} onChangeMirror={setManualMirror} />
       <ModelDownloadCard
         hardware={settings.preferredHardware}
@@ -81,38 +112,22 @@ export function EngineSettingsView({
           syncEnginePatch(role === 'tts' ? { ttsLocalModel: modelId } : { asrLocalModel: modelId })
         }
       />
+      <EngineSwitcherCards settings={settings} onSyncPatch={syncEnginePatch} />
     </div>
   );
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold tracking-tight">引擎切换与本机硬件部署</h2>
-          <p className="text-sm text-muted-foreground">
-            支持 Gemini 云端与本地语音引擎切换，修改后自动保存。
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="self-start sm:self-center shrink-0"
-          onClick={onOpenVoiceLibrary}
-        >
-          <Users className="h-3.5 w-3.5" aria-hidden="true" />
-          前往音色库管理
-        </Button>
-      </div>
-
-      <DoctorCard
-        asrBaseUrl={settings.asrLocalBaseUrl}
-        ttsBaseUrl={settings.ttsLocalBaseUrl}
-        mirror={mirror}
-        isCloudOnly={isCloudOnly}
+      <PipelineComposerCard
+        config={config}
+        settings={settings}
+        readiness={readiness}
+        onSelectPreset={handleSelectPreset}
+        onPatchConfig={(payload) => persistConfig(payload, '改写模型已切换')}
+        onSyncEngine={syncEnginePatch}
+        onOpenKeysView={onOpenKeysView}
+        onOpenVoiceLibrary={onOpenVoiceLibrary}
       />
-
-      <BackendConfigCard onSyncedFromServer={onUpdateSettings} onOpenKeysView={onOpenKeysView} />
 
       {autoSaveNote && (
         <Alert>
@@ -121,21 +136,25 @@ export function EngineSettingsView({
         </Alert>
       )}
 
-      <EngineSwitcherCards settings={settings} onSyncPatch={syncEnginePatch} />
+      <DoctorCard
+        asrBaseUrl={settings.asrLocalBaseUrl}
+        ttsBaseUrl={settings.ttsLocalBaseUrl}
+        mirror={mirror}
+        isCloudOnly={isCloudOnly}
+      />
 
-      {/* Progressive disclosure: local runtime & model downloads */}
       {isCloudOnly ? (
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           <button
             type="button"
             onClick={() => setShowLocalCards((v) => !v)}
-            className="w-full rounded-lg border border-border bg-muted/30 px-4 py-3 flex items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+            className="w-full rounded-lg border border-border bg-muted/30 px-4 py-3 flex items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer"
           >
-            <span>本机模型与离线运行（切换本地模式时使用）</span>
+            <span>本机模型、服务地址与离线运行（切换到本地模式时使用）</span>
             {showLocalCards ? (
-              <ChevronUp className="h-4 w-4" />
+              <ChevronUp className="h-4 w-4 shrink-0" />
             ) : (
-              <ChevronDown className="h-4 w-4" />
+              <ChevronDown className="h-4 w-4 shrink-0" />
             )}
           </button>
           {showLocalCards && localRuntimeContent}
@@ -144,7 +163,6 @@ export function EngineSettingsView({
         localRuntimeContent
       )}
 
-      {/* Progressive disclosure: manual CLI guide */}
       <ManualDeployGuideCard
         preferredHardware={settings.preferredHardware}
         onChangeHardware={(preferredHardware) => syncEnginePatch({ preferredHardware })}

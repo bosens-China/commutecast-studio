@@ -3,11 +3,16 @@ import { Mic, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface VoiceRecorderControlProps {
+  idleLabel?: string;
   onRecorded: (file: File, previewUrl: string, durationSec?: number) => void;
   onError: (msg: string) => void;
 }
 
-export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderControlProps) {
+export function VoiceRecorderControl({
+  idleLabel = '现场录制 3 到 10 秒干声',
+  onRecorded,
+  onError,
+}: VoiceRecorderControlProps) {
   const [recording, setRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -128,7 +133,7 @@ export function VoiceRecorderControl({ onRecorded, onError }: VoiceRecorderContr
       ) : (
         <Button type="button" variant="outline" size="sm" onClick={() => void startRecording()}>
           <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-          现场录制 3 到 15 秒干声
+          {idleLabel}
         </Button>
       )}
     </div>

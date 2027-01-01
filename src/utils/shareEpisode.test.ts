@@ -4,8 +4,8 @@ import { buildEpisodeShareUrl, isLoopbackHostname } from './shareEpisode.ts';
 
 test('buildEpisodeShareUrl builds clean encoded /listen/<id> links', () => {
   assert.equal(
-    buildEpisodeShareUrl('ep_123', 'http://192.168.1.10:10107/'),
-    'http://192.168.1.10:10107/listen/ep_123'
+    buildEpisodeShareUrl('ep_123', 'http://192.168.1.10:10108/'),
+    'http://192.168.1.10:10108/listen/ep_123'
   );
   assert.equal(
     buildEpisodeShareUrl('ep/with space', 'https://cast.example.com'),

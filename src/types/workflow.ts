@@ -12,9 +12,10 @@ export type GeminiKeyPolicy = 'free-first-fallback-paid' | 'free-only' | 'paid-f
 export type HardwareProfile = 'm1-pro' | 'rx-7700xt';
 export type PodcastMode = 'auto' | 'solo' | 'dual' | 'multi';
 export type ChapterTargetMinutes = 10 | 20 | 30 | 45 | 60;
-export type WorkflowProfile = 'hybrid-free' | 'cloud-full' | 'local-offline';
+export type WorkflowProfile = 'hybrid-local' | 'local-only' | 'cloud-full' | 'custom';
 export type CookiesBrowser = 'none' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'arc';
-export type RewriteModel = 'gemini-3.8-flash' | 'gemini-4-helium';
+export type RewriteModel = 'gemini-4-helium';
+export type TextLlmProvider = 'gemini' | 'qwen' | 'chatgpt-plan' | 'openai-compat';
 
 export type TaskPriority = 'high' | 'normal' | 'low';
 type BatchTaskStatus = 'queued' | 'running' | 'completed' | 'failed';

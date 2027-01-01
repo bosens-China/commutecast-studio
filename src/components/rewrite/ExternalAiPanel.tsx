@@ -141,7 +141,7 @@ export function ExternalAiPanel({
         durationSec,
         transcript: sourceTranscript,
       });
-      triggerTextFileDownload(`${videoTitle.trim() || 'commutecast'}-Skill整包.md`, md);
+      triggerTextFileDownload(`${videoTitle.trim() || 'earflow'}-Skill整包.md`, md);
     } catch {
       setActionNotice({
         tone: 'warn',

@@ -49,7 +49,6 @@ export async function requestEpisodeSynthesis(params: {
   speakerBindings: SpeakerBinding[];
   ttsEngine: TtsEngine;
   pronunciationHints?: PronunciationHint[];
-  allowSingleDefaultFallback: boolean;
   allowDuplicateVoices?: boolean;
 }): Promise<PodcastEpisode> {
   const res = await fetch('/api/episodes/synthesize', {
@@ -69,7 +68,6 @@ export async function requestEpisodeSynthesis(params: {
       ...(params.pronunciationHints?.length
         ? { pronunciationHints: params.pronunciationHints }
         : {}),
-      allowSingleDefaultFallback: params.allowSingleDefaultFallback,
       allowDuplicateVoices: params.allowDuplicateVoices,
     }),
   });

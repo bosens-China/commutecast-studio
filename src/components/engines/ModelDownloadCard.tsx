@@ -218,7 +218,7 @@ export function ModelDownloadCard({
                   </span>
                 )}
               </div>
-              <span className="font-mono tabular-nums text-muted-foreground shrink-0">
+              <span className="tabular-nums text-muted-foreground shrink-0">
                 {Math.round(downloadState.percent)}% ·{' '}
                 {formatFileSize(downloadState.downloadedBytes)}
                 {downloadState.totalBytes && downloadState.totalBytes > 0

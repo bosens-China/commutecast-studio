@@ -102,7 +102,6 @@ export function compactEngineLabel(label: string): string {
   ) {
     return '本地 TTS';
   }
-  if (lower.includes('mimo') || lower.includes('小米')) return 'MiMo TTS';
   return trimmed.replace(/\s*[（(][^）)]*[）)]?\s*$/, '').trim() || trimmed;
 }
 
@@ -135,7 +134,7 @@ export function downloadEpisodeAudio(ep: PodcastEpisode): void {
   const downloadUrl = baseUrl.includes('?') ? `${baseUrl}&download=1` : `${baseUrl}?download=1`;
   const link = document.createElement('a');
   link.href = downloadUrl;
-  link.download = `${safeTitle || 'commutecast-episode'}.${ext}`;
+  link.download = `${safeTitle || 'earflow-episode'}.${ext}`;
   link.rel = 'noopener';
   document.body.appendChild(link);
   link.click();

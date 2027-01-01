@@ -72,7 +72,7 @@ export function WindowPreviewList({
         setCopiedAll(true);
         window.setTimeout(() => setCopiedAll(false), 2000);
       } catch {
-        const baseTitle = videoTitle.trim() || 'commutecast-transcript';
+        const baseTitle = videoTitle.trim() || 'earflow-transcript';
         triggerTextFileDownload(`${baseTitle}-Skill整包.md`, md);
       }
     } finally {
@@ -84,7 +84,7 @@ export function WindowPreviewList({
     setExportingAll(true);
     try {
       const md = await buildAllMarkdown();
-      const baseTitle = videoTitle.trim() || 'commutecast-transcript';
+      const baseTitle = videoTitle.trim() || 'earflow-transcript';
       triggerTextFileDownload(`${baseTitle}-Skill整包.md`, md);
     } finally {
       setExportingAll(false);
@@ -195,7 +195,7 @@ export function WindowPreviewList({
                     <div className="text-muted-foreground truncate">{win.text.slice(0, 72)}...</div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono tabular-nums text-muted-foreground">
+                    <span className="tabular-nums text-muted-foreground">
                       {win.charCount.toLocaleString()} 字
                     </span>
                     <Button

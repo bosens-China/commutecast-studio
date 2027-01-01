@@ -4,6 +4,7 @@ import {
   BarChart3,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Loader2,
   RefreshCw,
   Trash2,
@@ -12,12 +13,13 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { UsageRange, UsageSummary } from '../../types';
+import type { TextLlmProvider, UsageRange, UsageSummary } from '../../types';
+import { CHATGPT_USAGE_SETTINGS_URL } from '../../utils/textLlm';
 import { sharedWsClient } from '../../utils/wsClient';
 import { UsageChartsPanel } from './UsageChartsPanel';
 import { formatCny, formatTokens, formatUsageModelName, USAGE_OP_LABEL } from './usageFormatters';
 
-export function UsageDashboardCard() {
+export function UsageDashboardCard({ textLlmProvider }: { textLlmProvider?: TextLlmProvider }) {
   const [range, setRange] = useState<UsageRange>('month');
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -143,6 +145,24 @@ export function UsageDashboardCard() {
               Key」或本地引擎。
             </AlertDescription>
           </Alert>
+        )}
+
+        {(textLlmProvider === 'chatgpt-plan' ||
+          summary?.byModel.some((m) => m.provider === 'chatgpt-plan')) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/45 px-3 py-2 text-xs">
+            <span className="text-muted-foreground">
+              ChatGPT 订阅调用消耗套餐额度（不计入按量 API 费用），可在官方设置查看配额与限额。
+            </span>
+            <a
+              href={CHATGPT_USAGE_SETTINGS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2 shrink-0"
+            >
+              管理用量
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
         )}
 
         {/* Compact 4-KPI Bar */}

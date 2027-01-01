@@ -105,9 +105,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const activeView = useMemo(() => resolveViewFromPathname(pathname), [pathname]);
   const settingsTab: SettingsTab =
-    rawSearch?.tab === 'keys' || rawSearch?.tab === 'engines' || rawSearch?.tab === 'voices'
+    rawSearch?.tab === 'keys' || rawSearch?.tab === 'voices' || rawSearch?.tab === 'general'
       ? rawSearch.tab
-      : 'general';
+      : 'engines';
   const player = useRouteSyncedPlayer(rawPlayer, pathname, rawSearch, settingsTab);
   const playingEpisodeId = player.playingEpisode?.id;
 
@@ -191,7 +191,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (tab?: SettingsTab, opts?: { replace?: boolean }) => {
       void navigate({
         to: '/settings',
-        search: !tab || tab === 'general' ? {} : { tab },
+        search: !tab || tab === 'engines' ? {} : { tab },
         replace: opts?.replace,
       });
     },
@@ -316,7 +316,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const isListenRoute = pathname.startsWith('/listen/');
-  const hasConfiguredCloudKey = Boolean(ws.serverConfig?.hasGeminiApiKey);
+  const hasConfiguredCloudKey = Boolean(
+    ws.serverConfig?.hasTextLlmApiKey ?? ws.serverConfig?.hasGeminiApiKey
+  );
   const showOnboarding =
     onboardingForcedOpen ||
     (!isListenRoute &&

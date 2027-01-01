@@ -17,6 +17,7 @@ import type {
   SourceProjectDetail,
   SourceProjectSummary,
   SpeakerVoiceConfig,
+  TextLlmProvider,
   VideoMeta,
   VoiceProfile,
   WorkflowSession,
@@ -38,6 +39,8 @@ export interface StudioViewProps {
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
   hasGeminiPaidKey: boolean;
+  textLlmProvider?: TextLlmProvider;
+  textLlmLabel?: string;
   listenerProfile?: string;
   latestEpisode: PodcastEpisode | null;
   projects: SourceProjectSummary[];
@@ -172,6 +175,8 @@ export function StudioView(props: StudioViewProps) {
           geminiPresets={props.geminiPresets}
           localCapabilities={props.localCapabilities}
           hasGeminiPaidKey={props.hasGeminiPaidKey}
+          textLlmProvider={props.textLlmProvider}
+          textLlmLabel={props.textLlmLabel}
           listenerProfile={props.listenerProfile}
           latestEpisode={props.latestEpisode}
           onSelectStep={props.onSelectStep}

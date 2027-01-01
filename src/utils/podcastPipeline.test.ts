@@ -119,7 +119,7 @@ test('parseChapterPodcastScript parses canonical Markdown multi-chapter protocol
   const md = `# 播客标题：ViteConf 2026 核心干货通勤播客
 
 ## 章节 01｜00:00:00 - 00:42:15｜尤雨溪：Agent 时代的开发工具
-> 形式：双人晨间对谈
+> 形式：双人对谈
 > 摘要：
 > - Vite 周下载量已突破 1.5 亿
 > - AI Agent 时代工具链速度至关重要
@@ -147,7 +147,7 @@ test('parseChapterPodcastScript parses canonical Markdown multi-chapter protocol
   assert.equal(ch1.index, 1);
   assert.equal(ch1.timeRange, '00:00:00 - 00:42:15');
   assert.equal(ch1.title, '尤雨溪：Agent 时代的开发工具');
-  assert.equal(ch1.format, '双人晨间对谈');
+  assert.equal(ch1.format, '双人对谈');
   assert.deepEqual(ch1.outline, ['Vite 周下载量已突破 1.5 亿', 'AI Agent 时代工具链速度至关重要']);
   assert.equal(ch1.roleHints.length, 2);
   assert.equal(ch1.segments.length, 2);
@@ -269,7 +269,7 @@ test('estimateSpeechMinutes calculates realistic durations for Chinese, English,
   assert.equal(estimateSpeechMinutes(englishTranscript), 10);
 
   // Mixed: 310 CJK chars (1 min) + 300 English words (2 min) -> 3 min
-  const mixed = `${'晨途播客测试文字'.repeat(39)} ${'word '.repeat(300)}`;
+  const mixed = `${'耳畔播客测试文字'.repeat(39)} ${'word '.repeat(300)}`;
   assert.equal(estimateSpeechMinutes(mixed), 3);
 
   // Backwards compatibility for estimateReadingMinutes
@@ -284,7 +284,7 @@ I should keep the tone conversational and remove visual references.
 # 播客标题：ViteConf 2026 精华拆解
 
 ## 章节 01｜00:00:00 - 00:25:00｜尤雨溪主题演讲
-> 形式：双人晨间对谈
+> 形式：双人对谈
 > 摘要：
 > - Vite+ 统一前端工具链方向
 
@@ -328,7 +328,7 @@ test('parseChapterPodcastScript preserves role hints and merges consecutive cont
   const twoPart = `# 播客标题：ViteConf 深度单章
 
 ## 章节 01｜00:00:00 - 00:25:00｜尤雨溪主题演讲（上半）
-> 形式：双人晨间对谈
+> 形式：双人对谈
 > 摘要：
 > - Vite+ 统一工具链
 > 角色：

@@ -103,6 +103,7 @@ export interface EngineSettings {
   ttsReferenceClipName?: string;
   ttsReferenceClipBase64?: string;
   defaultHostVoiceId?: string;
+  defaultHostVoiceByEngine?: Partial<Record<TtsEngine, string>>;
   ytDlpLocalBridgeUrl: string;
   preferredHardware: HardwareProfile;
 }

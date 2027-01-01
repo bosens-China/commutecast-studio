@@ -164,7 +164,7 @@ export function LocalRuntimeCard({ mirror, onChangeMirror }: LocalRuntimeCardPro
             <AlertDescription className="text-xs">
               {isMlx
                 ? '尚未检测到 mlx_audio.server，请先在上方「启动前环境体检」中点击「一键安装」。'
-                : '尚未检测到 ~/.commutecast/local-tts 本地克隆环境，请先在上方「启动前环境体检」点击「一键安装」完成部署。'}
+                : '尚未检测到本地语音克隆环境，请先在上方「启动前环境体检」点击「一键安装」完成部署。'}
             </AlertDescription>
           </Alert>
         )}

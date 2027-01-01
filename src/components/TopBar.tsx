@@ -2,6 +2,7 @@ import { Link, useRouterState } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
 import { cn } from 'cn';
 import type { AppView, BatchTask, SettingsTab } from '../types';
+import { SETTINGS_TAB_LABEL } from '../utils/settingsTabs';
 import { BrandWaveformIcon } from './Sidebar';
 
 export interface TopBarProps {
@@ -24,16 +25,9 @@ const STAGE_SHORT: Record<BatchTask['stage'], string> = {
   done: '已完成',
 };
 
-const SETTINGS_TAB_LABEL: Record<SettingsTab, string> = {
-  general: '外观与常规',
-  keys: '密钥与用量',
-  engines: '引擎与硬件',
-  voices: '音色库',
-};
-
 export function TopBar({
   activeView,
-  settingsTab = 'general',
+  settingsTab = 'engines',
   activeTask,
   queuePendingCount = 0,
   readinessLoading = false,
@@ -56,7 +50,7 @@ export function TopBar({
             ? '播客库'
             : '设置';
 
-  const settingsSubLabel = SETTINGS_TAB_LABEL[settingsTab] ?? '外观与常规';
+  const settingsSubLabel = SETTINGS_TAB_LABEL[settingsTab] ?? '引擎与路线';
 
   const isRunning = Boolean(activeTask && activeTask.status === 'running');
   const showBackgroundPill = isRunning || queuePendingCount > 0;

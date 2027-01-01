@@ -2,7 +2,7 @@ import type { ChapterTargetMinutes, PodcastMode, TtsEngine } from '../types';
 import { buildSkillPromptPackage, type SkillPromptVoicePersona } from './skillProtocol';
 
 export function triggerTextFileDownload(fileName: string, content: string): void {
-  const safeName = fileName.replace(/[\\/:*?"<>|]/g, '_').trim() || 'commutecast-skill.md';
+  const safeName = fileName.replace(/[\\/:*?"<>|]/g, '_').trim() || 'earflow-skill.md';
   const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

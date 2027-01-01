@@ -103,11 +103,15 @@ export function AppShell() {
 
       <OnboardingBanner
         open={showOnboarding}
+        config={ws.serverConfig}
+        engineSettings={ws.engineSettings}
         activeProfile={ws.readiness.profile}
         readiness={ws.readiness}
         checking={ws.initialReadinessLoading}
         geminiPresets={ws.geminiPresets}
         localCapabilities={ws.localCapabilities}
+        onConfigUpdated={ws.setServerConfig}
+        onRefreshVoices={ws.refreshVoices}
         onSelectProfile={ws.handleSelectProfile}
         onCompleteSetup={handleCompleteSetup}
         onDismissForSession={dismissOnboarding}

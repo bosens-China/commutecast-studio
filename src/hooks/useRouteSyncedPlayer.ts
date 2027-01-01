@@ -78,7 +78,7 @@ export function useRouteSyncedPlayer(
     } else if (pathname.startsWith('/settings')) {
       returnRouteRef.current = {
         to: '/settings',
-        search: settingsTab === 'general' ? {} : { tab: settingsTab },
+        search: settingsTab === 'engines' ? {} : { tab: settingsTab },
       };
     } else {
       const libTab = rawSearch?.tab === 'projects' ? 'projects' : undefined;

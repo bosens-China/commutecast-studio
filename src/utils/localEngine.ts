@@ -96,7 +96,7 @@ yt-dlp -f "bestaudio[ext=m4a]/bestaudio" -x --audio-format mp3 "YOUR_YOUTUBE_URL
 export HSA_OVERRIDE_GFX_VERSION=11.0.1
 uvicorn local_asr_server:app --host 127.0.0.1 --port 8000`,
     ttsCommand: `# 串行显存策略：转写结束后释放 ASR 显存，再启动 Qwen3-TTS 1.7B 本地服务（端口 8001）
-# 推荐在上方「本机语音服务受控启停」卡片一键安装并启停 ~/.commutecast/local-tts 服务`,
+# 推荐在上方「本机语音服务受控启停」卡片一键安装并启停本地语音服务`,
     ytDlpCommand: `# Windows PowerShell 一键安装依赖
 winget install yt-dlp.yt-dlp Gyan.FFmpeg
 yt-dlp -x --audio-format mp3 "YOUR_YOUTUBE_URL"`,

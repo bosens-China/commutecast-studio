@@ -9,6 +9,12 @@ import type {
   TtsEngine,
   VoiceProfile,
 } from '../types';
+import {
+  formatHostVoiceRef,
+  getTtsEngineCapabilities,
+  parseHostVoiceRef,
+  resolveHostVoiceRef,
+} from '../utils/ttsCapabilities';
 import { PresetVoicePreviewCard } from './voices/PresetVoicePreviewCard';
 import { SavedVoicesListCard } from './voices/SavedVoicesListCard';
 import { VoiceUploadFormCard } from './voices/VoiceUploadFormCard';
@@ -17,6 +23,7 @@ interface VoiceLibraryViewProps {
   embedded?: boolean;
   voices: VoiceProfile[];
   ttsEngine: TtsEngine;
+  config?: PublicConfig | null;
   defaultHostVoiceId: string;
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
@@ -29,6 +36,7 @@ export function VoiceLibraryView({
   embedded = false,
   voices,
   ttsEngine,
+  config,
   defaultHostVoiceId,
   geminiPresets,
   localCapabilities,
@@ -36,19 +44,36 @@ export function VoiceLibraryView({
   onConfigUpdated,
   onGoEngineSettings,
 }: VoiceLibraryViewProps) {
-  const [pinningVoiceId, setPinningVoiceId] = useState<string | null>(null);
+  const [pinningRef, setPinningRef] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const caps = getTtsEngineCapabilities(ttsEngine);
+  const localHostRef =
+    resolveHostVoiceRef(
+      config ?? { defaultHostVoiceId, defaultHostVoiceByEngine: undefined },
+      'local'
+    ) ?? '';
 
-  const handleSetDefaultHostVoice = async (voiceId: string) => {
+  const handleSetScopedHostVoice = async (
+    targetEngine: TtsEngine,
+    canonicalRef: string,
+    displayName?: string
+  ) => {
     setError(null);
     setNotice(null);
-    setPinningVoiceId(voiceId || defaultHostVoiceId);
+    const activeBefore = config?.defaultHostVoiceByEngine?.[targetEngine] ?? defaultHostVoiceId;
+    setPinningRef(canonicalRef || activeBefore);
     try {
+      const payload: Record<string, unknown> = {
+        defaultHostVoiceByEngine: { [targetEngine]: canonicalRef },
+      };
+      if (targetEngine === 'local' && !canonicalRef) {
+        payload.defaultHostVoiceId = '';
+      }
       const res = await fetch('/api/config', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ defaultHostVoiceId: voiceId }),
+        body: JSON.stringify(payload),
       });
       const data = (await res.json().catch(() => ({}))) as PublicConfig & { error?: string };
       if (!res.ok) {
@@ -56,17 +81,30 @@ export function VoiceLibraryView({
         return;
       }
       onConfigUpdated(data);
-      if (voiceId) {
-        const picked = voices.find((v) => v.id === voiceId);
-        setNotice(`已将「${picked?.name ?? voiceId}」设为频道固定主持人声线。`);
+      const engineLabel = getTtsEngineCapabilities(targetEngine).label;
+      if (canonicalRef) {
+        setNotice(`已将「${displayName || canonicalRef}」设为 ${engineLabel} 固定主持人。`);
       } else {
-        setNotice('已取消固定主持人声线，后续按默认策略自动选角。');
+        setNotice(`已取消 ${engineLabel} 固定主持人，后续按默认策略自动选角。`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '更新固定主持人请求异常');
     } finally {
-      setPinningVoiceId(null);
+      setPinningRef(null);
     }
+  };
+
+  const handlePinCustomVoice = (voiceId: string) => {
+    if (!voiceId) {
+      void handleSetScopedHostVoice('local', '');
+      return;
+    }
+    const picked = voices.find((v) => v.id === voiceId);
+    void handleSetScopedHostVoice(
+      'local',
+      formatHostVoiceRef('voice-library', voiceId),
+      picked?.name ?? voiceId
+    );
   };
 
   const handleDelete = async (id: string, voiceName: string) => {
@@ -78,8 +116,9 @@ export function VoiceLibraryView({
         setError(data.error || `删除音色「${voiceName}」失败`);
         return;
       }
-      if (defaultHostVoiceId === id) {
-        void handleSetDefaultHostVoice('');
+      const parsedLocal = parseHostVoiceRef(localHostRef, 'local');
+      if (parsedLocal?.source === 'voice-library' && parsedLocal.voiceId === id) {
+        await handleSetScopedHostVoice('local', '');
       }
       await onRefreshVoices();
     } catch (err) {
@@ -91,9 +130,9 @@ export function VoiceLibraryView({
     <div className="flex flex-col gap-5 min-w-0 w-full overflow-x-clip">
       {!embedded && (
         <div className="flex flex-col gap-1 min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight">音色库与声线建档</h1>
+          <h1 className="text-xl font-semibold tracking-tight">音色与固定主持人</h1>
           <p className="text-sm text-muted-foreground">
-            试听内置预置音色，或保存 3–10 秒个人常用干声并设定固定主持人。
+            试听并固定各引擎内置主持人，或录制 5 秒自己的声音作为专属固定主持人。
           </p>
         </div>
       )}
@@ -102,15 +141,15 @@ export function VoiceLibraryView({
         <Info className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         <AlertDescription className="min-w-0 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1 break-words">
-            {ttsEngine === 'gemini' ? (
+            {caps.supportsCloning ? (
               <>
-                当前为 <strong className="text-foreground">云端 Gemini 模式</strong>
-                （使用内置预置音色）；下方保存的自录/上传干声将在切换至本地 TTS 后自动生效。
+                当前引擎 <strong className="text-foreground">{caps.label}</strong> 支持声音克隆：
+                常规播客可用内置音色，制作台勾选可自动提取原视频主讲人声线（用完即丢），也可录制自己的声音作为固定主持人。
               </>
             ) : (
               <>
-                当前为 <strong className="text-foreground">本地 TTS 双模型分工模式</strong>
-                ：常规播客直接使用内置预置音色（CustomVoice），使用下方自录干声或在制作台勾选「提取原视频主讲人音色」时自动切至克隆模型（Base）。
+                当前引擎 <strong className="text-foreground">{caps.label}</strong>{' '}
+                使用内置预置音色（暂不支持克隆）：可直接点选任一内置音色设为固定主持人；如需提取原主讲人或录自己声音，可切至支持克隆的引擎。
               </>
             )}
           </span>
@@ -121,7 +160,7 @@ export function VoiceLibraryView({
             className="shrink-0"
             onClick={onGoEngineSettings}
           >
-            引擎与硬件
+            切换引擎
           </Button>
         </AlertDescription>
       </Alert>
@@ -143,6 +182,12 @@ export function VoiceLibraryView({
         activeTtsEngine={ttsEngine}
         geminiPresets={geminiPresets}
         localCapabilities={localCapabilities}
+        defaultHostByEngine={config?.defaultHostVoiceByEngine}
+        legacyDefaultHostVoiceId={defaultHostVoiceId}
+        pinningRef={pinningRef}
+        onSetDefaultHostVoice={(engine, canonicalRef, label) =>
+          void handleSetScopedHostVoice(engine, canonicalRef, label)
+        }
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0">
@@ -153,9 +198,10 @@ export function VoiceLibraryView({
         />
         <SavedVoicesListCard
           voices={voices}
-          defaultHostVoiceId={defaultHostVoiceId}
-          pinningVoiceId={pinningVoiceId}
-          onSetDefaultHostVoice={(voiceId) => void handleSetDefaultHostVoice(voiceId)}
+          defaultHostVoiceId={localHostRef}
+          cloningSupported={caps.supportsCloning}
+          pinningVoiceId={pinningRef}
+          onSetDefaultHostVoice={handlePinCustomVoice}
           onDelete={(id, voiceName) => void handleDelete(id, voiceName)}
           onRefreshVoices={onRefreshVoices}
           onError={setError}

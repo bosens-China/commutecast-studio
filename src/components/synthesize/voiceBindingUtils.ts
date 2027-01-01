@@ -1,3 +1,4 @@
+import { parseHostVoiceRef } from '../../utils/ttsCapabilities';
 import type {
   PresetVoiceOption,
   SpeakerBinding,
@@ -110,9 +111,27 @@ export function resolveBindingForSpeaker(params: {
     if (found) return found;
   }
   if (ttsEngine === 'gemini') {
+    const geminiOpts = bindingOptions.filter((o) => o.source === 'gemini-preset');
+    const geminiIdSet = new Set(geminiOpts.map((o) => o.voiceId));
+    const parsedHost = parseHostVoiceRef(defaultHostVoiceId, 'gemini', {
+      geminiPresetIds: geminiIdSet,
+    });
+    if (!cfg.bindingSource && parsedHost) {
+      if (idx === 0) {
+        const pinned = geminiOpts.find((o) => o.voiceId === parsedHost.voiceId);
+        if (pinned) return pinned;
+      }
+      const explicitCloud = cfg.cloudVoice?.trim();
+      if (explicitCloud && explicitCloud !== parsedHost.voiceId) {
+        const match = geminiOpts.find((o) => o.voiceId === explicitCloud);
+        if (match) return match;
+      }
+      const pool = geminiOpts.filter((o) => o.voiceId !== parsedHost.voiceId);
+      if (pool.length > 0) return pool[(idx - 1) % pool.length];
+    }
     return (
       bindingOptions.find((o) => o.value === `gemini-preset:${cfg.cloudVoice}`) ??
-      bindingOptions.find((o) => o.source === 'gemini-preset') ??
+      geminiOpts[idx % Math.max(1, geminiOpts.length)] ??
       bindingOptions[0]
     );
   }
@@ -124,23 +143,36 @@ export function resolveBindingForSpeaker(params: {
     const foundDef = bindingOptions.find((o) => o.source === 'local-default');
     if (foundDef) return foundDef;
   }
+  const voiceIdSet = new Set(voiceProfiles.map((v) => v.id));
+  const localPresetIdSet = new Set(localPresets.map((p) => p.id));
+  const parsedLocalHost = parseHostVoiceRef(defaultHostVoiceId, 'local', {
+    voiceIds: cloningUnsupported ? new Set() : voiceIdSet,
+    localPresetIds: localPresetIdSet,
+  });
+  if (idx === 0 && parsedLocalHost) {
+    const pinned = bindingOptions.find((o) => o.value === parsedLocalHost.canonical);
+    if (pinned) return pinned;
+  }
   if (!cloningUnsupported && voiceProfiles.length > 0) {
-    const pinnedId = defaultHostVoiceId?.trim().replace(/^library:/, '');
-    const hasPinned = Boolean(pinnedId && voiceProfiles.some((v) => v.id === pinnedId));
-    if (idx === 0 && hasPinned) {
-      const pinned = bindingOptions.find((o) => o.value === `voice-library:${pinnedId}`);
-      if (pinned) return pinned;
-    }
+    const pinnedLibId =
+      parsedLocalHost?.source === 'voice-library' ? parsedLocalHost.voiceId : undefined;
+    const hasPinned = Boolean(pinnedLibId && voiceProfiles.some((v) => v.id === pinnedLibId));
     const pool =
       idx > 0 && hasPinned && voiceProfiles.length > 1
-        ? voiceProfiles.filter((v) => v.id !== pinnedId)
+        ? voiceProfiles.filter((v) => v.id !== pinnedLibId)
         : voiceProfiles;
     const vp = pool[(idx > 0 && hasPinned ? idx - 1 : idx) % pool.length];
     const match = bindingOptions.find((o) => o.value === `voice-library:${vp.id}`);
     if (match) return match;
   }
   if (localPresets.length > 0) {
-    const lp = localPresets[idx % localPresets.length];
+    const pinnedPresetId =
+      parsedLocalHost?.source === 'local-preset' ? parsedLocalHost.voiceId : undefined;
+    const pool =
+      idx > 0 && pinnedPresetId && localPresets.length > 1
+        ? localPresets.filter((p) => p.id !== pinnedPresetId)
+        : localPresets;
+    const lp = pool[(idx > 0 && pinnedPresetId ? idx - 1 : idx) % pool.length];
     const match = bindingOptions.find((o) => o.value === `local-preset:${lp.id}`);
     if (match) return match;
   }

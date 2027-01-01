@@ -105,9 +105,7 @@ export function ManualDeployGuideCard({
                   <TableRow key={row.stage}>
                     <TableCell className="pl-4 font-medium">{row.stage}</TableCell>
                     <TableCell className="font-mono text-xs">{row.model}</TableCell>
-                    <TableCell className="font-mono tabular-nums text-xs">
-                      {row.memoryUsage}
-                    </TableCell>
+                    <TableCell className="tabular-nums text-xs">{row.memoryUsage}</TableCell>
                     <TableCell className="pr-4 text-xs text-muted-foreground whitespace-normal">
                       {row.note}
                     </TableCell>

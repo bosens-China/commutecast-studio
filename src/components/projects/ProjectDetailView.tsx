@@ -38,6 +38,7 @@ interface ProjectDetailViewProps {
   defaultMode: PodcastMode;
   defaultTargetMinutes: ChapterTargetMinutes;
   defaultModel: RewriteModel;
+  textLlmLabel?: string;
   defaultCustomNote: string;
   defaultTtsEngine: TtsEngine;
   defaultEnableSearch: boolean;
@@ -61,7 +62,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [podcastMode, setPodcastMode] = useState<PodcastMode>(props.defaultMode);
-  const [model, setModel] = useState<RewriteModel>(props.defaultModel);
+  const model: RewriteModel = props.defaultModel;
   const [customNote, setCustomNote] = useState(props.defaultCustomNote);
   const [dualTtsCompare, setDualTtsCompare] = useState(false);
   const targetMinutes = project?.targetChapterMinutes ?? props.defaultTargetMinutes;
@@ -327,6 +328,7 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
             uncompletedCount={uncompletedSelectableIds.length}
             podcastMode={podcastMode}
             model={model}
+            textLlmLabel={props.textLlmLabel}
             customNote={customNote}
             dualTtsCompare={dualTtsCompare}
             onSelectAllUncompleted={() => selectChapters(uncompletedSelectableIds)}
@@ -335,7 +337,6 @@ export function ProjectDetailView(props: ProjectDetailViewProps) {
               resetCastingGuard();
               setPodcastMode(next);
             }}
-            onChangeModel={setModel}
             onChangeCustomNote={setCustomNote}
             onChangeDualTtsCompare={(next) => {
               resetCastingGuard();

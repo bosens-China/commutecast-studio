@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { CompactAudioPlayer } from '@/components/ui/CompactAudioPlayer';
 import type { VoiceProfile } from '../../types';
 import { formatFileSize } from '../../utils/podcastPipeline';
+import { formatHostVoiceRef, parseHostVoiceRef } from '../../utils/ttsCapabilities';
 import { SavedVoiceEditForm, type SavedVoiceEditDraft } from './SavedVoiceEditForm';
 
 const SOURCE_BADGE: Record<VoiceProfile['source'], string> = {
@@ -17,6 +18,7 @@ const SOURCE_BADGE: Record<VoiceProfile['source'], string> = {
 interface SavedVoicesListCardProps {
   voices: VoiceProfile[];
   defaultHostVoiceId?: string;
+  cloningSupported?: boolean;
   pinningVoiceId?: string | null;
   onSetDefaultHostVoice?: (voiceId: string) => void;
   onDelete: (id: string, voiceName: string) => void;
@@ -28,6 +30,7 @@ interface SavedVoicesListCardProps {
 export function SavedVoicesListCard({
   voices,
   defaultHostVoiceId = '',
+  cloningSupported = true,
   pinningVoiceId = null,
   onSetDefaultHostVoice,
   onDelete,
@@ -176,18 +179,20 @@ export function SavedVoicesListCard({
           已建档音色（共 {voices.length} 个）
         </CardTitle>
         <CardDescription className="text-xs">
-          新建或提取的声线可在制作台合成时按角色绑定，也可设为「固定主持人」优先担任主讲。
+          {cloningSupported
+            ? '自录或上传的干声可在制作台按角色绑定，也可设为「固定主持人」优先担任主讲。'
+            : '当前云端引擎暂不支持声音克隆，下方保存的干声在切换至支持克隆的引擎（如本地 Qwen3-TTS）后自动生效。'}
         </CardDescription>
       </CardHeader>
 
       <CardContent className="p-0 divide-y divide-border min-w-0">
         {voices.length === 0 ? (
           <div className="py-12 px-4 text-center flex flex-col gap-2">
-            <p className="text-sm font-medium">暂无自定义音色</p>
+            <p className="text-sm font-medium">暂无自录或上传的专属音色</p>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              <span className="hidden lg:inline">在上方或左侧</span>
+              <span className="hidden lg:inline">在左侧</span>
               <span className="lg:hidden">在上方</span>
-              从 YouTube 提取、上传或录制 3 到 10 秒干声，或点击「一键生成默认播客声线包」。
+              录制 5 秒自己的声音或上传 3 到 10 秒干净人声，即可设为专属固定主持人。
             </p>
           </div>
         ) : (
@@ -195,8 +200,10 @@ export function SavedVoicesListCard({
             const isEditing = editingId === v.id;
             const isSaving = savingId === v.id;
             const isTranscribing = transcribingId === v.id;
-            const isPinned = defaultHostVoiceId === v.id;
-            const isPinning = pinningVoiceId === v.id;
+            const parsedHost = parseHostVoiceRef(defaultHostVoiceId, 'local');
+            const isPinned = parsedHost?.source === 'voice-library' && parsedHost.voiceId === v.id;
+            const canonicalRef = formatHostVoiceRef('voice-library', v.id);
+            const isPinning = pinningVoiceId === v.id || pinningVoiceId === canonicalRef;
             const isBusy = isSaving || isTranscribing || isPinning;
 
             return (

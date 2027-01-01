@@ -139,7 +139,7 @@ export function splitTranscriptIntoWindows(
   return windows;
 }
 
-const CANONICAL_SKILL_V2_BASE = `# CommuteCast Studio 播客改写协作 Skill（v2 · YAML Frontmatter）
+const CANONICAL_SKILL_V2_BASE = `# 耳畔播客（EarFlow）播客改写协作 Skill（v2 · YAML Frontmatter）
 
 你是一位资深中文播客总编。听众**正在开车通勤、做家务、散步或睡前闭眼收听，完全看不到任何视频画面**。
 请将原始素材重构为**纯听觉友好、逻辑清晰、不易犯困、可直接交给多角色 TTS 朗读**的中文播客脚本。

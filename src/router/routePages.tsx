@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import type { LibraryTab, SettingsTab, SourceProjectSummary, WorkflowStep } from '../types';
+import type {
+  LibraryTab,
+  PublicConfig,
+  SettingsTab,
+  SourceProjectSummary,
+  WorkflowStep,
+} from '../types';
+import { formatActiveTextLlmLabel } from '../utils/textLlm';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { StudioView } from '../components/StudioView';
 import { TasksView } from '../components/tasks/TasksView';
@@ -75,6 +82,8 @@ export function StudioRoutePage({ search }: { search: StudioSearch }) {
       geminiPresets={ws.geminiPresets}
       localCapabilities={ws.localCapabilities}
       hasGeminiPaidKey={Boolean(ws.serverConfig?.hasGeminiPaidKey)}
+      textLlmProvider={ws.serverConfig?.textLlmProvider ?? 'gemini'}
+      textLlmLabel={formatActiveTextLlmLabel(ws.serverConfig)}
       listenerProfile={ws.serverConfig?.listenerProfile}
       latestEpisode={ws.latestEpisode}
       projects={ws.projects}
@@ -169,6 +178,7 @@ export function ProjectDetailRoutePage({ projectId }: { projectId: string }) {
       defaultMode={ws.session.podcastMode}
       defaultTargetMinutes={ws.session.chapterTargetMinutes}
       defaultModel={ws.session.rewriteModel}
+      textLlmLabel={formatActiveTextLlmLabel(ws.serverConfig)}
       defaultCustomNote={ws.session.customPromptNote}
       defaultTtsEngine={ws.engineSettings.ttsEngine}
       defaultEnableSearch={ws.session.enableSearch}
@@ -237,23 +247,45 @@ export function LibraryRoutePage({ search }: { search: LibrarySearch }) {
 export function SettingsRoutePage({ search }: { search: SettingsSearch }) {
   const { ws, theme, setTheme, goVoices, goSettings } = useWorkspace();
   const defaultHostVoiceId =
-    ws.serverConfig?.defaultHostVoiceId ?? ws.engineSettings.defaultHostVoiceId ?? '';
+    ws.serverConfig?.defaultHostVoiceByEngine?.[ws.engineSettings.ttsEngine] ??
+    ws.serverConfig?.defaultHostVoiceId ??
+    ws.engineSettings.defaultHostVoiceByEngine?.[ws.engineSettings.ttsEngine] ??
+    ws.engineSettings.defaultHostVoiceId ??
+    '';
+  const { setServerConfig, handleUpdateSettings } = ws;
+  const handleSettingsConfigUpdated = useCallback(
+    (cfg: PublicConfig) => {
+      setServerConfig(cfg);
+      handleUpdateSettings({
+        asrMode: cfg.asrMode,
+        asrLocalBaseUrl: cfg.asrLocalBaseUrl,
+        asrLocalModel: cfg.asrLocalModel,
+        ttsEngine: cfg.ttsEngine,
+        ttsMode: cfg.ttsEngine === 'local' ? 'local' : 'cloud',
+        ttsLocalBaseUrl: cfg.ttsLocalBaseUrl,
+        ttsLocalModel: cfg.ttsLocalModel,
+        preferredHardware: cfg.preferredHardware,
+        defaultHostVoiceId: cfg.defaultHostVoiceId ?? '',
+        defaultHostVoiceByEngine: cfg.defaultHostVoiceByEngine,
+      });
+    },
+    [handleUpdateSettings, setServerConfig]
+  );
+
   return (
     <SettingsView
-      activeTab={search.tab ?? 'general'}
+      activeTab={search.tab ?? 'engines'}
       onChangeTab={(tab) => goSettings(tab, { replace: true })}
       theme={theme}
       onChangeTheme={setTheme}
       config={ws.serverConfig}
       engineSettings={ws.engineSettings}
+      readiness={ws.readiness}
       voices={ws.voiceProfiles}
       defaultHostVoiceId={defaultHostVoiceId}
       geminiPresets={ws.geminiPresets}
       localCapabilities={ws.localCapabilities}
-      onConfigUpdated={(cfg) => {
-        ws.setServerConfig(cfg);
-        ws.handleUpdateSettings({ defaultHostVoiceId: cfg.defaultHostVoiceId ?? '' });
-      }}
+      onConfigUpdated={handleSettingsConfigUpdated}
       onUpdateSettings={ws.handleUpdateSettings}
       onRefreshVoices={ws.refreshVoices}
       onOpenVoiceLibrary={goVoices}

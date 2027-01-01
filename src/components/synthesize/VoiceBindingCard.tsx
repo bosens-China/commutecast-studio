@@ -58,7 +58,7 @@ export function VoiceBindingCard({
             {estimateReadingMinutes(totalChars)} 分钟）
           </CardTitle>
           <CardDescription className="text-xs">
-            支持绑定「音色库」干声克隆（~/.commutecast/voices/）或各引擎内置预置音色，选定后可点右侧按钮直接试听。
+            支持绑定「音色库」干声克隆或各引擎内置预置音色，选定后可点右侧按钮直接试听。
           </CardDescription>
         </div>
 

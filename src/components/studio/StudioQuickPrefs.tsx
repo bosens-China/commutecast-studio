@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select';
 import type { PodcastMode, TtsEngine } from '../../types';
 import { PODCAST_MODE_LABELS } from '../../utils/podcastPipeline';
+import { getTtsEngineCapabilities } from '../../utils/ttsCapabilities';
 import { ActionTooltip } from '../ui/action-tooltip';
 
 const DUAL_TTS_HINT =
@@ -55,10 +56,12 @@ export function StudioQuickPrefs({
   const dualTtsId = useId();
   const cloneSpeakerId = useId();
 
-  const localPathActive = ttsEngine === 'local' || dualTtsCompare;
+  const supportsSourceExtract =
+    getTtsEngineCapabilities(ttsEngine).supportsSourceSpeakerExtraction ||
+    (dualTtsCompare && getTtsEngineCapabilities('local').supportsSourceSpeakerExtraction);
   const modeAllowsClone = podcastMode === 'solo' || podcastMode === 'auto';
-  const cloneDisabledReason = !localPathActive
-    ? '切换为本地 TTS 引擎或开启「双引擎对比」后可用'
+  const cloneDisabledReason = !supportsSourceExtract
+    ? '切换至支持声音克隆的 TTS 引擎（如本地 Qwen3-TTS）或开启「双引擎对比」后可用'
     : !modeAllowsClone
       ? '仅在「单人精讲」或「自动判断」模式下生效'
       : null;

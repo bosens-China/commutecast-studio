@@ -14,7 +14,7 @@ export interface TestResultState {
 
 const SOURCE_TEXT: Record<'env' | 'config' | 'none', string> = {
   env: '环境变量',
-  config: 'config.json',
+  config: '本机已保存',
   none: '未配置',
 };
 
@@ -31,6 +31,7 @@ interface ApiKeyRowProps {
   testing: boolean;
   testResult?: TestResultState;
   onChange: (val: string) => void;
+  onCommit?: () => void;
   onTest: () => void;
   onClear: () => void;
 }
@@ -48,11 +49,12 @@ export function ApiKeyRow({
   testing,
   testResult,
   onChange,
+  onCommit,
   onTest,
   onClear,
 }: ApiKeyRowProps) {
   return (
-    <div className="py-4 first:pt-0 last:pb-0 space-y-2.5">
+    <div className="py-4 first:pt-0 last:pb-0 flex flex-col gap-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <Label htmlFor={id} className="text-sm font-medium text-foreground">
@@ -74,6 +76,13 @@ export function ApiKeyRow({
           type="password"
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={() => onCommit?.()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onCommit?.();
+            }
+          }}
           placeholder={placeholder}
           className="font-mono text-xs flex-1 min-w-0 h-10 sm:h-9"
         />
@@ -116,9 +125,6 @@ export function ApiKeyRow({
             {testResult.message}
             {testResult.latencyMs && !/\d+\s*ms/i.test(testResult.message)
               ? ` · ${testResult.latencyMs}ms`
-              : ''}
-            {testResult.ok && testResult.testedDraft
-              ? '（当前尚未保存，记得点击下方保存按钮）'
               : ''}
           </span>
         </div>

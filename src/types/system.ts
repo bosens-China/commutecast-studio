@@ -3,6 +3,7 @@ import type {
   CookiesBrowser,
   GeminiKeyPolicy,
   HardwareProfile,
+  TextLlmProvider,
   TtsEngine,
   WorkflowProfile,
 } from './workflow';
@@ -44,7 +45,8 @@ type WsEventType =
   | 'download:progress'
   | 'download:status'
   | 'runtime:status'
-  | 'runtime:log';
+  | 'runtime:log'
+  | 'chatgpt:auth';
 
 export interface WsEventMessage {
   type: WsEventType;
@@ -138,6 +140,7 @@ export interface PublicConfig {
   ttsLocalBaseUrl: string;
   ttsLocalModel: string;
   defaultHostVoiceId?: string;
+  defaultHostVoiceByEngine?: Partial<Record<TtsEngine, string>>;
   preferredHardware: HardwareProfile;
   defaultWindowMinutes: number;
   defaultChapterTargetMinutes?: ChapterTargetMinutes;
@@ -158,6 +161,21 @@ export interface PublicConfig {
   enableSearchGrounding?: boolean;
   geminiKeySource: 'env' | 'config' | 'none';
   geminiApiKeyMasked: string;
+  textLlmProvider?: TextLlmProvider;
+  qwenBaseUrl?: string;
+  qwenModel?: string;
+  hasQwenApiKey?: boolean;
+  qwenApiKeyMasked?: string;
+  chatgptPlanModel?: string;
+  chatgptPlanConnected?: boolean;
+  chatgptPlanSignedInOnly?: boolean;
+  chatgptPlanEmail?: string;
+  chatgptPlanAccountLabel?: string;
+  openaiBaseUrl?: string;
+  openaiModel?: string;
+  hasOpenaiApiKey?: boolean;
+  openaiApiKeyMasked?: string;
+  hasTextLlmApiKey?: boolean;
 }
 
 export type UsageRange = 'today' | 'month' | 'all';
@@ -165,7 +183,7 @@ export type UsageRange = 'today' | 'month' | 'all';
 interface UsageRecord {
   id: string;
   timestamp: number;
-  provider: 'gemini' | 'local';
+  provider: 'gemini' | 'qwen' | 'chatgpt-plan' | 'openai-compat' | 'local';
   keyTier: 'free' | 'paid' | 'local';
   operation: 'asr' | 'rewrite' | 'tts' | 'voicedesign' | 'voiceclone';
   model: string;
@@ -202,7 +220,7 @@ export interface UsageSummary {
   budgetExceeded: boolean;
   byModel: Array<{
     model: string;
-    provider: 'gemini' | 'local';
+    provider: 'gemini' | 'qwen' | 'chatgpt-plan' | 'openai-compat' | 'local';
     calls: number;
     freeCalls: number;
     paidCalls: number;

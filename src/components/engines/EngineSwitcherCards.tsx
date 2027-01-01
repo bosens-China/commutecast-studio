@@ -158,7 +158,7 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <Label htmlFor="asr-local-url" className="text-xs">
-                  服务地址（经 /api/local/asr 代理）
+                  本机语音听写服务地址
                 </Label>
                 <div className="flex items-start gap-2">
                   <DraftConfigInput
@@ -187,7 +187,7 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="asr-local-model" className="text-xs">
-                  模型标识（失焦或回车保存）
+                  本机听写模型
                 </Label>
                 <DraftConfigInput
                   key={settings.asrLocalModel}
@@ -248,7 +248,7 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <Label htmlFor="tts-local-url" className="text-xs">
-                  服务地址（经 /api/local/tts 代理）
+                  本机语音合成服务地址
                 </Label>
                 <div className="flex items-start gap-2">
                   <DraftConfigInput
@@ -277,7 +277,7 @@ export function EngineSwitcherCards({ settings, onSyncPatch }: EngineSwitcherCar
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="tts-local-model" className="text-xs">
-                  模型标识（失焦或回车保存）
+                  本机合成模型
                 </Label>
                 <DraftConfigInput
                   key={settings.ttsLocalModel}

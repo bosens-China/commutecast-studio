@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Loader2, Square, Volume2 } from 'lucide-react';
+import { AlertCircle, Loader2, Pin, Square, Volume2 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -7,18 +7,27 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useVoicePreview } from '../../hooks/useVoicePreview';
 import type { LocalTtsCapabilities, PresetVoiceOption, TtsEngine } from '../../types';
+import { formatHostVoiceRef, parseHostVoiceRef } from '../../utils/ttsCapabilities';
 import { FALLBACK_GEMINI_PRESETS } from '../synthesize/voiceBindingUtils';
 
 interface PresetVoicePreviewCardProps {
   activeTtsEngine: TtsEngine;
   geminiPresets: PresetVoiceOption[];
   localCapabilities: LocalTtsCapabilities | null;
+  defaultHostByEngine?: Partial<Record<TtsEngine, string>>;
+  legacyDefaultHostVoiceId?: string;
+  pinningRef?: string | null;
+  onSetDefaultHostVoice?: (engine: TtsEngine, canonicalRef: string, displayName: string) => void;
 }
 
 export function PresetVoicePreviewCard({
   activeTtsEngine,
   geminiPresets,
   localCapabilities,
+  defaultHostByEngine,
+  legacyDefaultHostVoiceId,
+  pinningRef = null,
+  onSetDefaultHostVoice,
 }: PresetVoicePreviewCardProps) {
   const [tab, setTab] = useState<TtsEngine>(activeTtsEngine);
   const [prevEngine, setPrevEngine] = useState<TtsEngine>(activeTtsEngine);
@@ -44,6 +53,8 @@ export function PresetVoicePreviewCard({
   }, [localCapabilities]);
 
   const activeList = tab === 'gemini' ? effectiveGemini : localPresets;
+  const rawPinnedForTab = defaultHostByEngine?.[tab] || legacyDefaultHostVoiceId;
+  const parsedPinned = parseHostVoiceRef(rawPinnedForTab, tab);
 
   return (
     <Card className="min-w-0 w-full">
@@ -51,10 +62,10 @@ export function PresetVoicePreviewCard({
         <div className="flex flex-col gap-0.5 min-w-0">
           <CardTitle className="text-sm flex items-center gap-1.5">
             <Volume2 className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
-            默认预置音色试听
+            默认内置音色试听与主持人选择
           </CardTitle>
           <CardDescription className="text-xs">
-            直接试听各引擎内置音色，首次生成会自动本地缓存；不合胃口可在下方上传或录制专属干声。
+            试听各引擎内置音色，并可直接把任一内置音色设为对应引擎的「固定主持人」（与自录干声按引擎独立保存，互不覆盖）。
           </CardDescription>
         </div>
 
@@ -87,7 +98,7 @@ export function PresetVoicePreviewCard({
           </Alert>
         )}
 
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 min-w-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 min-w-0">
           {activeList.map((preset) => {
             const source =
               tab === 'gemini'
@@ -95,48 +106,56 @@ export function PresetVoicePreviewCard({
                 : preset.id === 'default'
                   ? 'local-default'
                   : 'local-preset';
+            const canPin = source === 'gemini-preset' || source === 'local-preset';
+            const canonicalRef = canPin ? formatHostVoiceRef(source, preset.id) : '';
+            const isPinned = Boolean(
+              canPin && parsedPinned?.source === source && parsedPinned.voiceId === preset.id
+            );
+            const isPinning = Boolean(canonicalRef && pinningRef === canonicalRef);
+
             const key = `library-preset:${tab}:${preset.id}`;
             const isLoading = preview.loadingKey === key;
             const isPlaying = preview.playingKey === key;
             const actionLabel = isLoading ? '生成中' : isPlaying ? '停止' : '试听';
-            const labelParts = preset.label.split(/\s*·\s*/);
-            const shortName = labelParts[0] || preset.label;
-            const roleSubtitle = labelParts.slice(1).join(' · ');
-            const mobileSubtitle = roleSubtitle || preset.tone || '';
 
             return (
               <div
                 key={preset.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 rounded-lg bg-muted/40 px-2.5 py-2 sm:px-3 sm:py-2.5 min-w-0 overflow-hidden"
+                className={`flex flex-col gap-2 rounded-lg border px-3 py-2.5 min-w-0 overflow-hidden ${
+                  isPinned
+                    ? 'border-emerald-500/40 bg-emerald-500/5'
+                    : 'border-transparent bg-muted/40'
+                }`}
               >
-                <div className="flex items-center justify-between gap-1.5 min-w-0 sm:flex-1 sm:flex-col sm:items-start sm:gap-0.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="sm:hidden text-xs font-semibold text-foreground truncate"
-                      title={preset.label}
-                    >
-                      {shortName}
-                    </span>
-                    <span
-                      className="hidden sm:inline text-xs font-medium text-foreground truncate"
-                      title={preset.label}
-                    >
-                      {preset.label}
-                    </span>
-                    {preset.language && (
-                      <Badge
-                        variant="secondary"
-                        className="hidden sm:inline-flex min-w-0 shrink text-xs px-1.5 py-0 h-5"
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="text-xs font-medium text-foreground truncate"
+                        title={preset.label}
                       >
-                        {preset.language}
-                      </Badge>
+                        {preset.label}
+                      </span>
+                      {preset.language && (
+                        <Badge
+                          variant="secondary"
+                          className="min-w-0 shrink text-xs px-1.5 py-0 h-5"
+                        >
+                          {preset.language}
+                        </Badge>
+                      )}
+                    </div>
+                    {preset.tone && (
+                      <p className="text-xs text-muted-foreground truncate">{preset.tone}</p>
                     )}
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-1.5 pt-0.5">
                   <Button
                     type="button"
                     variant={isPlaying ? 'default' : 'outline'}
-                    size="icon-sm"
-                    aria-label={`${actionLabel} ${preset.label}`}
+                    size="xs"
                     onClick={() =>
                       void preview.togglePreview({
                         key,
@@ -145,7 +164,7 @@ export function PresetVoicePreviewCard({
                         engine: tab,
                       })
                     }
-                    className="sm:hidden shrink-0 h-7 w-7"
+                    className="h-7 px-2.5 text-xs shrink-0"
                   >
                     {isLoading ? (
                       <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -154,46 +173,33 @@ export function PresetVoicePreviewCard({
                     ) : (
                       <Volume2 className="h-3 w-3" aria-hidden="true" />
                     )}
+                    {actionLabel}
                   </Button>
-                  {preset.tone && (
-                    <p className="hidden sm:block text-xs text-muted-foreground truncate w-full">
-                      {preset.tone}
-                    </p>
+
+                  {canPin && onSetDefaultHostVoice && (
+                    <Button
+                      type="button"
+                      variant={isPinned ? 'secondary' : 'ghost'}
+                      size="xs"
+                      disabled={isPinning}
+                      onClick={() =>
+                        onSetDefaultHostVoice(tab, isPinned ? '' : canonicalRef, preset.label)
+                      }
+                      className={
+                        isPinned
+                          ? 'h-7 px-2 text-xs border border-emerald-600/30 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 shrink-0'
+                          : 'h-7 px-2 text-xs text-muted-foreground hover:text-foreground shrink-0'
+                      }
+                    >
+                      {isPinning ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Pin className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {isPinned ? '固定主持人' : '设为主持人'}
+                    </Button>
                   )}
                 </div>
-
-                {mobileSubtitle && (
-                  <p
-                    className="sm:hidden text-xs text-muted-foreground truncate"
-                    title={preset.tone ? `${preset.label}（${preset.tone}）` : preset.label}
-                  >
-                    {mobileSubtitle}
-                  </p>
-                )}
-
-                <Button
-                  type="button"
-                  variant={isPlaying ? 'default' : 'outline'}
-                  size="xs"
-                  onClick={() =>
-                    void preview.togglePreview({
-                      key,
-                      source,
-                      voiceId: preset.id,
-                      engine: tab,
-                    })
-                  }
-                  className="hidden sm:inline-flex shrink-0 h-7 px-2.5 text-xs"
-                >
-                  {isLoading ? (
-                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                  ) : isPlaying ? (
-                    <Square className="h-3 w-3" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  {actionLabel}
-                </Button>
               </div>
             );
           })}

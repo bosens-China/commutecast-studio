@@ -1,4 +1,4 @@
-import { Loader2, Sparkles } from 'lucide-react';
+import { ExternalLink, Loader2, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CardContent, CardFooter } from '@/components/ui/card';
@@ -12,18 +12,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { PodcastMode, RewriteModel } from '../../types';
+import type { PodcastMode, RewriteModel, TextLlmProvider } from '../../types';
 import { PODCAST_MODE_LABELS } from '../../utils/podcastPipeline';
+import { CHATGPT_USAGE_SETTINGS_URL } from '../../utils/textLlm';
 import { ActionTooltip } from '../ui/action-tooltip';
 
-const MODEL_OPTIONS: Array<{ value: RewriteModel; label: string }> = [
-  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash（快且稳 · 默认）' },
-  { value: 'gemini-4-helium', label: 'Gemini 4 Helium（深度）' },
-];
+const MODEL_LABELS: Record<RewriteModel, string> = {
+  'gemini-4-helium': 'Gemini 4 Helium',
+};
 
 interface InAppRewritePanelProps {
   podcastMode: PodcastMode;
   rewriteModel: RewriteModel;
+  textLlmProvider?: TextLlmProvider;
+  textLlmLabel?: string;
   enableSearch: boolean;
   customPromptNote: string;
   hasGeminiPaidKey: boolean;
@@ -31,7 +33,6 @@ interface InAppRewritePanelProps {
   generating: boolean;
   rewriteDisabledReason: string | null;
   onChangePodcastMode: (mode: PodcastMode) => void;
-  onChangeRewriteModel: (model: RewriteModel) => void;
   onChangeEnableSearch: (enabled: boolean) => void;
   onChangeCustomNote: (note: string) => void;
   onOptimize: () => void;
@@ -41,6 +42,8 @@ interface InAppRewritePanelProps {
 export function InAppRewritePanel({
   podcastMode,
   rewriteModel,
+  textLlmProvider = 'gemini',
+  textLlmLabel,
   enableSearch,
   customPromptNote,
   hasGeminiPaidKey,
@@ -48,12 +51,14 @@ export function InAppRewritePanel({
   generating,
   rewriteDisabledReason,
   onChangePodcastMode,
-  onChangeRewriteModel,
   onChangeEnableSearch,
   onChangeCustomNote,
   onOptimize,
   onOpenKeysView,
 }: InAppRewritePanelProps) {
+  const isGemini = textLlmProvider === 'gemini';
+  const searchReady = isGemini && hasGeminiPaidKey;
+  const activeModelText = textLlmLabel || MODEL_LABELS[rewriteModel];
   return (
     <>
       <CardContent className="py-5 space-y-4">
@@ -79,62 +84,59 @@ export function InAppRewritePanel({
           </p>
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="rewrite-model-select">内置改写模型</Label>
-          <Select
-            value={rewriteModel}
-            onValueChange={(v) => v && onChangeRewriteModel(v as RewriteModel)}
-          >
-            <SelectTrigger
-              id="rewrite-model-select"
-              aria-label="内置改写模型"
-              className="w-full h-9 text-xs"
-            >
-              <SelectValue>
-                {MODEL_OPTIONS.find((m) => m.value === rewriteModel)?.label}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {MODEL_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
+          <span className="text-muted-foreground shrink-0">内置改写模型</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-medium text-foreground truncate" title={activeModelText}>
+              {activeModelText}
+            </span>
+            {textLlmProvider === 'chatgpt-plan' && (
+              <a
+                href={CHATGPT_USAGE_SETTINGS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 text-muted-foreground hover:text-foreground underline underline-offset-2 shrink-0"
+              >
+                管理用量
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
         </div>
 
         <div
-          className={`flex items-start gap-2.5 rounded-md border border-border bg-muted/30 p-3 ${hasGeminiPaidKey ? '' : 'opacity-80'}`}
+          className={`flex items-start gap-2.5 rounded-md border border-border bg-muted/30 p-3 ${searchReady ? '' : 'opacity-80'}`}
         >
           <Checkbox
             id="enable-search-grounding"
-            checked={hasGeminiPaidKey && enableSearch}
-            disabled={!hasGeminiPaidKey}
+            checked={searchReady && enableSearch}
+            disabled={!searchReady}
             onCheckedChange={(checked) => onChangeEnableSearch(Boolean(checked))}
             className="mt-0.5"
           />
-          <div className="space-y-1 text-xs flex-1">
+          <div className="flex flex-col gap-1 text-xs flex-1">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <label
                 htmlFor="enable-search-grounding"
-                className={`font-medium text-foreground ${hasGeminiPaidKey ? 'cursor-pointer' : ''}`}
+                className={`font-medium text-foreground ${searchReady ? 'cursor-pointer' : ''}`}
               >
                 联网核实人名与专有名词
               </label>
               <Badge
-                variant={hasGeminiPaidKey ? 'outline' : 'secondary'}
+                variant={searchReady ? 'outline' : 'secondary'}
                 className={
-                  hasGeminiPaidKey
+                  searchReady
                     ? 'border-blue-600/30 bg-blue-500/10 text-blue-700 dark:text-blue-400'
                     : undefined
                 }
               >
-                {hasGeminiPaidKey ? '付费 Key 已就绪' : '需付费 Key'}
+                {!isGemini ? '仅 Gemini' : hasGeminiPaidKey ? '付费 Key 已就绪' : '需付费 Key'}
               </Badge>
             </div>
             <p className="text-muted-foreground leading-relaxed">
-              {hasGeminiPaidKey ? (
+              {!isGemini ? (
+                'Google 联网核实仅在使用 Google Gemini 文本模型时可用。'
+              ) : hasGeminiPaidKey ? (
                 '开启后将走付费兜底通道（每月赠送 5,000 次免费搜索）。'
               ) : (
                 <>
@@ -188,7 +190,7 @@ export function InAppRewritePanel({
         </ActionTooltip>
         {rewriteDisabledReason && (
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="truncate">未配置 Gemini Key，可改用外部 AI</span>
+            <span className="truncate">未配置改写模型密钥，可改用外部 AI</span>
             <button
               type="button"
               onClick={onOpenKeysView}

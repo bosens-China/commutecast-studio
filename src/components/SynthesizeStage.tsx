@@ -141,6 +141,10 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
     }
   };
 
+  const activeHostVoiceId =
+    engineSettings.defaultHostVoiceByEngine?.[engineSettings.ttsEngine] ??
+    engineSettings.defaultHostVoiceId;
+
   const resolvedSpeakerBindings = useMemo(
     () =>
       resolveAllSpeakerBindings({
@@ -150,12 +154,12 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
         voiceProfiles,
         localPresets,
         localModel: activeLocalModel,
-        defaultHostVoiceId: engineSettings.defaultHostVoiceId,
+        defaultHostVoiceId: activeHostVoiceId,
       }),
     [
       speakerVoices,
       engineSettings.ttsEngine,
-      engineSettings.defaultHostVoiceId,
+      activeHostVoiceId,
       bindingOptions,
       voiceProfiles,
       localPresets,
@@ -235,7 +239,6 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
         speakerBindings: resolvedSpeakerBindings,
         ttsEngine: engineSettings.ttsEngine,
         pronunciationHints: props.pronunciationHints,
-        allowSingleDefaultFallback: allowDuplicateVoices,
         allowDuplicateVoices,
       });
       props.onEpisodeCreated(episode);
@@ -382,7 +385,7 @@ export function SynthesizeStage(props: SynthesizeStageProps) {
             voiceProfiles,
             localPresets,
             localModel: activeLocalModel,
-            defaultHostVoiceId: engineSettings.defaultHostVoiceId,
+            defaultHostVoiceId: activeHostVoiceId,
           })
         }
         onSwitchEngine={handleEngineSwitch}
