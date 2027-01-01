@@ -95,7 +95,7 @@ const extFromMime = (mime: string) =>
   mime.includes('mpeg') || mime.includes('mp3') ? '.mp3' : '.wav';
 
 /** Splits long local TTS segments at sentence boundaries so Qwen3-TTS ICL cloning stays short & reliable on EOS. */
-export function splitLocalTtsUtterances(text: string, maxChars = 95): string[] {
+export function splitLocalTtsUtterances(text: string, maxChars = 135): string[] {
   const clean = text.trim();
   if (clean.length <= maxChars) return clean ? [clean] : [];
   const rawSentences = clean
@@ -298,7 +298,7 @@ export async function synthesizeLocalSegments(ctx: EngineSynthContext): Promise<
     const effectiveModel = clip
       ? resolveLocalCloneModel(config.ttsLocalModel)
       : resolveLocalPresetModel(config.ttsLocalModel);
-    const subChunks = splitLocalTtsUtterances(seg.text, clip ? 90 : 140);
+    const subChunks = splitLocalTtsUtterances(seg.text, clip ? 135 : 150);
     let segDurSum = 0;
     for (let cIdx = 0; cIdx < subChunks.length; cIdx++) {
       const chunkText = subChunks[cIdx];
